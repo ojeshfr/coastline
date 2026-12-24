@@ -2,7 +2,9 @@
  * Coast Drive — deterministic, pooled highway traffic.
  * Positions are metres. z decreases in the player's direction; speeds are m/s.
  * Car-following uses the IDM free-road and closing-distance terms. Target lanes
- * reserve both lanes while a car moves across, with a MOBIL-inspired rear guard.
+ * reserve both lanes while a car signals and moves across, with a MOBIL-inspired
+ * rear guard. Desired cruises differ by class; values are fictional highway
+ * driver preferences, not vehicle manufacturer limits.
  * Background: https://traffic-simulation.de/info/info_MOBIL
  */
 import * as THREE from './vendor/three.module.js';
@@ -13,10 +15,37 @@ const LANES = [-5.25, -1.75, 1.75, 5.25];
 const PAINTS = [0xe5e0d3,0x7b8a93,0x31475b,0xb5b4ab,0x914b41,0xe4e4dc,0x63775f,0x46505d,0xceaa78,0x818691];
 const FAR = 530, REAR = 146, TWO_PI = Math.PI * 2, MAX_TRAFFIC=18;
 const PASS = [false,true,true,false];
+// m/s, ordinary highway cruising, slower utility vehicles and more assertive
+// sport drivers. Rightmost (travel-relative) lane stays the default for vans.
+const CLASS = Object.freeze({
+  van:   Object.freeze([19.5,24.8,1.1,.88,1.55,2.10,1.25,1.75,.82,1.04]),
+  suv:   Object.freeze([21.0,27.9,1.6,.78,1.40,1.95,1.55,2.12,.83,1.04]),
+  sedan: Object.freeze([22.0,29.5,1.8,.73,1.30,1.87,1.70,2.35,.65,.81]),
+  gt:    Object.freeze([24.6,32.0,1.9,.62,1.18,1.70,1.95,2.70,.52,.70]),
+  apex:  Object.freeze([27.0,33.5,2.0,.53,1.13,1.58,2.15,2.90,.36,.67])
+});
+const WANDER_RATE=.54, BUMPER_GAP=2.5;
 const abs = Math.abs, min = Math.min, max = Math.max;
 const cap = (v,lo,hi) => max(lo,min(hi,v));
 const occupied = (a,lane) => a.lane===lane || (a.target!==a.lane && a.target===lane);
 const clock = t => t*t*t*(10+t*(-15+6*t)); // Zero velocity and acceleration at lane endpoints.
+const angle = t => ((t+Math.PI)%TWO_PI+TWO_PI)%TWO_PI-Math.PI;
+// The shared roadway is defined in SI coordinates. Solve forward progression
+// from the full displacement budget, including lateral lane movement, instead
+// of adding side motion to the advertised/desired longitudinal speed.
+function forwardZ(a,lateral,travel) {
+  if(travel<1e-9)return a.z;
+  const z=a.z,s=roadSlope(z),den=1+s*s,q=lateral-a.lateral;
+  const rad=Math.sqrt(max(0,den*travel*travel-q*q));
+  const lo=z+min(0,a.dir*travel),hi=z+max(0,a.dir*travel);
+  let next=cap(z+(-s*q+a.dir*rad)/den,lo,hi);
+  for(let i=0;i<2;i++){
+    const dx=roadX(next)+lateral-a.x,dz=next-z;
+    const deriv=2*(dx*roadSlope(next)+dz);
+    if(abs(deriv)>1e-9)next=cap(next-(dx*dx+dz*dz-travel*travel)/deriv,lo,hi);
+  }
+  return next;
+}
 
 // Conservative centreline collision; a swept line against the expanded vehicle
 // rectangle catches oncoming passes even if a frame drops on a mobile display.
@@ -60,16 +89,30 @@ function contactShadows(scene) {
   return mesh;
 }
 
+// One optional instanced draw for turn lamps, rather than adding a unique
+// material or pair of light objects to every vehicle. Lamps are close to the
+// original models' fascia heights and show on the correct local turning side.
+function indicators(scene) {
+  if(!scene?.isObject3D)return null;
+  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.15,.056,.036),
+    new THREE.MeshBasicMaterial({color:0xffa82a,toneMapped:false}),MAX_TRAFFIC*2);
+  mesh.name='Traffic • indicators';mesh.count=0;mesh.visible=false;
+  mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(mesh);
+  return mesh;
+}
+
 export class Traffic {
   constructor(scene,quality='high') {
     this.scene=scene; this.actors=[]; this.pool=this.actors;
     this._seed=0x3458aba1; this._count=0; this._ready=false; this._z=0;
     this._prevX=0; this._prevZ=0; this._playerValid=false; this._lastImpact=-10; this._time=0;
     this._result={collision:false,nearby:0,nearMisses:0};
-    this._ghost={x:0,z:0,speed:0,heading:0};
+    this._ghost={x:0,z:0,speed:0,heading:0,roadSpeed:0,predOffset:0};
     this._shadows=contactShadows(scene);
     this._shadowMatrix=this._shadows?new THREE.Matrix4():null;
     this._shadowScale=this._shadows?new THREE.Vector3():null;
+    this._indicators=indicators(scene);
+    this._indicatorMatrix=this._indicators?new THREE.Matrix4():null;
     this.setQuality(quality);
     this.reset(0);
   }
@@ -86,6 +129,21 @@ export class Traffic {
     }
     mesh.count=n;mesh.instanceMatrix.needsUpdate=true;
   }
+  _syncIndicators() {
+    const mesh=this._indicators;if(!mesh)return;
+    const m=this._indicatorMatrix;let n=0;
+    for(let i=0;i<this._count;i++){
+      const a=this.actors[i];if(!a.active||!a.signalOn||!a.signalSide||abs(a.z-this._z)>145)continue;
+      const yaw=a.model.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
+      const lx=a.signalSide*a.width*.335,py=a.model.position.y;
+      for(let end=-1;end<=1;end+=2){
+        const lz=end*(a.length*.5+.046),ly=end<0?a.profile[8]-.049:a.profile[9]-.062;
+        m.makeRotationY(yaw);m.setPosition(a.x+lx*c+lz*s,py+ly,a.z-lx*s+lz*c);
+        mesh.setMatrixAt(n++,m);
+      }
+    }
+    mesh.count=n;mesh.visible=n>0;mesh.instanceMatrix.needsUpdate=true;
+  }
   _rand() {
     let r=this._seed|0;r^=r<<13;r^=r>>>17;r^=r<<5;this._seed=r>>>0;
     return this._seed/4294967296;
@@ -95,19 +153,20 @@ export class Traffic {
     const ids=CAR_TYPES;
     // Use a repeatable spread of the actual garage models; no cloned materials
     // or geometries are created again when an actor leaves the driving window.
-    const mix=['sedan','suv','gt','van','sedan','suv','sedan','apex','van','gt','sedan','suv'];
-    const chosen=mix[i%mix.length], def=ids.find(item=>item.id===chosen) || ids[0];
+    const mix=['sedan','suv','sedan','gt','van','sedan','suv','apex','sedan'];
+    const chosen=mix[(Math.floor(i/2)+(i%2?3:0))%mix.length], def=ids.find(item=>item.id===chosen) || ids[0];
     const type=chosen==='van'?'van':def.id;
     const color=PAINTS[(i*7+Math.floor(i/3))%PAINTS.length];
     let model=createCar(type,color,{traffic:true});
     const kind=String(def.category||'')+' '+type;
-    let a={i,model,mesh:model,active:false,dir:i%2===0?-1:1,lane:0,target:0,
+    let a={i,model,mesh:model,profile:CLASS[type]||CLASS.sedan,active:false,dir:i%2===0?-1:1,lane:0,target:0,
       z:0,x:0,v:0,desired:24,headway:1.3,maxAccel:2,acc:0,relax:3,
-      laneTime:0,laneDuration:3.4,lateral:0,latV:0,brain:0,drive:0,
+      laneTime:0,laneDuration:3.4,lateral:0,latV:0,roadV:0,yaw:0,brain:0,drive:0,
+      signalLead:0,signalClock:0,signalSide:0,signalOn:false,
       length:model.userData.length||(/truck|lorry|van|bus/i.test(kind)?5.6:4.55),
       width:model.userData.width||1.85,vis:{speed:0,steer:0,dt:0,brake:false},brakeState:null,touch:false,touched:false,
       counted:false,lastSide:0,lastLong:0,haveRelative:false,wheel:0,
-      phase:this._range(0,TWO_PI),wander:this._range(0.018,0.048),blinkClock:0};
+      phase:(i*2.399963)%TWO_PI,wander:.018+.030*((i*7)%17)/16};
     model.visible=false;this.scene.add(model);
     return a;
   }
@@ -123,7 +182,7 @@ export class Traffic {
       let a=this.actors[i];if(i>=n){a.active=false;a.model.visible=false;}
       else if(i>=old && this._ready)this._place(a,this._z,0,0);
     }
-    this._syncShadows();
+    this._syncShadows();this._syncIndicators();
   }
   reset(playerZ=0) {
     this._ready=true;this._playerValid=false;this._z=Number.isFinite(playerZ)?playerZ:0;
@@ -135,7 +194,7 @@ export class Traffic {
         (i===4?85:i===5?65:-195-(i-6)*23);
       this._place(this.actors[i],this._z,offset,0);
     }
-    this._syncShadows();
+    this._syncShadows();this._syncIndicators();
     const r=this._result;r.collision=false;r.nearby=0;r.nearMisses=0;
   }
   _clear(lane,z,self) {
@@ -145,11 +204,11 @@ export class Traffic {
   // otherwise. Failed placements wait off-screen rather than stacking vehicles.
   _place(a,pz,offset,behind) {
     a.active=false;a.model.visible=false;
-    const laneBase=a.dir<0?2:0;
+    const laneBase=a.dir<0?2:0,profile=a.profile;
     let lane=-1,z=0;
     for(let k=0;k<36;k++) {
       const preferred=a.dir<0?3:0;
-      const l=this._rand()<0.71?preferred:(laneBase+1-(preferred-laneBase));
+      const l=this._rand()<profile[3]?preferred:(laneBase+1-(preferred-laneBase));
       const d=offset ? offset+(k===0?0:this._range(-34,34)) :
         (behind?this._range(REAR*0.68,REAR*0.97):-this._range(FAR*0.69,FAR*0.98));
       const pos=pz+d;
@@ -158,11 +217,13 @@ export class Traffic {
     }
     if(lane<0)return;
     const fast=PASS[lane];
-    a.lane=a.target=lane;a.laneTime=0;a.lateral=LANES[lane];a.latV=0;
-    a.z=z;a.x=roadX(z)+a.lateral;
-    a.desired=this._range(20,32.5)+(fast?3:0)-(a.length>5.25?2.8:0);
-    a.v=a.desired*this._range(0.82,1.0);a.headway=this._range(1.13,1.82);
-    a.maxAccel=this._range(1.7,2.55);a.acc=0;a.relax=this._range(3.8,8);
+    a.lane=a.target=lane;a.laneTime=0;a.latV=0;
+    a.signalLead=0;a.signalClock=0;a.signalSide=0;a.signalOn=false;
+    a.desired=this._range(profile[0],profile[1])+(fast?profile[2]:0);
+    a.v=a.desired*this._range(.84,1);a.headway=this._range(profile[4],profile[5]);
+    a.maxAccel=this._range(profile[6],profile[7]);a.acc=0;a.relax=this._range(3.8,8);
+    a.lateral=LANES[lane]+a.wander*Math.sin(WANDER_RATE*this._time+a.phase);
+    a.z=z;a.x=roadX(z)+a.lateral;a.roadV=a.v/Math.hypot(1,roadSlope(z));
     a.brain=this._range(0,0.25);a.drive=0;a.touch=false;a.touched=false;
     a.counted=false;a.haveRelative=false;a.active=true;a.model.visible=true;
     this._render(a,0);
@@ -171,54 +232,79 @@ export class Traffic {
   // not just the player's nominal traffic direction.
   _sense(a,lane,p,poff) {
     let front=9999,frontV=a.desired,rear=9999,rearV=0;
+    const metric=Math.hypot(1,roadSlope(a.z));
     for(let j=0;j<this._count;j++){
       const b=this.actors[j];
       if(b===a||!b.active||b.dir!==a.dir||!occupied(b,lane))continue;
-      const delta=(b.z-a.z)*a.dir, bodies=(b.length+a.length)*0.5;
+      const delta=(b.z-a.z)*a.dir*metric, bodies=(b.length+a.length)*0.5;
       if(delta>=0){const g=delta-bodies;if(g<front){front=g;frontV=b.v;}}
       else {const g=-delta-bodies;if(g<rear){rear=g;rearV=b.v;}}
     }
-    if(abs(poff-LANES[lane]) < 1.64) {
-      const d=(p.z-a.z)*a.dir,b=(a.length+4.55)*0.5, pv=-a.dir*p.speed;
+    // A player straddling the lane marking occupies both lanes, including a
+    // short projected lateral path. No gap magically opens at the stripe.
+    if(LANES[lane]>min(poff,p.predOffset)-1.96&&LANES[lane]<max(poff,p.predOffset)+1.96) {
+      const d=(p.z-a.z)*a.dir*metric,b=(a.length+4.55)*0.5, pv=-a.dir*p.roadSpeed;
       if(d>=0&&d-b<front){front=d-b;frontV=pv;}
       if(d<0&&-d-b<rear){rear=-d-b;rearV=pv;}
     }
     this._front=front;this._frontV=frontV;this._rear=rear;this._rearV=rearV;
     return accel(a.v,a.desired,front,frontV,a.headway,a.maxAccel);
   }
-  _think(a,p,poff) {
-    const base=this._sense(a,a.lane,p,poff), baseFront=this._front,baseFrontV=this._frontV;
-    a.drive=base;
-    if(a.target!==a.lane){a.drive=min(base,this._sense(a,a.target,p,poff));return;}
-    if(a.relax>0)return;
-    const alt=a.lane^1;
-    const gain=this._sense(a,alt,p,poff)-base;
+  _safeLane(a) {
     const lead=this._front,leadV=this._frontV,lag=this._rear,lagV=this._rearV;
-    // A lane change is never accepted only on the basis of an instantaneous
-    // gap: reserve the lane and estimate the front/rear gaps 2.8 seconds ahead.
-    const frontOK=min(lead,lead+2.8*(leadV-a.v))>max(12,0.81*a.v);
-    const rearOK=min(lag,lag+2.8*(a.v-lagV))>max(10,lagV*0.72) &&
+    // Reserve both lanes; check rear comfort and forward gap at a projected
+    // horizon, not only the instantaneous space next to us. This check is
+    // repeated during the visible signal lead time, before any lateral move.
+    const horizon=2.8+min(.75,max(0,a.signalLead));
+    const frontOK=min(lead,lead+horizon*(leadV-a.v))>max(12,.81*a.v);
+    const rearOK=min(lag,lag+horizon*(a.v-lagV))>max(10,lagV*.72) &&
       accel(lagV,max(a.desired,lagV+1),lag,a.v,1.1,2)>-2.8;
-    const yielding=PASS[a.lane]&&!PASS[alt]&&gain>-0.12;
-    const passing=baseFront<max(75,a.v*3.8)&&a.desired>baseFrontV+1.4&&gain>0.45;
-    if(frontOK&&rearOK&&(passing||yielding)) {
-      a.target=alt;a.laneTime=0;a.laneDuration=this._range(3.1,4.2);
+    return frontOK&&rearOK;
+  }
+  _cancelSignal(a) {
+    a.target=a.lane;a.laneTime=0;a.signalLead=0;a.signalClock=0;a.signalSide=0;a.signalOn=false;
+    a.relax=this._range(1.2,2.6);
+  }
+  _think(a,p,poff) {
+    const base=this._sense(a,a.lane,p,poff),baseFront=this._front,baseFrontV=this._frontV;
+    a.drive=base;
+    if(a.target!==a.lane){
+      const alt=this._sense(a,a.target,p,poff);
+      if(a.signalLead>0&&!this._safeLane(a)){this._cancelSignal(a);return;}
+      // Once the car is physically clear of the old lane's width, it can
+      // start building speed in the open lane even while both reservations
+      // remain held until the blend has finished.
+      const clearOld=abs(a.lateral-LANES[a.lane])>a.width*.5+1.05;
+      a.drive=clearOld?alt:min(base,alt);return;
+    }
+    if(a.relax>0||a.v<2)return;
+    const alt=a.lane^1, gain=this._sense(a,alt,p,poff)-base;
+    const yielding=PASS[a.lane]&&!PASS[alt]&&gain>-.12;
+    const passing=baseFront<max(75,a.v*3.8)&&a.desired>baseFrontV+1.4&&gain>.45;
+    if(this._safeLane(a)&&(passing||yielding)) {
+      a.target=alt;a.laneTime=0;a.laneDuration=this._range(2.95,3.68);
+      a.signalLead=this._range(.65,.96);a.signalClock=0;
+      a.signalSide=Math.sign((LANES[alt]-LANES[a.lane])*(-a.dir));a.signalOn=true;
       a.relax=this._range(8.5,13.5);
-    } else a.relax=this._range(0.8,2.6);
+    } else a.relax=this._range(.8,2.6);
   }
   _render(a,dt) {
     const slope=roadSlope(a.z), y=roadY(a.z);
     a.x=roadX(a.z)+a.lateral;
-    const incline=slope+(a.v>2?a.latV/(a.dir*a.v):0);
-    a.model.position.set(a.x,y+0.01,a.z);
-    a.model.rotation.y=Math.atan(incline)+(a.dir>0?Math.PI:0);
+    const incline=slope+(a.roadV>.10?cap(a.latV/(a.dir*a.roadV),-.45,.45):0);
+    const desiredYaw=Math.atan(incline)+(a.dir>0?Math.PI:0);
+    a.model.position.set(a.x,y+.01,a.z);
+    // Match the real road/offset tangent, with bounded angular rate. In
+    // particular, low-speed lane shifts can no longer cause a one-frame snap.
+    a.yaw=dt>0?a.yaw+cap(angle(desiredYaw-a.yaw)*(1-Math.exp(-12*dt)),-.90*dt,.90*dt):desiredYaw;
+    a.model.rotation.y=a.yaw;
     const wheels=a.model.userData.wheels;
     if(wheels && dt>0 && abs(a.z-this._z)<88) {
       a.wheel=(a.wheel+a.v*dt/0.34)%TWO_PI;
       for(let i=0;i<wheels.length;i++)if(wheels[i]?.rotation)wheels[i].rotation.x=-a.wheel;
     }
     // Optional visual interface: supported car models may provide brake lights.
-    const braking=a.drive < -1.0;
+    const braking=a.acc < -1.0 || a.drive < -2.4;
     if(a.brakeState!==braking){a.brakeState=braking;a.vis.brake=braking;updateCarVisual(a.model,a.vis);}
   }
   update(player,dt) {
@@ -229,7 +315,14 @@ export class Traffic {
     this._time+=dt;this._z=player.z;
     const p=this._ghost;
     p.x=player.x;p.z=player.z;p.speed=Number.isFinite(player.speed)?max(0,player.speed):0;
-    const poff=p.x-roadX(p.z), grade=roadSlope(p.z), norm=1/Math.sqrt(1+grade*grade);
+    const poff=p.x-roadX(p.z),grade=roadSlope(p.z),norm=1/Math.hypot(1,grade);
+    const tangent=Math.atan(grade);p.heading=Number.isFinite(player.heading)?player.heading:tangent;
+    p.roadSpeed=p.speed*max(0,Math.cos(p.heading-tangent));
+    const prevOffset=this._prevX-roadX(this._prevZ);
+    const crossing=Number.isFinite(player.lateralSpeed)?player.lateralSpeed:
+      (dt>0&&this._playerValid?(poff-prevOffset)/dt:0);
+    const projected=poff+cap(crossing,-10,10)*.55;
+    p.predOffset=abs(poff)<=6.62?cap(projected,-6.62,6.62):projected;
     for(let i=0;i<this._count;i++){
       const a=this.actors[i];
       if(!a.active){this._place(a,p.z,0,0);if(!a.active)continue;}
@@ -238,36 +331,51 @@ export class Traffic {
         this._place(a,p.z,0,dz < -FAR && a.dir<0);if(!a.active)continue;
       }
       a.brain-=dt;a.relax-=dt;
-      if(a.brain<=0) {this._think(a,p,poff);a.brain=this._range(0.12,0.20);}
+      if(a.brain<=0){this._think(a,p,poff);a.brain=this._range(.12,.20);}
+      else if(a.target!==a.lane&&a.signalLead>0&&a.signalLead<=dt)this._think(a,p,poff);
       // Acceleration changes are eased under normal driving but hard braking is
       // immediate, otherwise a stopped tail creates a phantom accordion crash.
-      a.acc=a.drive< -4?a.drive:a.acc+cap(a.drive-a.acc,-dt*6.5,dt*2.8);
+      const release=a.acc< -2.5?9.0:2.8;
+      a.acc=a.drive< -4?a.drive:a.acc+cap(a.drive-a.acc,-dt*6.5,dt*release);
       const oldV=a.v;a.v=cap(a.v+a.acc*dt,0,a.desired*1.07);
-      const slope=roadSlope(a.z);
-      let advance=(a.v+oldV)*0.5*dt/Math.sqrt(1+slope*slope);
-      // Bumper barrier is the last resort when a recycled slower leader appears
-      // or several vehicles brake at once. It only limits forward travel; it
-      // never teleports a follower back, or constrains the human player's car.
+      const metric=Math.hypot(1,roadSlope(a.z));
+      let travel=(a.v+oldV)*.5*dt,zLimit=Infinity;
+      // Last-resort bumper guard preserves longitudinal clearance even when a
+      // leader's position has changed or braking suddenly becomes necessary.
       for(let j=0;j<this._count;j++){
         const b=this.actors[j];
-        if(b===a||!b.active||b.dir!==a.dir||
-          !(occupied(b,a.lane)||occupied(b,a.target)))continue;
+        if(b===a||!b.active||b.dir!==a.dir||!occupied(b,a.target)&&
+          !(occupied(b,a.lane)&&abs(a.lateral-LANES[a.lane])<(a.width+b.width)*.5+.15))continue;
         const d=(b.z-a.z)*a.dir;if(d<=0||d>16)continue;
-        const gap=d-(a.length+b.length)*0.5;
-        if(gap<advance+1.2){
-          advance=min(advance,max(0,gap-1.2));
-          a.v=min(a.v,b.v+max(0,gap-1.2));a.drive=min(a.drive,0);
+        const gap=d-(a.length+b.length)*.5;
+        if(gap<travel/metric+BUMPER_GAP){
+          zLimit=min(zLimit,max(0,gap-BUMPER_GAP));
+          a.v=min(a.v,b.v+max(0,gap-BUMPER_GAP));a.drive=min(a.drive,0);
         }
       }
-      a.z+=a.dir*advance;
-      const prevLat=a.lateral;
+      travel=min(travel,(a.v+oldV)*.5*dt,zLimit*metric);
+      const oldLat=a.lateral,oldZ=a.z;
+      const wander=a.wander*cap(a.v/5,0,1)*Math.sin(WANDER_RATE*this._time+a.phase);
+      let lat=LANES[a.lane]+wander;
       if(a.target!==a.lane){
-        a.laneTime=min(a.laneDuration,a.laneTime+dt);
+        a.signalClock+=dt;a.signalOn=(a.signalClock%.72)<.36;
+        const lead=a.signalLead;
+        a.signalLead=max(0,lead-dt);
+        // A signalled vehicle only starts its lateral movement after the lead
+        // time; progress scales to its actual forward motion. A stationary car
+        // never drifts sideways just because a lane-change timer is running.
+        const moving=max(0,dt-lead),rate=dt>0?cap(travel/(dt*7),0,1):0;
+        a.laneTime=min(a.laneDuration,a.laneTime+moving*rate);
         const mix=clock(a.laneTime/a.laneDuration);
-        a.lateral=LANES[a.lane]+(LANES[a.target]-LANES[a.lane])*mix;
-        if(a.laneTime>=a.laneDuration){a.lane=a.target;a.lateral=LANES[a.lane];}
-      } else a.lateral=LANES[a.lane]+a.wander*Math.sin(0.54*this._time+a.phase);
-      a.latV=dt>0?(a.lateral-prevLat)/dt:0;
+        lat=LANES[a.lane]+(LANES[a.target]-LANES[a.lane])*mix+wander;
+      }
+      const nextLat=oldLat+cap(lat-oldLat,-travel*.65,travel*.65);
+      const z=forwardZ(a,nextLat,travel);
+      a.z=oldZ+a.dir*min(abs(z-oldZ),zLimit);a.lateral=nextLat;
+      a.latV=dt>0?(nextLat-oldLat)/dt:0;a.roadV=dt>0?abs(a.z-oldZ)/dt:0;
+      if(a.target!==a.lane&&a.laneTime>=a.laneDuration&&abs(lat-nextLat)<.035){
+        a.lane=a.target;a.signalLead=0;a.signalClock=0;a.signalSide=0;a.signalOn=false;
+      }
       this._render(a,dt);
       const dx=a.x-p.x,zc=a.z-p.z;
       const side=(dx-grade*zc)*norm, along=(zc+grade*dx)*norm;
@@ -294,7 +402,7 @@ export class Traffic {
       a.lastSide=side;a.lastLong=along;a.haveRelative=true;
     }
     this._prevX=p.x;this._prevZ=p.z;this._playerValid=true;
-    this._syncShadows();
+    this._syncShadows();this._syncIndicators();
     return out;
   }
 }
