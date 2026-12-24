@@ -23,10 +23,13 @@
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
     <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.1"/><path d="m3.5 9.5 6.6 1.6m3.8 0 6.6-1.6M12 14.1V21"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
     <symbol id="i-throttle" viewBox="0 0 24 24"><path d="M8 21V6a3 3 0 0 1 3-3h5v18z"/><path d="M11 7v10m2-10v10"/></symbol>
+    <symbol id="i-handbrake" viewBox="0 0 24 24"><path d="M4 20h16M8 16l7-9 3 2-7 9H8z"/><circle cx="17" cy="6" r="1.7"/></symbol>
     <symbol id="i-brake" viewBox="0 0 24 24"><path d="M5.5 8h13l1.5 8H4zM9 16v4m6-4v4M8 10.5v2.5m4-2.5v2.5m4-2.5v2.5"/></symbol>
   </svg>
-  <main id="driveView" aria-label="Coastline driving game">
+  <main id="driveView" aria-label="Coastline driving game" data-camera="chase" data-hud-mode="adaptive" data-show-speed="yes" data-show-trip="yes" data-show-scene="yes" data-show-brand="yes" data-handling="assisted">
     <canvas id="game" aria-label="Three-dimensional coastal highway" tabindex="0">This driving game needs a browser with WebGL support.</canvas>
     <div id="speedFx" aria-hidden="true">
       <svg class="wind-streaks" viewBox="0 0 1000 600" preserveAspectRatio="none" focusable="false">
@@ -61,14 +64,25 @@
         <div class="speed-rail" aria-hidden="true" title="Speed scale, 0–300 km/h"></div>
         <div class="trip"><span class="trip-stat"><span>Trip</span><strong><output id="distance" aria-label="Trip distance">0.0</output> km</strong></span><span class="trip-stat near-stat"><span>Near misses</span><strong><output id="nearMisses" aria-label="Near misses">0</output></strong></span></div>
       </section>
+      <section id="routePreview" class="route-preview" aria-label="Local road preview, 180 metres ahead" hidden>
+        <div class="route-preview-head"><span>Road ahead</span><span>180 m</span></div>
+        <svg viewBox="0 0 132 88" aria-hidden="true" focusable="false">
+          <path class="route-grid" d="M12 20H120M12 42H120M12 64H120M33 10V80M66 10V80M99 10V80"/>
+          <path id="routePathBase" class="route-path-base" d=""/>
+          <path id="routePathLine" class="route-path-line" d=""/>
+          <g id="routePlayer"><path d="m66 63-5 12 5-3 5 3z" fill="#e5fff0" stroke="#11261d" stroke-width="1.2" stroke-linejoin="round"/></g>
+        </svg>
+      </section>
       <div class="scene-info"><svg aria-hidden="true"><use href="#i-sun"/></svg><span id="timeOfDay">Daylight</span></div>
-      <div class="key-hints" aria-label="Keyboard controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> Drive</div>
+      <div class="key-hints" aria-label="Keyboard controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> Drive <span id="driftKeyHint" class="drift-key" hidden><kbd>Space</kbd> Handbrake</span></div>
+      <div id="driftIndicator" class="drift-indicator" hidden role="status" aria-label="Drift active"><span></span> Drift</div>
       <div class="touch-controls" id="touchControls" aria-label="Touch driving controls">
         <div class="steering-controls">
-          <button class="touch steer" type="button" data-control="left" aria-label="Steer left"><svg class="wheel-left"><use href="#i-wheel"/></svg><span>Left</span></button>
-          <button class="touch steer" type="button" data-control="right" aria-label="Steer right"><svg class="wheel-right"><use href="#i-wheel"/></svg><span>Right</span></button>
+          <button class="touch steer" type="button" data-control="left" aria-label="Steer left"><svg><use href="#i-left"/></svg><span>Left</span></button>
+          <button class="touch steer" type="button" data-control="right" aria-label="Steer right"><svg><use href="#i-right"/></svg><span>Right</span></button>
         </div>
         <div class="pedal-controls">
+          <button class="touch handbrake" id="handbrakeBtn" type="button" data-control="handbrake" aria-label="Handbrake" hidden><svg><use href="#i-handbrake"/></svg><span>E-brake</span></button>
           <button class="touch pedal brake" type="button" data-control="brake" aria-label="Brake"><svg><use href="#i-brake"/></svg><span>Brake</span></button>
           <button class="touch pedal gas" type="button" data-control="gas" aria-label="Accelerate"><svg><use href="#i-throttle"/></svg><span>Gas</span></button>
         </div>
@@ -76,11 +90,13 @@
     </div>
     <div id="toast" role="status" aria-live="polite"></div>
     <section id="garage" class="overlay garage-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="garageTitle">
+      <div class="garage-stage-label" aria-hidden="true"><span class="stage-marker"></span><span>Live vehicle preview</span></div>
       <div class="panel garage-panel">
         <div class="panel-head"><span class="panel-brand"><svg aria-hidden="true"><use href="#i-mark"/></svg>Coastline</span><button type="button" class="icon-button" aria-label="Close garage" data-close="garage"><svg><use href="#i-close"/></svg></button></div>
         <div class="panel-scroll">
+          <span class="panel-kicker">The coast collection</span>
           <h1 id="garageTitle">Your garage</h1>
-          <p class="intro">Choose your car for the coast road.</p>
+          <p class="intro">Choose a car. Make the road yours.</p>
           <div id="carList" class="car-list" role="group" aria-label="Available cars"></div>
         </div>
         <div class="panel-foot"><button class="primary" id="driveBtn" type="button">Drive the coast</button></div>
@@ -90,7 +106,7 @@
       <div class="panel compact-panel">
         <div class="panel-head"><span class="panel-brand"><svg aria-hidden="true"><use href="#i-mark"/></svg>Coastline</span><button type="button" class="icon-button" aria-label="Close pause menu" data-close="pause"><svg><use href="#i-close"/></svg></button></div>
         <div class="panel-scroll"><h2 id="pauseTitle">Drive paused</h2><p class="intro">Pick up where you left off.</p>
-          <div class="session-stat"><span>Impacts this drive</span><output id="impacts" aria-label="Impacts this drive">0</output></div>
+          <dl class="session-summary" aria-label="Drive statistics"><div><dt>Trip distance</dt><dd><output id="pauseDistance">0.00</output> <span>km</span></dd></div><div><dt>Near misses</dt><dd><output id="pauseNearMisses">0</output></dd></div><div><dt>Impacts</dt><dd><output id="impacts" aria-label="Impacts this drive">0</output></dd></div></dl>
           <div class="menu-list">
             <button id="settingsBtn" class="menu-action" type="button" aria-controls="settings"><svg><use href="#i-settings"/></svg>Drive settings</button>
             <button id="captureBtn" class="menu-action" type="button"><svg><use href="#i-camera"/></svg>Capture road snapshot</button>
@@ -107,12 +123,20 @@
         <div class="panel-scroll">
           <h2 id="settingsTitle">Drive settings</h2>
           <div class="setting-rows">
-            <label><span>Graphics</span><select id="qualitySelect"><option value="auto">Adaptive</option><option value="high">High detail</option><option value="low">Performance (3D)</option><option value="compat">Compatibility (2D)</option></select></label>
+            <fieldset class="setting-group"><legend>Display</legend>
+            <label><span>Graphics</span><select id="qualitySelect"><option value="auto">Adaptive</option><option value="high">High detail</option><option value="low">Performance 3D</option><option value="compat">2D compatibility</option></select></label>
             <label><span class="setting-copy">Resolution<small>Fits the display without stretching.</small></span><select id="resolutionSelect"><option value="auto" selected>Adaptive</option><option value="1080">1080p · FHD</option><option value="720">720p · HD</option></select></label>
-            <label><span class="setting-copy">Steering<small>Assisted follows bends.</small></span><select id="steeringSelect"><option value="assisted" selected>Assisted</option><option value="manual">Manual</option></select></label>
-            <label><span>Traffic</span><select id="trafficSelect"><option value="light">Light</option><option value="normal" selected>Normal</option><option value="busy">Busy</option></select></label>
+            <label><span class="setting-copy">Follow camera<small>Close on wide screens; portrait keeps car in view.</small></span><select id="chaseStyleSelect"><option value="close" selected>Close</option><option value="wide">Wide</option></select></label>
+            <label><span class="setting-copy">Drift camera<small>Gently follows the direction of travel.</small></span><select id="driftCameraSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
+            <label><span class="setting-copy">HUD<small>Adaptive uses the in-car gauges.</small></span><select id="hudSelect"><option value="adaptive" selected>Adaptive</option><option value="full">Full</option><option value="minimal">Minimal</option><option value="immersive">Immersive</option></select></label>
             <label><span class="setting-copy">Cinematic effects<small>Subtle speed cues.</small></span><select id="cinematicSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
+            </fieldset>
+            <fieldset class="setting-group"><legend>Driving</legend>
+            <label><span class="setting-copy">Steering<small>Assisted follows bends.</small></span><select id="steeringSelect"><option value="assisted" selected>Assisted</option><option value="manual">Manual</option><option value="drift">Sport / drift</option></select></label>
+            <label><span>Traffic</span><select id="trafficSelect"><option value="light">Light</option><option value="normal" selected>Normal</option><option value="busy">Busy</option></select></label>
+            <label><span>Weather</span><select id="weatherSelect"><option value="changing" selected>Changing</option><option value="clear">Clear</option><option value="partly">Partly cloudy</option><option value="overcast">Overcast</option><option value="rain">Rain</option></select></label>
             <label><span>Time of day</span><select id="timeSelect"><option value="live">Day/night cycle</option><option value="day">Daylight</option><option value="golden">Golden hour</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
+            </fieldset>
           </div>
           <button id="tiltBtn" class="menu-action tilt-action" type="button" aria-pressed="false"><svg><use href="#i-tilt"/></svg><span>Tilt steering</span></button>
           <div class="diagnostics"><span id="renderInfo">Renderer: WebGL 3D</span><span>Framerate <output id="fps">–</output> fps</span><span>Traffic <output id="trafficCount">0</output></span></div>
