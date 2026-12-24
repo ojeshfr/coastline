@@ -7,7 +7,7 @@ import {Controls} from './controls.js';
 import {CanvasWorld} from './fallback.js';
 import {stepSteering,syncRoadPose} from './driving.js';
 import {Powertrain} from './powertrain.js';
-import {requestDetailedCar,setDetailedCarVisible,updateDetailedCar,disposeDetailedCar} from './realcars.js';
+import {requestDetailedCar,setDetailedCarVisible,updateDetailedCar,disposeDetailedCar,detailedCarStatus} from './realcars.js';
 import {ReflectionEnvironment} from './lighting-real.js';
 import {CameraRig} from './camera-rig.js';
 import {renderPixelRatio} from './render-resolution.js';
@@ -78,7 +78,7 @@ function refreshDetailed(){
  const car=vehicle;if(!car||fallback)return;
  const allow=()=>overlay==='garage'||quality==='high'||(qualityMode==='auto'&&!softwareGL&&resolutionScale>=.86&&fps>=48);
  if(!allow()){setDetailedCarVisible(car,false);return;}
- requestDetailedCar(car,selected,{quality:'high',garage:overlay==='garage'}).then(ok=>{if(vehicle!==car||!allow())setDetailedCarVisible(car,false);else if(ok&&overlay==='garage')first=true;}).catch(()=>setDetailedCarVisible(car,false));
+ requestDetailedCar(car,selected,{quality:'high',heroQuality:quality,garage:overlay==='garage'}).then(ok=>{if(vehicle!==car||!allow())setDetailedCarVisible(car,false);else if(ok&&overlay==='garage')first=true;}).catch(()=>setDetailedCarVisible(car,false));
 }
 function refreshCockpit(){
  if(!cockpit)return;
@@ -146,7 +146,7 @@ function updateCamera(dt){
  syncRoadPose(sim);const y=sim.y;p.set(sim.x,y,sim.z);fwd.set(-Math.sin(sim.heading),0,-Math.cos(sim.heading));right.set(Math.cos(sim.heading),0,-Math.sin(sim.heading));
  vehicle.position.copy(p);vehicle.rotation.set(sim.roadPitch,sim.heading,sim.roadRoll,'YXZ');shadow.position.set(sim.x,y+.026,sim.z);shadow.quaternion.copy(vehicle.quaternion);
  if(overlay==='garage'){
-  cameraRig.reset();camGoal.copy(p).addScaledVector(fwd,5.7).addScaledVector(right,-4.6);camGoal.y=roadY(camGoal.z)+2.6;lookGoal.copy(p);lookGoal.y=y+.78;
+  cameraRig.reset();const garageRange=Math.max(1,.54/Math.max(.32,camera.aspect));camGoal.copy(p).addScaledVector(fwd,5.7*garageRange).addScaledVector(right,-4.6*garageRange);camGoal.y=roadY(camGoal.z)+2.6;lookGoal.copy(p);lookGoal.y=y+.78;
   if(first){camera.position.copy(camGoal);viewLook.copy(lookGoal);}else{camera.position.lerp(camGoal,ease(8,dt));viewLook.lerp(lookGoal,ease(9,dt));}
   camera.up.set(0,1,0);camera.lookAt(viewLook);first=false;
  }else{
@@ -181,7 +181,7 @@ function boot(){
  quality=qualityMode==='high'?'high':qualityMode==='low'?'low':(mobile||softwareGL)?'low':'high';
  world=fallback?{update(){},setQuality(){}}:new World(scene,quality);traffic=new Traffic(scene,trafficQuality());controls=new Controls(document);syncRoadPose(sim);buildVehicle();setupUi();setQuality(quality);world.update(sim.z,0,phase);updateHud();if(fallback){fallback.render(sim,{trafficActors:traffic.actors,phase,cameraMode,selected,reducedMotion:motionPreference.matches,cinematicMode,transmission:powertrain.telemetry(sim.speed)});}else{updateCamera(1);renderer.render(scene,camera);}loading.hidden=true;
  // Expose read-only runtime telemetry for QA without permitting remote data collection.
- window.coastlineDebug=()=>({speed:sim.speed,distance:sim.distance,simSeconds:sim.simSeconds,wallSeconds:sim.wallSeconds,droppedSeconds:sim.droppedSeconds,z:sim.z,x:sim.x,y:sim.y,roadGrade:sim.roadGrade,roadPitch:sim.roadPitch,roadRoll:sim.roadRoll,transmission:powertrain.telemetry(sim.speed),heading:sim.heading,nearMisses:sim.nearMisses,impacts:sim.impacts,quality,camera:cameraMode,cockpit:fallback?null:cockpitHostStatus(cockpit),steering:steeringMode,cinematic:cinematicMode,resolution:resolutionMode,buffer:{width:canvas.width,height:canvas.height},overlay,fps,hdCar:vehicle?.children.some(o=>o.name?.startsWith('coastline-detailed-')&&o.visible)||false,softwareGL,resolutionScale,graphics:fallback?'compatibility':'WebGL2',render:{calls:renderer?.info.render.calls||0,triangles:renderer?.info.render.triangles||0},traffic:traffic.actors.filter(a=>a.active).length});
+ window.coastlineDebug=()=>({speed:sim.speed,distance:sim.distance,simSeconds:sim.simSeconds,wallSeconds:sim.wallSeconds,droppedSeconds:sim.droppedSeconds,z:sim.z,x:sim.x,y:sim.y,roadGrade:sim.roadGrade,roadPitch:sim.roadPitch,roadRoll:sim.roadRoll,transmission:powertrain.telemetry(sim.speed),heading:sim.heading,nearMisses:sim.nearMisses,impacts:sim.impacts,quality,camera:cameraMode,cockpit:fallback?null:cockpitHostStatus(cockpit),steering:steeringMode,cinematic:cinematicMode,resolution:resolutionMode,buffer:{width:canvas.width,height:canvas.height},overlay,fps,hero:fallback?null:detailedCarStatus(vehicle),hdCar:vehicle?.children.some(o=>o.name?.startsWith('coastline-detailed-')&&o.visible)||false,softwareGL,resolutionScale,graphics:fallback?'compatibility':'WebGL2',render:{calls:renderer?.info.render.calls||0,triangles:renderer?.info.render.triangles||0},traffic:traffic.actors.filter(a=>a.active).length});
  lastRaf=requestAnimationFrame(loop);
 }
 try{boot()}catch(e){console.error(e);loading.hidden=false;loading.textContent='Coastline could not start on this browser. Try a recent Safari or Chrome with WebGL enabled.';}

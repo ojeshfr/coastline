@@ -7,6 +7,43 @@ const ASSETS = Object.freeze({
   sedan: 'sedan-hd.glb',
   suv: 'suv-hd.glb',
 });
+// Only these exact reviewed derivatives may exceed the legacy 20k limit.
+// Adding another car requires its own verified bytes, license, scene and tests;
+// do not raise the generic topology budget. GT-HD remains the legacy fallback.
+const APPROVED_EXTERIORS = Object.freeze({
+  gt: Object.freeze({
+    key: 'gt-concept', file: 'car-concept-exterior.glb',
+    bytes: 1401332,
+    hash: '74051b0cc5d9c41e9124d5487adab61f12143afb54735c937556603dee6d7b48',
+    triangles: 43750, meshes: 25, images: 1, materialCount: 10,
+    // Measured original exterior at 4.62m length, neutral wheels, excluding
+    // the six side-mirror pieces; mirrors may overhang the physical body.
+    bodyWidth: 2.389108654,
+    bounds: Object.freeze([2.478813,1.218139,4.62]),
+    requiredMaterials: Object.freeze(['paint','glass','metal','rubber','light','accent','dark-trim','indicator','caliper','tread']),
+    frontName: 'body_light', rearName: 'body_accent',
+    fixedBodyMeshes: Object.freeze(['body_caliper']),
+    wheelMaterials: Object.freeze(['metal', 'rubber', 'tread']),
+    textureName: 'tread-normal-unbranded', textureSize: Object.freeze([512,128]),
+    extensions: Object.freeze(['KHR_materials_clearcoat', 'KHR_materials_emissive_strength']),
+  }),
+  suv: Object.freeze({
+    key: 'suv-alta-original', file: 'alta-original-v7-compact.glb',
+    bytes: 416952,
+    hash: '8c63368dd50c25e533383af05246ddef4b5a15b5e6a48c697d95203c79180305',
+    triangles: 19832, meshes: 19, images: 0, materialCount: 8,
+    // Original car geometry: physical lower body width (below side mirrors).
+    bodyWidth: 1.9441849,
+    bounds: Object.freeze([2.1380000114,1.7273228168,4.7197036743]),
+    requiredMaterials: Object.freeze(['paint','glass','rubber','metal','light','accent','brake','plate']),
+    frontName: 'Alta_light', rearName: 'Alta_accent',
+    fixedBodyMeshes: Object.freeze([]),
+    wheelMaterials: Object.freeze(['brake','metal','rubber']),
+    extensions: Object.freeze(['KHR_materials_clearcoat']),
+  }),
+});
+const APPROVED_BUDGET = Object.freeze({maxBytes: 1800000, maxTriangles: 45000, maxMeshes: 25});
+const failedAdvanced = new Set();
 const DIMENSIONS = {
   gt: [1.91, 1.27, 4.62],
   apex: [2, 1.15, 4.54],
@@ -36,8 +73,12 @@ function createBodyRig(wheels, asset, id) {
   const host = wheels[0].node.parent;
   if (!host || wheels.some(w => w.node.parent !== host)) return null;
   const wheelNodes = new Set(wheels.map(w => w.node));
-  const panels = host.children.filter(node => !wheelNodes.has(node));
-  if (!panels.length || panels.some(n => !n.isMesh)) return null;
+  const siblings = host.children.filter(node => !wheelNodes.has(node));
+  if (!siblings.length || siblings.some(n => !n.isMesh)) return null;
+  // This derivative merges the four stationary brake calipers into one mesh;
+  // keep their axle-relative position when the suspended body moves.
+  const panels = siblings.filter(n => !asset.approved?.fixedBodyMeshes.includes(n.name));
+  if (!panels.length) return null;
   const group = new THREE.Group();
   group.name = 'coastline-body-suspension';
   // Approximate centre of mass above the axle. Wheels remain direct children
@@ -185,37 +226,216 @@ function physicalGlass(mat) {
   });
 }
 
-function source(id) {
-  if (models.has(id)) return models.get(id);
-  const url = new URL('./assets/cars/' + ASSETS[id], import.meta.url);
-  const job = (async () => {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Local model unavailable: ' + id);
-    const gltf = await loader.parseAsync(await response.arrayBuffer(), '');
-    const box = new THREE.Box3().setFromObject(gltf.scene, true);
-    const size = box.getSize(new THREE.Vector3());
-    if (![...size.toArray(), ...box.min.toArray()].every(Number.isFinite) ||
-        Math.min(size.x, size.y, size.z) < 0.5) {
-      throw new Error('Invalid bounds for ' + id);
+// Check all embedded resources before calling the loader; prevent an altered
+// model from fetching an external image/buffer or allocating arbitrary data.
+function embeddedGlb(buffer, limit) {
+  if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < 28 || buffer.byteLength > limit) {
+    throw new Error('Vehicle GLB size invalid');
+  }
+  const v = new DataView(buffer);
+  if (v.getUint32(0,true) !== 0x46546c67 || v.getUint32(4,true) !== 2 ||
+      v.getUint32(8,true) !== buffer.byteLength || v.getUint32(16,true) !== 0x4e4f534a) {
+    throw new Error('Vehicle GLB header invalid');
+  }
+  const n = v.getUint32(12,true), bin = 20 + n;
+  if (!n || n % 4 || bin + 8 > buffer.byteLength ||
+      v.getUint32(bin + 4,true) !== 0x004e4942 ||
+      bin + 8 + v.getUint32(bin,true) !== buffer.byteLength) {
+    throw new Error('Vehicle GLB chunk invalid');
+  }
+  const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,20,n)));
+  if (!Array.isArray(doc.buffers) || doc.buffers.length !== 1 ||
+      !Number.isInteger(doc.buffers[0].byteLength) || doc.buffers[0].byteLength < 1 ||
+      doc.buffers[0].byteLength > v.getUint32(bin,true) ||
+      v.getUint32(bin,true)-doc.buffers[0].byteLength > 3) {
+    throw new Error('Vehicle GLB embedded buffer invalid');
+  }
+  for (const item of [...doc.buffers,...(doc.images || [])]) {
+    if (item.uri != null) throw new Error('External vehicle GLB resource rejected');
+  }
+  return doc;
+}
+export function validateHeroExteriorGlb(buffer, id = 'gt') {
+  const approved = APPROVED_EXTERIORS[id];
+  if (!approved) throw new Error('Unapproved hero exterior');
+  const doc = embeddedGlb(buffer, APPROVED_BUDGET.maxBytes);
+  if (buffer.byteLength !== approved.bytes || doc.materials?.length !== approved.materialCount ||
+      (doc.images || []).length !== approved.images ||
+      (doc.textures || []).length !== approved.images ||
+      (doc.extensionsUsed || []).slice().sort().join(',') !== approved.extensions.slice().sort().join(',') ||
+      (doc.extensionsRequired || []).some(e => !approved.extensions.includes(e))) {
+    throw new Error('Hero exterior manifest mismatch');
+  }
+  if (approved.images === 1) {
+    const im = doc.images[0];
+    if (im.name !== approved.textureName || im.mimeType !== 'image/png' ||
+        !Number.isInteger(im.bufferView) || !doc.bufferViews?.[im.bufferView]) {
+      throw new Error('Hero texture unexpected');
     }
-    addRegistration(gltf.scene, box, id);
-    let meshes = 0, triangles = 0, wheels = 0;
-    gltf.scene.traverse(node => {
-      if (node.isMesh) {
-        meshes++;
-        triangles += (node.geometry.index?.count ?? node.geometry.attributes.position.count) / 3;
-      } else if (/^wheel-(front|rear)-(left|right)$/.test(node.name)) {
-        wheels++;
+  }
+  let triangles = 0, meshes = 0;
+  for (const mesh of doc.meshes || []) for (const prim of mesh.primitives || []) {
+    const accessor = doc.accessors?.[prim.indices ?? prim.attributes?.POSITION];
+    if ((prim.mode ?? 4) !== 4 || !Number.isInteger(accessor?.count) || accessor.count % 3 ||
+        accessor.count < 3 || prim.extensions) throw new Error('Hero primitive invalid');
+    meshes++; triangles += accessor.count / 3;
+  }
+  const wheelNames = (doc.nodes || []).filter(n => /^wheel-(front|rear)-(left|right)$/.test(n.name));
+  if (triangles !== approved.triangles || triangles > APPROVED_BUDGET.maxTriangles ||
+      meshes !== approved.meshes || meshes > APPROVED_BUDGET.maxMeshes ||
+      wheelNames.length !== 4 || new Set(wheelNames.map(n=>n.name)).size !== 4) {
+    throw new Error('Hero topology manifest mismatch');
+  }
+  return doc;
+}
+async function verifyHeroHash(buffer, approved) {
+  // Web Crypto is available on production HTTPS and trusted localhost. If it
+  // is absent or the bytes differ, use the original HD instead of weakening
+  // the exceptional geometry allowance granted to this audited derivative.
+  const bytes = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',buffer));
+  const hash = Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  if (hash !== approved.hash) throw new Error('Hero exterior SHA-256 mismatch');
+}
+function disposeRejectedScene(scene) {
+  const geos = new Set(), mats = new Set(), maps = new Set(), images = new Set();
+  scene?.traverse(n => {
+    if (!n.isMesh) return;
+    geos.add(n.geometry);
+    for (const m of Array.isArray(n.material)?n.material:[n.material]) {
+      if (!m) continue;
+      mats.add(m);
+      for (const v of Object.values(m)) if (v?.isTexture) {
+        maps.add(v); if(v.image?.close) images.add(v.image);
       }
-    });
-    if (meshes > 32 || triangles > 20000 || wheels !== 4) {
-      throw new Error('Model exceeds hero budget or is missing wheel pivots: ' + id);
     }
-    return { scene: gltf.scene, box, size, triangles, meshes };
+  });
+  for (const g of geos) g?.dispose();
+  for (const t of maps) t.dispose();
+  for (const m of mats) m.dispose();
+  for (const im of images) im.close();
+}
+function validateLoadedHero(scene, approved, wheels, size) {
+  const nodes = new Set(wheels.map(w => w.name));
+  const host = wheels[0]?.parent;
+  if (wheels.length !== 4 || nodes.size !== 4 || !host ||
+      wheels.some(w => w.parent !== host ||
+        w.children.length !== approved.wheelMaterials.length ||
+        w.children.some(n=>!n.isMesh) ||
+        approved.wheelMaterials.some(role=>!w.children.some(n=>n.material?.name===role)) ||
+        !w.position.toArray().every(Number.isFinite))) {
+    throw new Error('Hero wheel hierarchy invalid');
+  }
+  if (host.children.some(n=>!wheels.includes(n) && !n.isMesh) ||
+      size.toArray().some((n,i)=>Math.abs(n-approved.bounds[i])>.08)) {
+    throw new Error('Hero body hierarchy/bounds invalid');
+  }
+  const roles = new Set();
+  const normals = new Set();
+  let front = false, rear = false;
+  scene.traverse(n=>{
+    if(!n.isMesh) return;
+    const mat=n.material;
+    roles.add(mat?.name);
+    if (mat?.normalMap) normals.add(mat.normalMap);
+    if (mat?.name==='light' && n.name===approved.frontName) front=true;
+    if (mat?.name==='accent' && n.name===approved.rearName && n.position.z < -1) rear=true;
+  });
+  if (approved.requiredMaterials.some(n=>!roles.has(n)) ||
+      !front || !rear || normals.size!==approved.images) {
+    throw new Error('Hero material/lamp map invalid');
+  }
+  if (approved.images===1) {
+    const map = [...normals][0], image = map.image;
+    if (image?.width!==approved.textureSize[0] || image?.height!==approved.textureSize[1] ||
+        map.colorSpace !== THREE.NoColorSpace) throw new Error('Hero tread normal invalid');
+  }
+}
+async function boundedAssetBytes(response,limit) {
+  const length=Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(length) && length>limit) throw new Error('Local model exceeds byte budget');
+  if (!response.body?.getReader) {
+    const bytes=await response.arrayBuffer();
+    if (bytes.byteLength>limit) throw new Error('Local model exceeds byte budget');
+    return bytes;
+  }
+  const reader=response.body.getReader(),chunks=[];
+  let total=0;
+  try {
+    while (true) {
+      const {value,done}=await reader.read();
+      if(done)break;
+      total+=value.byteLength;
+      if(total>limit) {
+        await reader.cancel();
+        throw new Error('Local model exceeds byte budget');
+      }
+      chunks.push(value);
+    }
+    const output=new Uint8Array(total);let offset=0;
+    for(const chunk of chunks){output.set(chunk,offset);offset+=chunk.byteLength;}
+    return output.buffer;
+  } finally {
+    reader.releaseLock();
+  }
+}
+function source(id, advanced = false) {
+  const approved = advanced ? APPROVED_EXTERIORS[id] : null;
+  if (advanced && !approved) return Promise.reject(new Error('Unapproved hero exterior'));
+  const key = approved?.key || id;
+  if (models.has(key)) return models.get(key);
+  const url = new URL('./assets/cars/' + (approved?.file || ASSETS[id]), import.meta.url);
+  const job = (async () => {
+    const limit = approved ? APPROVED_BUDGET.maxBytes : 600000;
+    const response = await fetch(url, {mode:'same-origin',credentials:'same-origin',redirect:'error'});
+    if (!response.ok) throw new Error('Local model unavailable: ' + key);
+    const bytes = await boundedAssetBytes(response,limit);
+    if (approved) {
+      validateHeroExteriorGlb(bytes,id);
+      await verifyHeroHash(bytes,approved);
+    } else embeddedGlb(bytes,limit);
+    const gltf = await loader.parseAsync(bytes, '');
+    try {
+      const box = new THREE.Box3().setFromObject(gltf.scene, true);
+      const size = box.getSize(new THREE.Vector3());
+      if (![...size.toArray(), ...box.min.toArray()].every(Number.isFinite) ||
+          Math.min(size.x, size.y, size.z) < 0.5) {
+        throw new Error('Invalid bounds for ' + id);
+      }
+      // The derivative has no original license plate or logo. Do not append
+      // legacy registration geometry (would strip its vertex colors/UVs).
+      if (!approved) addRegistration(gltf.scene, box, id);
+      let meshes = 0, triangles = 0;
+      const wheels=[];
+      gltf.scene.traverse(node => {
+        if (node.isMesh) {
+          meshes++;
+          triangles += (node.geometry.index?.count ?? node.geometry.attributes.position.count) / 3;
+        } else if (/^wheel-(front|rear)-(left|right)$/.test(node.name)) {
+          wheels.push(node);
+        }
+      });
+      if (approved) {
+        if (triangles!==approved.triangles || meshes!==approved.meshes) throw new Error('Loaded hero topology mismatch');
+        validateLoadedHero(gltf.scene,approved,wheels,size);
+      } else if (meshes > 32 || triangles > 20000 || wheels.length !== 4) {
+        throw new Error('Model exceeds legacy hero budget or is missing wheel pivots: ' + id);
+      }
+      return {scene:gltf.scene,box,size,triangles,meshes,approved,
+        variant:approved ? 'hero' : 'legacy'};
+    } catch(error) {
+      disposeRejectedScene(gltf.scene);
+      throw error;
+    }
   })();
-  models.set(id, job);
-  // A failed local asset can be retried later; other vehicles are unaffected.
-  job.catch(() => { if (models.get(id) === job) models.delete(id); });
+  models.set(key, job);
+  // A single advanced-file rejection per page avoids repeated failing
+  // requests. Explicit retryHero allows a new attempt. Legacy retry semantics
+  // remain unchanged; fixed cache keys bound total shared geometry.
+  job.catch(() => {
+    if (models.get(key)!==job) return;
+    if (approved) failedAdvanced.add(key);
+    else models.delete(key);
+  });
   return job;
 }
 
@@ -225,6 +445,7 @@ function stateFor(group) {
     state = {
       originals: group.children.map(node => [node, node.visible]),
       detail: null, wanted: false, id: null, request: 0, pending: null,
+      target: null, heroError: null,
     };
     cars.set(group, state);
   }
@@ -261,7 +482,10 @@ function build(group, id, asset) {
   const length = Number.isFinite(group.userData.length) ? group.userData.length : nominal[2];
   // Source conventions: metres, Y up, nose +Z. Game's forward axis is −Z.
   root.rotation.y = Math.PI;
-  root.scale.set(width / asset.size.x, height / asset.size.y, length / asset.size.z);
+  // Collision width remains the original procedural physical body width,
+  // not mirror width. Source measurement excludes mirror pieces; their small
+  // overhang is retained visually, never used to alter collision dimensions.
+  root.scale.set(width / (asset.approved?.bodyWidth || asset.size.x), height / asset.size.y, length / asset.size.z);
   const center = asset.box.getCenter(new THREE.Vector3());
   model.position.set(-center.x, -asset.box.min.y, -center.z);
 
@@ -334,56 +558,95 @@ function build(group, id, asset) {
     node.receiveShadow = mat.name === 'paint' || mat.name === 'rubber';
   });
   const body = createBodyRig(wheels, asset, id);
+  if (asset.approved && (!body || wheels.length!==4 || !tailLamps.length)) {
+    for (const mat of ownedMaterials) mat.dispose();
+    throw new Error('Hero instance rig invalid');
+  }
+  root.userData.detailVariant = asset.variant;
   root.visible = false;
-  return {root, body, wheels, tailLamps, ownedMaterials, triangles: asset.triangles, meshes: asset.meshes};
+  return {root, body, wheels, tailLamps, ownedMaterials, triangles: asset.triangles, meshes: asset.meshes, variant:asset.variant};
 }
 
 /**
- * Request an optional hero-level vehicle model. A low-detail drive always keeps
- * the procedural geometry; a high-detail drive or garage may upgrade there.
- * Returns true only if the detailed mesh is mounted and currently visible.
+ * Legacy HD is enabled by the established quality/garage gate. Advanced
+ * hero gating additionally uses the *actual* renderer quality (heroQuality),
+ * because Auto in main.js can allow legacy HD at adaptive Low.
+ * Only a real four-anchor player car may mount either detailed variant.
+ * Low/performance outside garage starts no request. On downgrade detach
+ * advanced instance materials; the fixed, single source cache is reusable.
  */
-export async function requestDetailedCar(group, id, {quality = 'high', garage = false} = {}) {
-  if (!group?.isGroup) return false;
+export async function requestDetailedCar(group, id, {
+  quality = 'high', heroQuality = quality, garage = false, retryHero = false,
+} = {}) {
+  if (!group?.isGroup || group.userData?.typeId !== id ||
+      group.userData?.wheels?.length !== 4) return false; // no traffic upgrades
   const state = stateFor(group);
   if (!ASSETS[id] || (!garage && ['low', 'compat', 'performance'].includes(quality))) {
     state.wanted = false;
     state.request++;
     state.pending = null;
+    state.target = null;
+    if (state.detail?.variant==='hero') detach(group,state);
     switchVisual(state);
     return false;
   }
-  // Coalesce concurrent calls for the selected vehicle, including garage entry.
+  const approved = APPROVED_EXTERIORS[id];
+  const advanced = !!(approved && (garage || (quality==='high' && heroQuality==='high')));
+  const target = advanced ? 'hero' : 'legacy';
+  const retry = !!(advanced && retryHero && failedAdvanced.has(approved.key));
+  if (retry) {models.delete(approved.key);failedAdvanced.delete(approved.key);}
   state.wanted = true;
-  if (state.id === id && state.detail) return switchVisual(state);
-  if (state.pending?.id === id) return state.pending.promise;
-  if (state.detail) detach(group, state);
+  if (state.pending?.id === id && state.pending?.target===target && !retry) {
+    return state.pending.promise;
+  }
+  if (state.detail && state.id===id && state.target===target && !retry) {
+    return switchVisual(state);
+  }
+  if (state.detail && (state.id!==id || (state.detail.variant==='hero' && !advanced))) {
+    detach(group,state);
+  }
+  // Keep an already loaded legacy detail visible during a hero upgrade.
+  // An advanced body is never rendered while a legacy-only request proceeds.
+  state.target=target;
+  state.heroError=null;
   switchVisual(state);
   const requested = ++state.request;
   const parent = group.parent;
+  const current = () => requested===state.request && state.wanted &&
+    (!parent || group.parent===parent) && group.userData.typeId===id;
+  const mount = async (useHero) => {
+    const asset = await source(id,useHero);
+    if (!current()) return false;
+    if (state.id===id && state.detail?.variant===asset.variant) return switchVisual(state);
+    const next = build(group,id,asset);
+    detach(group,state);state.detail=next;state.id=id;
+    group.add(next.root);
+    return switchVisual(state);
+  };
   const promise = (async () => {
     try {
-      const asset = await source(id);
-      // Vehicle may be removed or switched before its model finishes loading.
-      if (requested !== state.request || !state.wanted ||
-          (parent && group.parent !== parent) ||
-          (group.userData.typeId && group.userData.typeId !== id)) return false;
-      state.detail = build(group, id, asset);
-      state.id = id;
-      group.add(state.detail.root);
-      return switchVisual(state);
+      if (advanced) {
+        try { return await mount(true); }
+        catch (error) {
+          if (!current()) return false;
+          state.heroError=String(error?.message||error);
+          // Exact original HD model is the first fallback, not an unrelated
+          // or unverified network download. If it also fails, procedural.
+        }
+      }
+      if (!current()) return false;
+      return await mount(false);
     } catch {
-      if (requested === state.request) {
-        detach(group, state);
-        state.wanted = false;
+      if (current()) {
+        detach(group,state);state.wanted=false;state.target=null;
         switchVisual(state);
       }
       return false;
     } finally {
-      if (state.pending?.promise === promise) state.pending = null;
+      if (state.pending?.promise===promise) state.pending=null;
     }
   })();
-  state.pending = {id, promise};
+  state.pending={id,target,promise};
   return promise;
 }
 
@@ -394,8 +657,19 @@ export function setDetailedCarVisible(group, visible) {
   if (!state.wanted) {
     state.request++;
     state.pending = null;
+    state.target = null;
+    if (state.detail?.variant==='hero') detach(group,state);
   }
   return switchVisual(state);
+}
+
+export function detailedCarStatus(group) {
+  const state=cars.get(group),detail=state?.detail;
+  return {active:detail?.root.visible?detail.variant:'procedural',
+    target:state?.target||null,pending:!!state?.pending,
+    triangles:detail?.root.visible?detail.triangles:0,
+    meshes:detail?.root.visible?detail.meshes:0,
+    heroError:state?.heroError||null};
 }
 
 export function updateDetailedCar(group, {
