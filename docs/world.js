@@ -42,11 +42,34 @@ q(a,b,c,d){this.i.push(a,b,d,b,c,d);}
 face(a,b,c,d,col){let i=this.v(a,col);this.v(b,col);this.v(c,col);this.v(d,col);this.q(i,i+1,i+2,i+3);}
 geo(){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(this.p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(this.c,3));if(this.u.length)g.setAttribute('uv',new THREE.Float32BufferAttribute(this.u,2));g.setIndex(this.i);g.computeVertexNormals();g.computeBoundingSphere();return g;}}
 function box(batch,x,y,z,sx,sy,sz,c,turn=0){const a=Math.cos(turn),b=Math.sin(turn),p=(dx,dy,dz)=>[x+dx*a+dz*b,y+dy,z-dx*b+dz*a],w=sx/2,d=sz/2,h=sy/2;let A=p(-w,-h,-d),B=p(w,-h,-d),C=p(w,h,-d),D=p(-w,h,-d),E=p(-w,-h,d),F=p(w,-h,d),G=p(w,h,d),H=p(-w,h,d);batch.face(D,C,G,H,c);batch.face(E,F,G,H,mult(c,.94));batch.face(B,A,D,C,mult(c,.93));batch.face(A,E,H,D,mult(c,.88));batch.face(F,B,C,G,mult(c,.91));}
-const cliffEdge=z=>10.2+13*noise(z*.009,9,45)+17*Math.pow(noise(z*.0035+7,7,47),3);
+// A hand-paced coastal tour: one modest landmark every few hundred metres.
+// The entire influence fades inside its 192m chunk, so terrain never jumps at
+// a recycled seam; the driving centreline and lane limits remain untouched.
+const SCENIC=['','overlook','','village','','arch','','viaduct','','beacon','','grove','','harbour','','overlook','',''];
+const scenicKind=id=>SCENIC[((-id%SCENIC.length)+SCENIC.length)%SCENIC.length];
+const scenicWeight=(z,kind,inner=29,outer=66)=>{const id=Math.floor(z/L);return scenicKind(id)===kind?1-sm(inner,outer,Math.abs(z-(id+.5)*L)):0;};
+const lookoutWeight=z=>scenicWeight(z,'overlook',22,56);
+const bridgeWeight=z=>scenicWeight(z,'viaduct',23,58);
+const cliffEdge=z=>10.2+13*noise(z*.009,9,45)+17*Math.pow(noise(z*.0035+7,7,47),3)+14*lookoutWeight(z)+3.0*scenicWeight(z,'harbour',15,45);
 const beachWidth=z=>3+13*Math.pow(noise(z*.007,3,92),2);
-function ground(o,z){const k=Math.abs(o),rx=roadX(z),g=roadY(z);if(k<7.6)return g-.07;const n=fb((rx+o)*.105,z*.105,22),big=fb(o*.016,z*.014,14);
-if(o<0){const e=cliffEdge(z),b=beachWidth(z),top=g-.21+.72*(n-.45)*sm(8,12,k)+1.1*(big-.48)*sm(8,18,k);let down=sm(e,e+4.8+3*big,k);let y=mix(top,WATER+1.25+.37*(n-.5),down);y-=sm(e+6,e+7+b,k)*(1.9+.6*n);if(k>e+8+b)y-=.22*(k-(e+8+b));return y;}
-let toe=10.5+8*noise(z*.006,1,73),s=Math.max(0,k-toe);let ridge=Math.min(s*.53,44)*(.52+1.15*big);let escarp=sm(0,17,s)*(3+15*Math.pow(noise(z*.011,3,79),2));return g-.15+sm(7.75,11,k)*(.20+n*.39)+ridge+escarp+sm(18,70,k)*(11*big-4)+sm(95,300,k)*(14+66*fb(k*.008,z*.003,31))+sm(360,1220,k)*(38+100*fb(k*.003,z*.002,71));}
+function ground(o,z){const k=Math.abs(o),rx=roadX(z),g=roadY(z);if(k<7.6)return g-.07;const n=fb((rx+o)*.105,z*.105,22),big=fb(o*.016,z*.014,14),bridge=bridgeWeight(z);
+const ravine=y=>mix(y,WATER+1.8+2.4*(big-.5),bridge*(1-sm(19,96,k)));
+if(o<0){const e=cliffEdge(z),b=beachWidth(z),look=lookoutWeight(z);let top=g-.21+.72*(n-.45)*sm(8,12,k)+1.1*(big-.48)*sm(8,18,k);
+top=mix(top,g-.22,look*(1-sm(20,24,k)));let down=sm(e,e+4.8+3*big,k);let y=mix(top,WATER+1.25+.37*(n-.5),down);y-=sm(e+6,e+7+b,k)*(1.9+.6*n);if(k>e+8+b)y-=.22*(k-(e+8+b));return ravine(y);}
+let toe=10.5+8*noise(z*.006,1,73),s=Math.max(0,k-toe);let ridge=Math.min(s*.53,44)*(.52+1.15*big),escarp=sm(0,17,s)*(3+15*Math.pow(noise(z*.011,3,79),2));
+// Slowly changing hillside escarpments prevent repeating, uniformly smooth cuts.
+const shelves=sm(14,30,k)*(1-sm(70,150,k))*(1.15*Math.sin(s*.185+z*.013)+.66*Math.sin(s*.39+z*.009));
+let y=g-.15+sm(7.75,11,k)*(.20+n*.39)+ridge+escarp+shelves+sm(18,70,k)*(11*big-4)+sm(95,300,k)*(14+66*fb(k*.008,z*.003,31))+sm(360,1220,k)*(38+100*fb(k*.003,z*.002,71));
+const village=scenicWeight(z,'village',43,75)*sm(8,12,k)*(1-sm(34,45,k));y=mix(y,g+.92,village);
+return ravine(y);}
+function reservedScenery(o,z){
+ const k=Math.abs(o),kind=scenicKind(Math.floor(z/L));
+ if(kind==='overlook'&&o<0&&k<21&&lookoutWeight(z)>.08)return true;
+ if(kind==='village'&&o>0&&k<37&&scenicWeight(z,'village',46,67)>.15)return true;
+ if(kind==='viaduct'&&k<20&&bridgeWeight(z)>.16)return true;
+ if(kind==='beacon'&&o<0&&scenicWeight(z,'beacon',17,35)>.4)return true;
+ return false;
+}
 function landColor(o,z,y){let n=fb(o*.147,z*.108,99), m=fb(o*.023,z*.017,106),k=Math.abs(o);if(k<8.25)return mult(sc.gravel,.76+.34*n);if(o<0&&y<WATER+1.65)return mult(blend(sc.sand,sc.stone,n*.22),.78+.35*n);
 let slope=Math.abs(ground(o+.65,z)-ground(o-.65,z))/1.3;let grazing=blend(sc.olive,sc.straw,clamp(.26+m*.66+n*.11,0,1)), rock=blend(sc.shale,sc.stone,clamp(.23+.51*n+.19*Math.sin(y*2.2+z*.13+o*.07),0,1));let s=sm(.45,1.03,slope)+.22*sm(.54,.8,m)*sm(11,24,k);if(k>80)grazing=blend(grazing,sc.hill,sm(80,430,k)*.74);return mult(blend(grazing,rock,clamp(s,0,1)),.78+.39*n);}
 const white=[1,1,1];
@@ -101,7 +124,7 @@ if(uCoastPhotoMix>.001){
   diffuseColor.rgb*=1.+closeFade*(g*.12+rockband*.12*(1.-au.y));
 }
 `);};m.customProgramCacheKey=()=>'coast-terrain-photo-3';return m;}
-function rail(batch,begin,end,off,mobile=false){const step=mobile?12:6;for(let z=begin;z<end-.01;z+=step){const z1=Math.min(z+step,end),x=roadX(z)+off,x1=roadX(z1)+off,y=roadY(z),y1=roadY(z1);const a=[x,y+.64,z], b=[x1,y1+.64,z1], c=[x1,y1+.95,z1],d=[x,y+.95,z], sign=Math.sign(off),upper0=[x-.05*sign,y+.96,z],upper1=[x1-.05*sign,y1+.96,z1];const mid0=[x-.10*sign,y+.80,z],mid1=[x1-.10*sign,y1+.80,z1];batch.face(a,b,mid1,mid0,mult(sc.steel,.78));batch.face(mid0,mid1,c,d,sc.steel);batch.face(d,c,upper1,upper0,mult(sc.white,.88));const zp=z+1.2;box(batch,roadX(zp)+off+.11*sign,roadY(zp)+.38,zp,.105,.92,.15,sc.post);if(Math.abs(Math.floor(z/step))%3===0)box(batch,x-.081*sign,y+.84,z,.13,.065,.17,sc.white);}}
+function rail(batch,begin,end,off,mobile=false){const step=mobile?12:6,at=z=>off<0?off-10.9*lookoutWeight(z):off;for(let z=begin;z<end-.01;z+=step){const z1=Math.min(z+step,end),x=roadX(z)+at(z),x1=roadX(z1)+at(z1),y=roadY(z),y1=roadY(z1);const a=[x,y+.64,z], b=[x1,y1+.64,z1], c=[x1,y1+.95,z1],d=[x,y+.95,z], sign=Math.sign(off),upper0=[x-.05*sign,y+.96,z],upper1=[x1-.05*sign,y1+.96,z1];const mid0=[x-.10*sign,y+.80,z],mid1=[x1-.10*sign,y1+.80,z1];batch.face(a,b,mid1,mid0,mult(sc.steel,.78));batch.face(mid0,mid1,c,d,sc.steel);batch.face(d,c,upper1,upper0,mult(sc.white,.88));const zp=z+1.2;box(batch,roadX(zp)+at(zp)+.11*sign,roadY(zp)+.38,zp,.105,.92,.15,sc.post);if(Math.abs(Math.floor(z/step))%3===0)box(batch,x-.081*sign,y+.84,z,.13,.065,.17,sc.white);}}
 function signTexture(){const c=makeCanvas(768,256);if(!c)return null;const g=c.getContext('2d');if(!g)return null;g.fillStyle='#215348';g.fillRect(0,0,768,256);g.strokeStyle='#d1d6bf';g.lineWidth=7;g.strokeRect(8,8,752,240);g.fillStyle='#e7ecdd';g.font='bold 72px Arial,sans-serif';g.fillText('COAST ROAD',39,113);g.font='38px Arial,sans-serif';g.fillText('NORTHBOUND',42,188);g.lineWidth=14;g.strokeStyle='#ecedda';g.beginPath();g.moveTo(671,192);g.lineTo(671,65);g.moveTo(642,96);g.lineTo(671,66);g.lineTo(700,96);g.stroke();return tex(c);}
 function photoPlane(batch,coords){let i=batch.v(coords[0],white,[0,0]);batch.v(coords[1],white,[1,0]);batch.v(coords[2],white,[1,1]);batch.v(coords[3],white,[0,1]);batch.q(i,i+1,i+2,i+3);}
 function cabin(b,o,z,s=1){let x=roadX(z)+o,y=ground(o,z);const wall=tint(0xddd5b7),roof=tint(0x865c40),glass=tint(0x3d5960);box(b,x,y+1.35*s,z,5.0*s,3*s,7*s,wall);box(b,x,y+2.95*s,z,6*s,.24*s,7.7*s,roof);for(let i=0;i<3;i++){box(b,x-2.51*s,y+1.7*s,z+(i-1)*1.95*s,.05*s,1.05*s,1.04*s,glass);}box(b,x+1.25*s,y+3.6*s,z+1.6*s,.52*s,1.2*s,.58*s,sc.shale);}
@@ -114,6 +137,125 @@ function seaStack(b,x,z,sx,sz,h,seed){
  let c=j===0?sc.shale:j===1?blend(sc.shale,sc.sand,.13):j===6?blend(sc.shale,sc.moss,.55):blend(sc.shale,sc.stone,.2+.39*R());ring.push(b.v([wx,wy,wz],mult(c,.77+.20*R()+.04*j)));}
  if(j)for(let k=0;k<n;k++){let l=(k+1)%n;b.q(prev[l],prev[k],ring[k],ring[l]);}
  prev=ring;}let center=b.v([x+sx*skew,WATER+h*1.01,z+.1*sz],sc.moss);for(let k=0;k<n;k++)b.i.push(center,prev[(k+1)%n],prev[k]);
+}
+// Small architectural and civil-engineering landmarks, batched into the
+// already allocated prop mesh. No individual scene nodes or new textures.
+function tri(b,a,c,d,col){const i=b.v(a,col);b.v(c,col);b.v(d,col);b.i.push(i,i+1,i+2);}
+function roadStrip(b,z0,z1,step,lo,hi,y,col){for(let z=z0;z<z1-.001;z+=step){const q=Math.min(z1,z+step),a=lo(z),c=hi(z),d=lo(q),e=hi(q);b.face([roadX(z)+a,y(a,z),z],[roadX(z)+c,y(c,z),z],[roadX(q)+e,y(e,q),q],[roadX(q)+d,y(d,q),q],col);}}
+function woodBench(b,o,z){
+ const x=roadX(z)+o,y=ground(o,z)+.18,wood=tint(0x8d7451),metal=tint(0x555a55);
+ // Faces seaward, seat and three narrow back slats.
+ for(const q of [-.85,.85])box(b,x,y+.23,z+q,.16,.55,.19,metal);
+ box(b,x,y+.49,z,.46,.11,2.02,wood);
+ for(const a of [.72,.94,1.16])box(b,x+.205,y+a,z,.09,.15,2.06,wood);
+}
+function coastalHouse(b,o,z,w,d,h,wall,roof,seed,shop=false){
+ const X=roadX(z)+o,Y=ground(o,z),angle=-Math.atan(roadSlope(z)),ca=Math.cos(angle),sa=Math.sin(angle),p=(x,y,k)=>[X+x*ca+k*sa,Y+y,z-x*sa+k*ca];
+ const bx=(x,y,k,a,c,e,col)=>{const q=p(x,y,k);box(b,q[0],q[1],q[2],a,c,e,col,angle);};
+ const stone=tint(0xb0a796),trim=tint(0xe2d8c2),shadow=tint(0x394d50),glass=tint(0x6d8a91),roofDark=mult(roof,.75),wood=tint(0x6f7b72);
+ // Raised, stepped foundation conceals the natural hillside grade.
+ bx(0,-.43,0,w+.52,1.39,d+.55,stone);bx(0,h*.5,0,w,h,d,wall);
+ bx(0,h-.03,0,w+.19,.21,d+.16,trim);
+ const a=w*.5+.38,l=d*.5+.39,y=h+.15,peak=h+1.48+Math.min(w*.16,.55);
+ b.face(p(-a,y,-l),p(0,peak,-l),p(0,peak,l),p(-a,y,l),roof);
+ b.face(p(0,peak,-l),p(a,y,-l),p(a,y,l),p(0,peak,l),roofDark);
+ tri(b,p(-w/2,h,-d/2),p(0,peak-.07,-d/2),p(w/2,h,-d/2),wall);
+ tri(b,p(w/2,h,d/2),p(0,peak-.07,d/2),p(-w/2,h,d/2),wall);
+ bx(0,peak-.015,0,.115,.12,2*l,roofDark);
+ // Rain gutters, flue and original roof seam bands.
+ for(const side of [-1,1])bx(side*a,y-.04,0,.13,.11,2*l,roofDark);
+ for(let k=-l+.48;k<l-.3;k+=Math.max(1.2,d/6)){const c=mult(roof,1.08);b.face(p(-a,y+.024,k),p(0,peak+.024,k),p(0,peak+.024,k+.075),p(-a,y+.024,k+.075),c);}
+ bx(w*.22,h+1.28,-d*.19,.55,1.55,.67,wall);bx(w*.22,h+2.03,-d*.19,.74,.16,.83,stone);
+ function window(s,k,wy,ww=.98,wh=.90){
+  const e=s*(w*.5+.052);bx(e,wy,k,.13,wh+.19,ww+.18,trim);bx(e+s*.078,wy,k,.047,wh,ww,shadow);
+  bx(e+s*.104,wy+.11,k,.022,wh*.64,ww*.80,glass);
+  bx(e+s*.12,wy,k,.035,wh,.08,trim);bx(e+s*.12,wy,k,.035,.058,ww,trim);
+  bx(e+s*.15,wy-wh*.55,k,.24,.087,ww+.28,trim);
+ }
+ // The roadside façade and opposite return are detailed; no interior load.
+ const rows=h>4.6?[1.45,h-1.32]:[1.48], count=d>8?4:3;
+ for(let r=0;r<rows.length;r++)for(let i=0;i<count;i++){const k=(i-(count-1)/2)*d/(count+.42);if(shop&&r===0&&i===1)continue;window(-1,k,rows[r],shop&&r===0?1.44:.95,shop&&r===0?1.55:.91);if((i+r)%2===0)window(1,k,rows[r]);}
+ // Front door, stoop, canopy and three timber posts make the shops recognisable.
+ bx(-w*.5-.09,.99,d*.16,.09,2.0,.96,wood);bx(-w*.5-.29,.14,d*.16,.63,.25,1.36,stone);
+ if(shop){bx(-w*.5-.72,2.47,0,1.63,.22,d*.82,roof);
+  for(const k of [-d*.35,0,d*.35])bx(-w*.5-1.38,1.25,k,.13,2.42,.13,wood);
+  for(const k of [-d*.28,d*.28])bx(-w*.5-1.46,2.68,k,.16,.34,d*.43,tint(seed%2?0xa85f45:0x52716a));
+ }else if(h>4.6){bx(-w*.5-.43,h*.51,d*.12,.93,.19,2.72,stone);for(const k of [-1.24,-.62,0,.62,1.24])bx(-w*.5-.89,h*.51+.52,d*.12+k,.08,.91,.08,trim);bx(-w*.5-.89,h*.51+.98,d*.12,.095,.105,2.68,trim);}
+}
+function overlook(b,zc,mobile){
+ const a=zc-54,end=zc+54,pave=tint(0x92918b);
+ roadStrip(b,a,end,mobile?9:3.6,z=>-8.05,z=>-8.06-10.1*lookoutWeight(z),(o,z)=>Math.max(roadY(z)-.018,ground(o,z)+.061),pave);
+ if(mobile)return;
+ const stripe=tint(0xe0d5b9);
+ // Angled visitor bays: visual roadside infrastructure only; player lane boundaries unchanged.
+ for(let i=0;i<7;i++){let z=zc-17+i*5,xa=roadX(z)-12.2,xb=roadX(z+2.4)-17.7,y=.018;
+  b.face([xa,y,z],[xa,y,z+.115],[xb,y,z+2.52],[xb,y,z+2.4],stripe);}
+ for(const z of [zc-17,zc+1,zc+17])woodBench(b,-18.35,z);
+ const x=roadX(zc)-17.1,y=ground(-17.1,zc),stone=tint(0xb4a58f),timber=tint(0x675642),cover=tint(0x777565);
+ // A compact, low ocean shelter with stone plinth, timber beams, open sides.
+ box(b,x,y+.10,zc,2.8,.22,4.9,stone);for(const a of [-1.13,1.13])for(const q of [-2.12,2.12]){box(b,x+a,y+.36,zc+q,.34,.72,.34,stone);box(b,x+a,y+1.69,zc+q,.15,2.17,.15,timber);}
+ box(b,x,y+2.81,zc,3.26,.21,5.3,cover);box(b,x,y+2.58,zc,2.68,.16,4.7,timber);
+ for(let i=0;i<8;i++)box(b,x,y+2.94,zc-2.34+i*.67,3.31,.065,.13,mult(cover,1.09));
+ // Stone information monument, refuse bin, and a visitor viewpoint telescope.
+ let zx=zc+24,xx=roadX(zx)-16.4,yy=ground(-16.4,zx);
+ box(b,xx,yy+.37,zx,1.56,.82,.78,stone);box(b,xx,yy+.87,zx,1.63,.19,.87,sc.shale);
+ box(b,xx+.85,yy+.47,zx+1.12,.42,.94,.43,sc.dark);box(b,xx-.73,yy+.55,zx-2.2,.22,1.11,.22,sc.steel);
+ box(b,xx-.90,yy+1.12,zx-2.2,.58,.25,.28,sc.steel,-.2);
+}
+function village(b,zc,mobile,id){
+ const colors=[tint(0xe0d3b1),tint(0xd4b98d),tint(0xcecebd),tint(0xb6bfb2)],roofs=[tint(0x8b6550),tint(0x746e60),tint(0x9b6746)];
+ if(mobile){cabin(b,22,zc,1.1);return;}
+ // Stone forecourt and retaining edge taper into the hillside.
+ roadStrip(b,zc-40,zc+40,4,z=>11.2,z=>31.4,(o,z)=>ground(o,z)+.042,tint(0xb7ab91));
+ for(let n=0;n<12;n++){let z=zc-38+n*6.6,x=roadX(z)+34.2,y=ground(34.2,z);box(b,x,y+.46,z,.62,1.24,6.55,mult(sc.stone,.92+hashSeed(id+n)*.12),-Math.atan(roadSlope(z)));}
+ const houses=[[-29,21.7,7.0,9.2,5.5,true],[-9,19.1,6.7,8.8,3.3,true],[12,24.3,8.2,10.7,5.1,false],[31,21.8,7.5,9.6,3.6,false]];
+ for(let i=0;i<houses.length;i++){const [z,o,w,d,h,shop]=houses[i];coastalHouse(b,o,zc+z,w,d,h,colors[i%4],roofs[(i+Math.abs(id))%3],id+i,shop);}
+ // Narrow stone wall between the roadside footpath and the hill village.
+ for(let i=0;i<13;i++){let z=zc-36+i*5.7,x=roadX(z)+10.9,y=ground(10.9,z);if(i===4||i===8)continue;box(b,x,y+.23,z,.40,.52,5.55,sc.stone,-Math.atan(roadSlope(z)));box(b,x,y+.53,z,.49,.12,5.55,sc.white,-Math.atan(roadSlope(z)));}
+ for(let i=0;i<4;i++){const z=zc-29+i*19,x=roadX(z)+12.35,y=ground(12.35,z);box(b,x,y+1.53,z,.09,3.15,.09,sc.dark);box(b,x+.16,y+3.16,z,.39,.16,.24,sc.steel);box(b,x+.16,y+3.06,z,.23,.105,.19,sc.white);}
+}
+const hashSeed=n=>h2(n,43,97);
+function seaArch(b,zc,id){
+ const R=rng(id,887),x=roadX(zc)-86,z=zc-9,n=18,m=9,H=20+R()*6,span=15+R()*4,depth=6.6+R()*2.6;let bases=[];
+ // Bridge-like sea arch silhouette with a true open hole, weathered facets,
+ // narrower crown, and submerged footings; its opening faces the road.
+ for(let j=0;j<=n;j++){let a=PI*j/n,cx=x+span*Math.cos(a),cy=WATER-1.15+H*Math.sin(a),rr=(4.15+1.4*Math.abs(Math.cos(a)))*(1+.13*Math.sin(j*1.9+id)),row=[];
+  let nx=Math.cos(a),ny=Math.sin(a);
+  for(let k=0;k<m;k++){let v=k*TAU/m,t=rr*(.82+.26*R()),xx=cx+nx*Math.cos(v)*t,yy=cy+ny*Math.cos(v)*t,zz=z+Math.sin(v)*depth*(.78+.22*R());
+   let col=blend(sc.shale,sc.stone,.31+.26*Math.sin(yy*.58+zz*.29)+.27*R());if(yy>WATER+H*.80&&k<3)col=blend(col,sc.moss,.15);row.push(b.v([xx,yy,zz],mult(col,.85+.23*R())));}
+  if(j)for(let k=0;k<m;k++){let l=(k+1)%m;b.q(bases[k],bases[l],row[l],row[k]);}bases=row;
+ }
+ seaStack(b,x-span-3,z+3,6,9,4.6,id*7+11);seaStack(b,x+span+4,z-4,6.1,7.2,5.8,id*7+12);
+}
+function viaduct(b,zc,mobile){
+ const concrete=tint(0xa3a39a),side=tint(0x777e79),dark=tint(0x676f6a),dz=mobile?12:6,begin=zc-59,end=zc+59;
+ roadStrip(b,begin,end,dz,()=>-8.4,()=>8.4,(_o,z)=>roadY(z)-.032,concrete);
+ for(let z=begin;z<end-.001;z+=dz){const q=Math.min(end,z+dz);
+  for(const off of [-8.42,8.42]){b.face([roadX(z)+off,-1.15,z],[roadX(q)+off,-1.15,q],[roadX(q)+off,-.035,q],[roadX(z)+off,-.035,z],side);
+   if(!mobile)b.face([roadX(z)+off,-.25,z],[roadX(q)+off,-.25,q],[roadX(q)+off,-.12,q],[roadX(z)+off,-.12,z],concrete);}
+ }
+ // The inexpensive low mode retains only the main deck supports and parapet.
+ for(const d of (mobile?[-26,0,26]:[-40,-20,0,20,40])){
+  const z=zc+d,x=roadX(z),turn=-Math.atan(roadSlope(z)),base=WATER-1.15,height=-1.04-base;
+  box(b,x,base+height*.5,z,mobile?3.3:4.2,height,2.38,dark,turn);
+  box(b,x,-1.54,z,12.4,1.05,2.65,concrete,turn);
+  if(!mobile){for(const o of [-5.1,5.1])box(b,x+o,-1.22,z,1.15,.55,2.9,side,turn);}
+ }
+ rail(b,begin,end,8.38,mobile);
+}
+function harbour(b,zc,id){
+ // A small working coastal pier, shoreline boathouses, and original hull
+ // silhouettes. Geometry stays well outside the road and traffic lanes.
+ const x=roadX(zc)-cliffEdge(zc)-13.5,z=zc+4,y=WATER+.77,timber=tint(0x92795c),wood=tint(0x554f42),pale=tint(0xd5cdb6);
+ box(b,x-13,y,z,27,.47,4.7,timber);
+ for(let i=0;i<9;i++){let xx=x-i*3.18;for(const q of [-1.84,1.84])box(b,xx,WATER-.64,z+q,.29,3.1,.32,wood);box(b,xx,y+.30,z, .075,.045,4.67,mult(timber,.78));}
+ box(b,x-28.4,y,z,5.8,.48,18.1,timber);for(let i=0;i<6;i++)for(const a of [-2.24,2.24])box(b,x-28.4+a,WATER-.62,z-7.7+i*3.0,.28,3.03,.32,wood);
+ function boat(xx,zz,paint){
+  const r=3.38,w=1.33,base=WATER+.19,a=[xx,base+.38,zz-r],l=[xx-w,base+.21,zz-r*.21],rr=[xx+w,base+.21,zz-r*.21],tl=[xx-w*.82,base+.16,zz+r],tr=[xx+w*.82,base+.16,zz+r],keel=[xx,base-.42,zz+.8];
+  tri(b,a,l,keel,paint);tri(b,a,keel,rr,mult(paint,.85));tri(b,l,tl,keel,mult(paint,.80));tri(b,rr,keel,tr,mult(paint,.75));b.face(tl,tr,rr,l,pale);tri(b,a,l,rr,pale);
+  box(b,xx,base+.64,zz+.82,.94,.38,1.29,sc.shale);box(b,xx,base+1.34,zz+.91,.09,1.44,.09,wood);
+ }
+ boat(x-21.3,z-5.7,tint(0x708b86));boat(x-32.6,z+7.3,tint(0xa8684d));boat(x-32.6,z-3.4,tint(0xd8d0b5));
 }
 function foamMaterial(){return new THREE.ShaderMaterial({side:THREE.DoubleSide,transparent:true,depthWrite:false,uniforms:{uTime:{value:0},uDay:{value:1}},vertexShader:`
 varying vec2 fUV; varying vec3 fW;
@@ -142,7 +284,7 @@ for(let j=0;j<=count;j++){let z=z0+L*j/count, rx=roadX(z),y=roadY(z),edge=cliffE
  for(let j=0;j<=32;j++){const z=z0+L*j/32,rx=roadX(z),y=roadY(z),a=road.v([rx-7.5,y,z],white,[0,z/48]),b=road.v([rx+7.5,y,z],white,[1,z/48]);if(j)road.q(a-2,a,b,b-2);}
 }
 function makeTile(w,id){
-const mobile=w.quality==='low',z0=id*L,z1=z0+L, tile={id,mobile,group:new THREE.Group(),foam:new Batch(),ground:new Batch(),road:new Batch(),prop:new Batch(),sign:new Batch(),plants:[],rocks:[]};
+const mobile=w.quality==='low',z0=id*L,z1=z0+L, tile={id,mobile,feature:scenicKind(id),group:new THREE.Group(),foam:new Batch(),ground:new Batch(),road:new Batch(),prop:new Batch(),sign:new Batch(),plants:[],rocks:[]};
 drawTerrain(tile,z0,mobile);const foam=tile.foam;
 if(!mobile)for(let j=0;j<=48;j++){const z=z0+L*j/48,e=cliffEdge(z);let lo=e+3,hi=e+10+beachWidth(z);
  for(let k=0;k<9;k++){const m=(lo+hi)*.5;if(ground(-m,z)>WATER)lo=m;else hi=m;}const shoreline=roadX(z)-(hi+lo)*.5,i=foam.v([shoreline+.46,WATER+.08,z],white,[0,z*.25]);foam.v([shoreline-4.6,WATER+.08,z],white,[1,z*.25]);if(j)foam.q(i-2,i-1,i+1,i);}
@@ -150,29 +292,36 @@ const props=tile.prop,pr=rng(id,33);rail(props,z0,z1,-8.38,mobile);
 for(let i=0;i<4;i++){let z=z0+(i+.5)*48,x=roadX(z)+8.45,y=ground(8.45,z),sl=roadSlope(z);box(props,x,y+.48,z,.13,.96,.15,sc.white,-Math.atan(sl));box(props,x,y+.82,z+.08,.09,.12,.045,sc.amber,-Math.atan(sl));}
 if(((id%5)+5)%5===0){let z=z0+91,rx=roadX(z),o=10.20,y=ground(o,z);for(const add of [-1.65,1.65])box(props,rx+o+add,y+1.86,z,.105,3.74,.12,sc.steel);
 let x=rx+o,cy=y+3.30,xl=x-2.24,xr=x+2.24;let yp=cy-.745,yt=cy+.745;photoPlane(tile.sign,[[xl,yp,z+.03],[xr,yp,z+.03],[xr,yt,z+.03],[xl,yt,z+.03]]);box(props,x,cy,z-.022,4.52,1.54,.055,seaSign);}
-if(((id%16)+16)%16===14){let z=z0+104,off=-cliffEdge(z)+2.6;lighthouse(props,off,z);}
-if(((id%13)+13)%13===9){let z=z0+42;for(let k=0;k<3;k++){cabin(props,33+k*3.7,z+k*16,.88+pr()*.23);}}
+if(((id%16)+16)%16===14&&tile.feature!=='overlook'&&tile.feature!=='viaduct'){let z=z0+104,off=-cliffEdge(z)+2.6;lighthouse(props,off,z);}
+if(((id%13)+13)%13===9&&tile.feature!=='village'&&tile.feature!=='viaduct'){let z=z0+42;for(let k=0;k<3;k++){cabin(props,33+k*3.7,z+k*16,.88+pr()*.23);}}
 if(((id%8)+8)%8===6){const zz=z0+99,xx=roadX(zz)-72-pr()*55;
   seaStack(props,xx,zz,8+pr()*6,13+pr()*14,13+pr()*12,id*31-1);
   seaStack(props,xx-11,zz+29,4.8,7.3,8.2,id*31-2);
   seaStack(props,xx-14,zz-37,3.95,8.7,6.6,id*31-3);
  }
  if(((id%17)+17)%17===14){const zz=z0+71,xx=roadX(zz)-365;seaStack(props,xx,zz,54,105,31,id+87);seaStack(props,xx+36,zz-50,27,54,24,id+88);}
-function plant(slot,o,z,width,height,rot){const pigment=.85+.15*pr();if(mobile&&slot>=5)return;const x=roadX(z)+o,y=ground(o,z);tile.plants.push([slot,x,y-.05,z,width,height,rot,pigment]);}
+const zc=z0+L*.5;
+if(tile.feature==='overlook')overlook(props,zc,mobile);
+if(tile.feature==='village')village(props,zc,mobile,id);
+if(tile.feature==='viaduct')viaduct(props,zc,mobile);
+if(!mobile&&tile.feature==='arch')seaArch(props,zc,id);
+if(!mobile&&tile.feature==='beacon'){lighthouse(props,-cliffEdge(zc)+2.0,zc);cabin(props,-cliffEdge(zc)+4.7,zc+9,.72);}
+if(!mobile&&tile.feature==='harbour')harbour(props,zc,id);
+function plant(slot,o,z,width,height,rot){const pigment=.85+.15*pr();if((mobile&&slot>=5)||reservedScenery(o,z))return;const x=roadX(z)+o,y=ground(o,z);tile.plants.push([slot,x,y-.05,z,width,height,rot,pigment]);}
 for(let i=0;i<80;i++){const z=z0+pr()*L;let left=pr()<.17,e=cliffEdge(z),off=left?-mix(10.8,Math.max(11,e-1.1),pr()):12+Math.pow(pr(),1.43)*120;
  if(!left&&noise(off*.015,z*.005,27)<.24)continue;
- let v=pr(),slot=v<.51?Math.floor(pr()*3):3+Math.floor(pr()*2),height=(slot<3?5.0:7.6)+pr()*8.8;
+ let v=pr(),split=mobile?.51:clamp(.36+.43*noise(z*.0014,off*.008,68)+(left?.12:0)-(tile.feature==='grove'?.22:0),.17,.89),slot=v<split?Math.floor(pr()*3):3+Math.floor(pr()*2),height=(slot<3?5.0:7.6)+pr()*8.8;
  if(left&&pr()<.48){slot=5;height=1.1+3.0*pr();}
  if(!left&&off<19&&ground(off,z)>4&&pr()<.6)continue;
  plant(slot,off,z,height*(slot<3?1.09:slot===5?1.55:.64),height,pr()*TAU);
 }
 for(let i=0;i<172;i++){const z=z0+pr()*L, left=pr()<.49,e=cliffEdge(z),o=left?-mix(8.78,Math.max(9,e-.4),pr()):8.8+Math.pow(pr(),1.5)*27,slot=pr()<.27?5:pr()<.65?6:7;const sz=slot===5?.42+pr()*1.4:.3+pr()*.66;plant(slot,o,z,sz*(slot===5?1.4:1.2),sz,pr()*TAU);}
-for(let i=0;i<32;i++){const z=z0+pr()*L,e=cliffEdge(z),left=i%3!==0,off=left?-(e+4+Math.pow(pr(),.72)*31):11+pr()*38;const y=ground(off,z),deep=y<WATER;const sz=left?1.25+Math.pow(pr(),2)*3.8:.6+pr()*2.1;tile.rocks.push([roadX(z)+off,deep?Math.max(y,WATER-1.55):y-.22*sz,z,sz*(.9+pr()*.61),sz*(.44+pr()*.7),sz*(1+pr()*.9),pr()*TAU,pr()-.5]);}
+for(let i=0;i<32;i++){const z=z0+pr()*L,e=cliffEdge(z),left=i%3!==0,off=left?-(e+4+Math.pow(pr(),.72)*31):11+pr()*38;const y=ground(off,z),deep=y<WATER;const sz=left?1.25+Math.pow(pr(),2)*3.8:.6+pr()*2.1,rx=sz*(.9+pr()*.61),ry=sz*(.44+pr()*.7),rz=sz*(1+pr()*.9),a=pr()*TAU,q=pr()-.5;if(!reservedScenery(off,z))tile.rocks.push([roadX(z)+off,deep?Math.max(y,WATER-1.55):y-.22*sz,z,rx,ry,rz,a,q]);}
 // Dark contact patches under mature trees keep them grounded without shadow maps.
 const shadow=tint(0x5c684e);
 if(!mobile)for(let n=0;n<tile.plants.length;n++){const [slot,x,y,z,width,height]=tile.plants[n];if(slot>=5)continue;const o=x-roadX(z),s=width*.16;if(Math.abs(ground(o+s,z)-ground(o-s,z))>1.5)continue;
  let i=props.v([x,ground(o,z)+.022,z],mult(shadow,.78));for(let k=0;k<=6;k++){let a=-k*TAU/6,xx=x+s*Math.cos(a),zz=z+s*Math.sin(a)*.8,off=xx-roadX(zz);props.v([xx,ground(off,zz)+.027,zz],blend(shadow,landColor(off,zz,ground(off,zz)),.79));if(k)props.i.push(i,i+k,i+k+1);}}
-function mesh(b,mat){if(!b.i.length)return;const o=new THREE.Mesh(b.geo(),mat);o.matrixAutoUpdate=false;o.updateMatrix();tile.group.add(o);}
+function mesh(b,mat){if(!b.i.length)return;const o=new THREE.Mesh(b.geo(),mat);o.receiveShadow=!mobile&&(mat===w.landMat||mat===w.roadMat);o.castShadow=false;o.matrixAutoUpdate=false;o.updateMatrix();tile.group.add(o);}
 mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:w.landMat);mesh(tile.road,w.roadMat);mesh(tile.prop,w.propMat);mesh(tile.sign,w.signMat);delete tile.ground;delete tile.road;delete tile.prop;delete tile.sign;return tile;}
 export class World{
  constructor(scene,quality='high'){
