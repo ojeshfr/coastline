@@ -75,6 +75,34 @@ const APPROVED_EXTERIORS = Object.freeze({
     }),
     extensions: Object.freeze(['KHR_materials_clearcoat']),
   }),
+  sedan: Object.freeze({
+    key: 'sedan-linea-v11', file: 'linea-sport-sedan-v11.glb',
+    bytes: 1375412,
+    hash: '1958c570c69a35207256d563291da499eb5107a8b680d0932117dc78e45bc061',
+    triangles: 44006, meshes: 24, images: 0, materialCount: 13,
+    // Width at the doors, below the mirror overhang. Gameplay dimensions do not change.
+    bodyWidth: 1.9213945865631104,
+    bounds: Object.freeze([2.103759527206421,1.4529937505722046,4.811553955078125]),
+    requiredMaterials: Object.freeze(['accent','brake','caliper','dark-red','dark-trim','glass','indicator','light','metal','paint','plate','rim','rubber']),
+    frontName: 'Linea_light', rearName: 'Linea_accent',
+    // Wheel discs rotate with the rim; retain the separate stationary brake hardware at axle height.
+    fixedBodyMeshes: Object.freeze(['Linea_caliper','Linea_brake']),
+    wheelMaterials: Object.freeze(['brake','rim','rubber']),
+    pivotHost: 'Linea_Vinish_V11',
+    wheelPivots: Object.freeze({
+      'wheel-front-left': Object.freeze([-.8,.345,1.43]),
+      'wheel-front-right': Object.freeze([.8,.345,1.43]),
+      'wheel-rear-left': Object.freeze([-.8,.345,-1.43]),
+      'wheel-rear-right': Object.freeze([.8,.345,-1.43]),
+    }),
+    staticNodes: Object.freeze({
+      Linea_accent:'accent', Linea_brake:'brake', Linea_caliper:'caliper',
+      Linea_dark_red:'dark-red', Linea_dark_trim:'dark-trim', Linea_glass:'glass',
+      Linea_indicator:'indicator', Linea_light:'light', Linea_metal:'metal',
+      Linea_paint:'paint', Linea_plate:'plate', Linea_rubber:'rubber',
+    }),
+    extensions: Object.freeze(['KHR_materials_clearcoat']),
+  }),
   suv: Object.freeze({
     ...ALTA_COMPACT_V8,
     key: 'suv-alta-v9', file: 'alta-original-v9.glb',

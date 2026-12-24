@@ -9,15 +9,16 @@ import {GLTFLoader} from './docs/vendor/loaders/GLTFLoader.js';
 import {CameraRig} from './docs/camera-rig.js';
 import {roadY,roadSlope,roadPitch,roadRoll} from './docs/road.js';
 const home=path.dirname(fileURLToPath(import.meta.url));
-const candidate='car-concept-exterior.glb',legacy='gt-hd.glb',suvCandidate='alta-original-v9.glb',suvFallback='alta-original-v7-compact.glb',suvLegacy='suv-hd.glb',apexCandidate='vela-original-v10.glb',apexLegacy='sports-hd.glb';
+const candidate='car-concept-exterior.glb',legacy='gt-hd.glb',suvCandidate='alta-original-v9.glb',suvFallback='alta-original-v7-compact.glb',suvLegacy='suv-hd.glb',apexCandidate='vela-original-v10.glb',apexLegacy='sports-hd.glb',sedanCandidate='linea-sport-sedan-v11.glb',sedanLegacy='sedan-hd.glb';
 const target=path.join(home,'docs','assets','cars');
 const bytes=readFileSync(path.join(target,candidate));
 const buf=b=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const actualFetch=globalThis.fetch;
+let sedanTamper=false,sedanOversized=false;
 let fetches=new Map(), failures=new Set(), tamper=false, suvTamper=false, fallbackTamper=false, apexTamper=false, oversized=false, apexOversized=false, gates=new Map(), decodes=0, imports=0, canceledStreams=0;
 const n=k=>fetches.get(k)||0;
-const reset=()=>{fetches=new Map();failures=new Set();tamper=false;suvTamper=false;fallbackTamper=false;apexTamper=false;oversized=false;apexOversized=false;gates=new Map();decodes=0;canceledStreams=0;};
+const reset=()=>{sedanTamper=false;sedanOversized=false;fetches=new Map();failures=new Set();tamper=false;suvTamper=false;fallbackTamper=false;apexTamper=false;oversized=false;apexOversized=false;gates=new Map();decodes=0;canceledStreams=0;};
 globalThis.self=globalThis;
 globalThis.createImageBitmap=async blob=>{
  const b=Buffer.from(await blob.arrayBuffer());
@@ -33,15 +34,15 @@ globalThis.fetch=async input=>{
  assert.equal(url.protocol,'file:','unexpected external request');
  const file=fileURLToPath(url),name=path.basename(file);
  assert.equal(path.dirname(file),target);
- assert.ok([candidate,suvCandidate,suvFallback,legacy,apexCandidate,apexLegacy,'sedan-hd.glb',suvLegacy].includes(name));
+ assert.ok([candidate,suvCandidate,suvFallback,legacy,apexCandidate,apexLegacy,sedanCandidate,sedanLegacy,suvLegacy].includes(name));
  fetches.set(name,n(name)+1);
  if(gates.has(name))await gates.get(name);
  if(failures.has(name))return {ok:false,status:404};
- if((name===candidate&&oversized)||(name===apexCandidate&&apexOversized)){
+ if((name===candidate&&oversized)||(name===apexCandidate&&apexOversized)||(name===sedanCandidate&&sedanOversized)){
    const source=new ReadableStream({pull(controller){controller.enqueue(new Uint8Array(1000000));},cancel(){canceledStreams++;}});
    return new Response(source,{status:200});
  }
- const b=readFileSync(file);if((name===candidate&&tamper)||(name===suvCandidate&&suvTamper)||(name===suvFallback&&fallbackTamper)||(name===apexCandidate&&apexTamper))b[b.length-12]^=1;
+ const b=readFileSync(file);if((name===candidate&&tamper)||(name===suvCandidate&&suvTamper)||(name===suvFallback&&fallbackTamper)||(name===apexCandidate&&apexTamper)||(name===sedanCandidate&&sedanTamper))b[b.length-12]^=1;
  return new Response(b,{status:200,headers:{'content-length':String(b.length)}});
 };
 async function load(){reset();return import('./docs/realcars.js?case='+ ++imports);}
@@ -464,7 +465,108 @@ await test('Vela valid hash but altered parsed body map is rejected and geometry
   assert.match(api.detailedCarStatus(f.car).heroError,/body material map invalid/);assert.equal(api.detailedCarStatus(f.car).active,'legacy');assert.equal(disposed,20);assert.equal(n(apexLegacy),1);
  }finally{GLTFLoader.prototype.parseAsync=original;}
 });
-await test('optional garage portrait distance guard: three approved exteriors and four legacy cars fit actual geometry',async()=>{
+await test('Linea V11: reviewed hash, license chain, bounded local GLB; wrong identities/modified hierarchy rejected',async()=>{
+ const api=await load(),raw=readFileSync(path.join(target,sedanCandidate)),old=readFileSync(path.join(target,sedanLegacy)),credit=readFileSync(path.join(target,'LINEA-V11-ATTRIBUTION.txt'),'utf8');
+ assert.equal(hash(old),'4e110f8fc8bb4ef270d08b33524349020b727b129ca94858d5030e7a75bdebaa');
+ assert.equal(raw.length,1375412);assert.equal(hash(raw),'1958c570c69a35207256d563291da499eb5107a8b680d0932117dc78e45bc061');
+ const doc=api.validateHeroExteriorGlb(buf(raw),'sedan','sedan-linea-v11');
+ for(const text of [sedanCandidate,hash(raw),'Sport Sedan by vinish.dev','https://vinish.dev/free-3d-models/realistic-cars','CC BY 4.0','https://creativecommons.org/licenses/by/4.0/','Modified for Coastline'])assert.ok(credit.includes(text),'missing public credit: '+text);
+ assert.match(doc.asset.copyright,/vinish.dev, CC BY 4.0; modified for Coastline/);
+ assert.equal(doc.meshes.length,24);assert.equal(doc.materials.length,13);assert.equal(doc.images?.length||0,0);assert.equal(doc.textures?.length||0,0);assert.deepEqual(doc.extensionsUsed,['KHR_materials_clearcoat']);
+ for(const wrong of ['gt','apex','suv'])assert.throws(()=>api.validateHeroExteriorGlb(buf(raw),wrong),/manifest mismatch/);
+ assert.throws(()=>api.validateHeroExteriorGlb(buf(old),'sedan'),/manifest mismatch/);
+ assert.throws(()=>api.validateHeroExteriorGlb(buf(raw),'sedan','sedan-unreviewed'),/Unapproved/);
+ const mutate=edit=>{const b=Buffer.from(raw),k=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+k).toString());delete j.asset.copyright;edit(j);const t=Buffer.from(JSON.stringify(j));assert.ok(t.length<=k);b.fill(32,20,20+k);t.copy(b,20);return buf(b);};
+ assert.throws(()=>api.validateHeroExteriorGlb(mutate(j=>{j.buffers[0].uri='external.glb';}),'sedan'),/External vehicle GLB resource/);
+ assert.throws(()=>api.validateHeroExteriorGlb(mutate(j=>{j.accessors[j.meshes[0].primitives[0].indices].count+=3;}),'sedan'),/topology manifest/);
+ assert.throws(()=>api.validateHeroExteriorGlb(mutate(j=>{j.nodes.find(n=>n.name==='wheel-front-left').name='bad';}),'sedan'),/topology manifest/);
+});
+await test('Actual Linea High: body fitted to existing footprint, paint, glass and authored plates, independent brake hardware and wheel motion',async()=>{
+ const api=await load(),f=make('sedan','#bc412a'),c=f.car,dims=[c.userData.width,c.userData.height,c.userData.length];
+ assert.equal(await api.requestDetailedCar(c,'sedan',{quality:'high'}),true,JSON.stringify(api.detailedCarStatus(c)));
+ const st=api.detailedCarStatus(c),d=detail(c),s=stats(d);
+ assert.deepEqual([st.active,st.assetKey,s.tris,s.draws],['hero','sedan-linea-v11',44006,24]);assert.deepEqual([...fetches],[[sedanCandidate,1]]);assert.equal(decodes,0);
+ const body=d.getObjectByName('coastline-body-suspension'),host=d.getObjectByName('Linea_Vinish_V11');assert.ok(host&&body);
+ assert.equal(body.children.length,10);assert.deepEqual(host.children.filter(n=>n.isMesh).map(n=>n.name).sort(),['Linea_brake','Linea_caliper']);
+ const roles=['accent','brake','caliper','dark-red','dark-trim','glass','indicator','light','metal','paint','plate','rim','rubber'];
+ assert.deepEqual([...s.roles.keys()].sort(),roles);
+ assert.equal(s.wheels.length,4);for(const w of s.wheels){
+  assert.equal(w.parent,host);assert.deepEqual(w.children.map(p=>p.material.name).sort(),['brake','rim','rubber']);
+  const xyz=[w.name.endsWith('left')?-.8:.8,.345,w.name.includes('front')?1.43:-1.43];
+  assert.ok(w.position.toArray().every((v,i)=>Math.abs(v-xyz[i])<1e-6));
+ }
+ const expectedWidth=2.103759527206421*dims[0]/1.9213945865631104,box=new T.Box3().setFromObject(d,true),size=box.getSize(new T.Vector3());
+ assert.ok(Math.abs(box.min.y)<.001&&Math.abs(size.x-expectedWidth)<.001&&Math.abs(size.y-dims[1])<.001&&Math.abs(size.z-dims[2])<.001);
+ assert.ok(Math.abs(d.scale.x*1.9213945865631104-dims[0])<1e-7);assert.deepEqual([c.userData.width,c.userData.height,c.userData.length],dims);
+ const node=name=>d.getObjectByName('Linea_'+name),tail=node('accent').material,lamp=node('light').material,indicator=node('indicator').material,baseIndicator=indicator.emissiveIntensity;
+ assert.ok(node('glass').material.isMeshPhysicalMaterial&&!node('glass').material.transparent);
+ assert.ok(node('paint').material.color.equals(new T.Color('#bc412a'))&&node('paint').material.clearcoat===1);
+ assert.equal(node('plate').parent,body);assert.equal(lamp.emissiveIntensity,1.25);assert.equal(tail.emissiveIntensity,.5);
+ d.traverse(o=>{if(o.isMesh){for(const a of Object.values(o.geometry.attributes))for(const n of a.array)assert.ok(Number.isFinite(n));assert.equal(!!o.material.normalMap,false);}});
+ const pivots=s.wheels.map(w=>w.getWorldPosition(new T.Vector3())),rest=s.wheels.map(w=>w.quaternion.clone());
+ const fixed=['caliper','brake'].map(role=>[node(role),node(role).getWorldPosition(new T.Vector3()),node(role).getWorldQuaternion(new T.Quaternion())]);
+ api.updateDetailedCar(c,{wheelSteer:.49,dt:0,brake:true});
+ for(let i=0;i<4;i++)assert.ok(s.wheels[i].name.includes('front')?s.wheels[i].quaternion.angleTo(rest[i])>.48:s.wheels[i].quaternion.angleTo(rest[i])<1e-6);
+ assert.equal(tail.emissiveIntensity,2.4);assert.equal(lamp.emissiveIntensity,1.25);assert.equal(indicator.emissiveIntensity,baseIndicator);
+ for(let i=0;i<17;i++)api.updateDetailedCar(c,{speed:23,wheelSteer:-.34,dt:1/60,brake:false,acceleration:-7,lateralAcceleration:4,suspensionActive:true});
+ assert.ok(body.rotation.x>.01&&body.rotation.z<-.01);
+ for(let i=0;i<4;i++){const w=s.wheels[i];assert.ok(w.getWorldPosition(new T.Vector3()).distanceTo(pivots[i])<1e-6);assert.ok(w.quaternion.angleTo(rest[i])>.05);}
+ for(const [n,at,q] of fixed){assert.equal(n.parent,host);assert.ok(n.getWorldPosition(new T.Vector3()).distanceTo(at)<1e-6);assert.ok(n.getWorldQuaternion(new T.Quaternion()).angleTo(q)<1e-6);}
+ assert.equal(tail.emissiveIntensity,.5);api.updateDetailedCar(c,{suspensionActive:false});assert.equal(body.rotation.x,0);assert.equal(body.rotation.z,0);
+ console.log('  Linea measured width including mirrors',size.x.toFixed(3),'x',size.y.toFixed(3),'x',size.z.toFixed(3),'m; ground',box.min.y.toFixed(4),'m');
+});
+await test('Linea quality and lifetime: traffic/Low make zero requests; garage, Auto downgrade, shared source and instance-only paint/lamps',async()=>{
+ const api=await load(),f=make('sedan','#0576bd'),g=make('sedan','#556633'),traffic=make('sedan','#555555',true);
+ for(const q of ['low','compat','performance']){assert.equal(await api.requestDetailedCar(f.car,'sedan',{quality:q}),false);assert.equal(await api.requestDetailedCar(traffic.car,'sedan',{quality:q,garage:true}),false);}
+ assert.equal(await api.requestDetailedCar(traffic.car,'sedan',{quality:'high'}),false);assert.equal(fetches.size,0);
+ assert.equal(await api.requestDetailedCar(f.car,'sedan',{quality:'low',heroQuality:'low',garage:true}),true);
+ assert.equal(await api.requestDetailedCar(g.car,'sedan',{quality:'high'}),true);assert.equal(n(sedanCandidate),1);
+ const a=detail(f.car),b=detail(g.car),paint=a.getObjectByName('Linea_paint'),other=b.getObjectByName('Linea_paint');
+ assert.notEqual(paint.material,other.material);assert.equal(paint.geometry,other.geometry);assert.ok(!paint.material.color.equals(other.material.color));
+ api.updateDetailedCar(f.car,{brake:true});assert.equal(a.getObjectByName('Linea_accent').material.emissiveIntensity,2.4);assert.equal(b.getObjectByName('Linea_accent').material.emissiveIntensity,.5);
+ let freed=0;paint.material.addEventListener('dispose',()=>freed++);
+ assert.equal(await api.requestDetailedCar(f.car,'sedan',{quality:'high',heroQuality:'low'}),true);assert.equal(freed,1);assert.equal(a.parent,null);assert.equal(api.detailedCarStatus(f.car).active,'legacy');
+ api.disposeDetailedCar(f.car);api.disposeDetailedCar(g.car);assert.ok(exactOriginals(f)&&exactOriginals(g));
+});
+await test('Linea unavailable/tampered/oversize: same-type legacy then procedural, cached failure, retry, no unrelated car loads',async()=>{
+ for(const failure of ['404','sha','budget','both']){
+  const api=await load(),f=make('sedan');
+  if(failure==='404'||failure==='both')failures.add(sedanCandidate);
+  if(failure==='both')failures.add(sedanLegacy);if(failure==='sha')sedanTamper=true;if(failure==='budget')sedanOversized=true;
+  assert.equal(await api.requestDetailedCar(f.car,'sedan',{quality:'high'}),failure!=='both');
+  const st=api.detailedCarStatus(f.car);assert.match(st.heroError,failure==='sha'?/SHA-256 mismatch/:failure==='budget'?/byte budget/:/unavailable/);
+  assert.equal(st.active,failure==='both'?'procedural':'legacy');assert.equal(n(sedanCandidate),1);assert.equal(n(sedanLegacy),1);assert.equal(fetches.size,2);assert.equal(decodes,0);
+  if(failure==='budget')assert.equal(canceledStreams,1);
+  if(failure==='both')assert.ok(exactOriginals(f));
+  if(failure==='404'){failures.delete(sedanCandidate);assert.equal(await api.requestDetailedCar(f.car,'sedan',{quality:'high'}),true);assert.equal(n(sedanCandidate),1);assert.equal(await api.requestDetailedCar(f.car,'sedan',{quality:'high',retryHero:true}),true);assert.equal(api.detailedCarStatus(f.car).assetKey,'sedan-linea-v11');assert.equal(n(sedanCandidate),2);}
+ }
+});
+await test('Linea pending High never replaces newer Low or car disposal, but exact source remains reusable',async()=>{
+ for(const mode of ['low','disposed']){
+  const api=await load(),f=make('sedan');let release;gates.set(sedanCandidate,new Promise(r=>release=r));
+  const a=api.requestDetailedCar(f.car,'sedan',{quality:'high'}),b=api.requestDetailedCar(f.car,'sedan',{quality:'high'});
+  assert.equal(n(sedanCandidate),1);
+  if(mode==='low')assert.equal(await api.requestDetailedCar(f.car,'sedan',{quality:'low'}),false);
+  else{f.scene.remove(f.car);api.disposeDetailedCar(f.car);}
+  release();gates.delete(sedanCandidate);assert.equal(await a,false);assert.equal(await b,false);assert.ok(exactOriginals(f));assert.equal(detail(f.car),undefined);
+  const other=make('sedan');assert.equal(await api.requestDetailedCar(other.car,'sedan',{quality:'high'}),true);assert.equal(api.detailedCarStatus(other.car).assetKey,'sedan-linea-v11');assert.equal(n(sedanCandidate),1);
+ }
+});
+await test('Linea parsed role corruption fails closed and all rejected geometry disposed before fallback',async()=>{
+ for(const mode of ['body','wheel']){
+  const api=await load(),f=make('sedan'),orig=GLTFLoader.prototype.parseAsync;let disposals=0,expected=0;
+  GLTFLoader.prototype.parseAsync=async function(...args){const p=await orig.apply(this,args),host=p.scene.getObjectByName('Linea_Vinish_V11');if(host){
+   const gs=new Set();host.traverse(n=>{if(n.isMesh)gs.add(n.geometry);});expected=gs.size;for(const g of gs)g.addEventListener('dispose',()=>disposals++);
+   if(mode==='body')host.getObjectByName('Linea_caliper').name='bad-caliper';
+   else host.getObjectByName('wheel-front-left').position.x+=.05;
+  }return p;};
+  try{assert.equal(await api.requestDetailedCar(f.car,'sedan',{quality:'high'}),true);
+   const s=api.detailedCarStatus(f.car);assert.equal(s.active,'legacy');assert.match(s.heroError,mode==='body'?/body material map invalid/:/wheel hierarchy invalid/);assert.ok(expected>0);assert.equal(disposals,expected);assert.equal(n(sedanLegacy),1);
+  }finally{GLTFLoader.prototype.parseAsync=orig;}
+ }
+});
+
+await test('optional garage portrait distance guard: four approved exteriors and four legacy cars fit actual geometry',async()=>{
  const api=await load(),dimensions=[[1920,1080],[932,430],[430,932],[390,844],[320,900]];
  function frame(f,d,w,h,guard) {
   const z=-120,x=0,y=roadY(z),heading=Math.atan(roadSlope(z)),cam=new T.PerspectiveCamera(w<h?64:53,w/h,.07,3800);
@@ -483,7 +585,7 @@ await test('optional garage portrait distance guard: three approved exteriors an
   return [maxX,maxY];
  }
  let oldWorst=0,newWorst=0,newY=0;
- for(const [id,hero] of [['gt',true],['suv',true],['apex',true],['gt',false],['apex',false],['sedan',false],['suv',false]]){
+ for(const [id,hero] of [['gt',true],['suv',true],['apex',true],['sedan',true],['gt',false],['apex',false],['sedan',false],['suv',false]]){
   const f=make(id);assert.equal(await api.requestDetailedCar(f.car,id,{quality:'high',heroQuality:hero?'high':'low'}),true);
   const d=detail(f.car);assert.equal(api.detailedCarStatus(f.car).active,hero?'hero':'legacy');
   for(const [w,h] of dimensions){

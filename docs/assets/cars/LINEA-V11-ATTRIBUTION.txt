@@ -1,0 +1,9 @@
+linea-sport-sedan-v11.glb — Coastline Linea exterior
+
+Sport Sedan by vinish.dev (https://vinish.dev/free-3d-models/realistic-cars), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Modified for Coastline: exterior extraction, hidden cabin and transparent cover removal, decimation, opaque PBR glazing, consolidated material roles, original CL-01 plates and projected grille and annular brake rotors, neutral wheel pivots.
+
+Original source GLB SHA-256: f17f4ab1b646743e5593266262b447744ea82aaf096d8a24863b1010bab6d7bf
+
+Derivative SHA-256: 1958c570c69a35207256d563291da499eb5107a8b680d0932117dc78e45bc061
+
+No endorsement by vinish.dev is implied. The original and derivative licensed content may be shared and adapted under CC BY 4.0. See linked legal terms.
