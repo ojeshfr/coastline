@@ -32,3 +32,9 @@ suv-hd.glb — Touring SUV
   366,076 bytes
   License: CC0 1.0 Universal
 
+
+Additional High/garage licensed exterior (not part of the CC0 collection above):
+linea-sport-sedan-v11.glb — Sport Sedan by vinish.dev, modified for Coastline.
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+Source: https://vinish.dev/free-3d-models/realistic-cars
+Changes, creator attribution and fingerprints: LINEA-V11-ATTRIBUTION.txt
