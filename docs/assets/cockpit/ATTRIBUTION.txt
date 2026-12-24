@@ -1,0 +1,7 @@
+Coastline cockpit, original project-created geometry and materials.
+High: coastline-cockpit-v6.glb — 1,032,540 bytes, 29,134 triangles, 15 mesh draws.
+Low: coastline-cockpit-v6-low.glb — 735,268 bytes, 19,546 triangles, 13 mesh draws.
+Both were created for Coastline in Blender using original procedural geometry and an original embedded 256x256 material detail texture. No commercial vehicle model, proprietary interior, logo, or third-party texture is used. The car classes are fictional. The embedded assets do not make any external resource requests.
+Functional original instrument designs are mounted at runtime. Speed is simulation-derived; displayed gear and RPM are estimates, not a drivetrain model. Mirror surfaces are decorative, not live rear-view cameras.
+SHA256 high: 3caf7fcefd653134adfb43dd28dae622916afee676a51c81eee4632c59ea4798
+SHA256 low: 8be6bcceb94b3807f69f626bd981a258b1bc34e10b5919ba37ac6fa722366db5
