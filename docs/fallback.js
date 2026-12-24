@@ -1,6 +1,8 @@
 /* Coastline's camera-projected Canvas scenery. Pure local geometry/sprites;
  * the simulation and traffic are shared with the WebGL version, not duplicated. */
 import {roadX,roadSlope} from './road.js';
+import {gearForSpeed} from './driving.js';
+import {CAR_TYPES} from './cars.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t;
 const hash=n=>{let x=Math.sin(n*140.936+727.19)*43758.5453123;return x-Math.floor(x);};
@@ -241,24 +243,24 @@ export class CanvasWorld {
     g.restore();
   }
   cockpit(sim,type){
-    const g=this.ctx,w=this.w,h=this.h, spec=CARS[type]||CARS.gt,cy=h*.79;
+    const g=this.ctx,w=this.w,h=this.h, spec=CARS[type]||CARS.gt,cy=h*.79,car=CAR_TYPES.find(c=>c.id===type)||CAR_TYPES[0];
     // Windshield, door tops, dark dashboard and steering wheel. Thin pillars
     // keep the road legible, especially on portrait screens.
-    path(g,[[0,0],[w*.041,0],[w*.105,h*.26],[w*.19,cy],[0,h]],'#1d2727');
-    path(g,[[w,0],[w*.959,0],[w*.895,h*.26],[w*.81,cy],[w,h]],'#1d2727');
+    path(g,[[0,0],[w*.025,0],[w*.06,h*.26],[w*.10,cy],[0,h]],'#1d2727');
+    path(g,[[w,0],[w*.975,0],[w*.94,h*.26],[w*.90,cy],[w,h]],'#1d2727');
     path(g,[[0,h*.89],[w*.12,h*.80],[w*.30,h*.775],[w*.50,h*.815],[w*.72,h*.77],[w*.89,h*.80],[w,h*.88],[w,h],[0,h]],gradient(g,0,h*.76,0,h,[[0,'#495653'],[.12,'#253231'],[.44,'#1c2526'],[1,'#11191b']]));
     path(g,[[0,h*.88],[w*.15,h*.83],[w*.35,h*.805],[w*.53,h*.83],[w*.73,h*.804],[w*.9,h*.84],[w,h*.88],[w,h*.897],[w*.9,h*.858],[w*.72,h*.825],[w*.53,h*.847],[w*.35,h*.825],[w*.15,h*.846],[0,h*.90]],spec.color);
-    const wheelX=w*(w<h?.46:.34),wheelY=h*.953,wr=Math.min(w*.185,h*.16),tilt=(sim.steer||0)*.48;
+    const wheelX=w*(w<h?.46:.34),wheelY=h*.925,wr=Math.min(w*.165,h*.128),tilt=(sim.steer||0)*.48;
     // Recessed instrument binnacle with live vehicle speed and a central vent.
-    const bx=wheelX,by=h*.805,bw=wr*1.56,bh=wr*.52;
+    const bx=wheelX,by=h*.765,bw=wr*1.78,bh=wr*.56;
     path(g,[[bx-bw*.60,by+bh*.7],[bx-bw*.48,by+bh*.17],[bx-bw*.29,by-bh*.13],[bx+bw*.29,by-bh*.13],[bx+bw*.48,by+bh*.17],[bx+bw*.6,by+bh*.7]],'#111c1c');
     g.fillStyle='#98e4d3';g.font='600 '+Math.max(9,wr*.26)+'px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(String(Math.round((sim.speed||0)*3.6)),bx,by+bh*.23);
-    g.fillStyle='#647874';g.font=Math.max(6,wr*.095)+'px sans-serif';g.fillText('KM/H',bx,by+bh*.55);
+    g.fillStyle='#a0bbb3';g.font=Math.max(8,wr*.115)+'px sans-serif';g.fillText('KM/H  ·  '+gearForSpeed(car,sim.speed||0),bx,by+bh*.57);
     if(w>h){const vx=w*.66,vy=h*.87,vw=w*.13;g.fillStyle='#141e20';g.fillRect(vx-vw*.5,vy,vw,h*.047);g.strokeStyle='#5c6966';g.lineWidth=1.4;for(let j=1;j<4;j++){g.beginPath();g.moveTo(vx-vw*.43,vy+h*.012*j);g.lineTo(vx+vw*.43,vy+h*.012*j);g.stroke();}}
 
     g.save();g.translate(wheelX,wheelY);g.rotate(tilt);
-    ellipse(g,0,0,wr,wr,'#101718');
-    g.lineWidth=wr*.19;g.strokeStyle='#414d4d';g.beginPath();g.arc(0,0,wr*.87,0,Math.PI*2);g.stroke();
+    g.lineWidth=wr*.19;g.strokeStyle='#141c1e';g.beginPath();g.arc(0,0,wr*.88,0,Math.PI*2);g.stroke();
+    g.lineWidth=wr*.065;g.strokeStyle='#65706e';g.beginPath();g.arc(0,0,wr*.91,0,Math.PI*2);g.stroke();
     for(let a of [.56,Math.PI-.56,Math.PI/2])path(g,[[Math.cos(a-.08)*wr*.86,Math.sin(a-.08)*wr*.86],[Math.cos(a+.08)*wr*.86,Math.sin(a+.08)*wr*.86],[0,wr*.22],[-wr*.15,-wr*.07]],'#414a48');
     ellipse(g,0,0,wr*.36,wr*.30,'#222b2d');ellipse(g,0,-wr*.02,wr*.09,wr*.09,'#9db5ac');g.restore();
   }
