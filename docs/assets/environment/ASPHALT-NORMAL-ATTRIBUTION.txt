@@ -1,0 +1,20 @@
+COASTLINE ASPHALT NORMAL ATLAS — Poly Haven CC0
+Clean Asphalt by Dimitrios Savva: https://polyhaven.com/a/clean_asphalt
+License: https://polyhaven.com/license
+CC0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+
+Original official OpenGL tangent-space 1K PNG normal map:
+https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/clean_asphalt/clean_asphalt_nor_gl_1k.png
+Official manifest: https://api.polyhaven.com/files/clean_asphalt
+Size 5632375 bytes; MD5 2609fb18d22b915d5ba6dee13fcae1c7 (verified).
+
+Derivative: offline vector low-pass resampling + periodic 4×12 tiling into
+512×1024 RGB normal atlas; modest slope compensation, unit-length normalization
+and neutral [128,128,255] road-paint cores. Lossless WebP, no displacement.
+The road keeps its existing actual 15m width, 3.5m lane spacing, 3m dashes,
+12m dash pitch and 9m gaps. Color/paint use the original separate road photo atlas.
+Normal textures are non-color data with positive OpenGL tangent Y; high quality
+only, loaded locally after the initial procedural road frame. Low quality has
+no normal map and no added sampling.
+
+Local asphalt-normal-atlas.webp: 35540 bytes. SHA256 01a561ce221df2ae074d85395678a67a23ee46263d401f619edaa411dae91a0e
