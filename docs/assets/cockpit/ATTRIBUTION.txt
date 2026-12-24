@@ -7,3 +7,5 @@ SHA256 high: 11e2666c9610b38607a766a55367d11cd45842494e9d334ad0ff23d8bc1f6c2b
 SHA256 low: 8be6bcceb94b3807f69f626bd981a258b1bc34e10b5919ba37ac6fa722366db5
 
 High V11: original scalloped gauge hood, recessed machined air vents, saddle wing and physical steering centre band. No added textures. Compact Low remains byte-identical.
+
+Historical original High V6 cabin retained for reference (not loaded by V11): coastline-cockpit-v6.glb, 1,032,540 bytes, 29,134 triangles, 15 draws, SHA-256 3caf7fcefd653134adfb43dd28dae622916afee676a51c81eee4632c59ea4798. Original Coastline geometry under the same project authorization; no third-party textures or logos.
