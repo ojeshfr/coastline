@@ -101,3 +101,32 @@ A clean full `node qa-test.mjs` run passed **19/19 suites**, including all prior
 - V4 code/loader/HUD estimate 1,032 KiB raw / 278 KiB gzip; original 4 GLB files 1,485,144 bytes; 3 WebPs 483,578 bytes; optional High HDR 1,086,297 bytes. No remote runtime dependencies or unverified protected models.
 
 Manual tester reports the earlier V2 release felt smooth on both desktop and phone; exact physical frame rate was not recorded. V4 physical sustained FPS, native Safari sensor/dialog operation, actual screenshot pixels and perceived graphics quality are distinct browser/device observations, not claimed by the automated suites.
+
+## V5 calibrated driving and display resolution — 24/24 automated suites passed
+
+A fresh full `node qa-test.mjs` run after the final V5 integration passed all twenty-four suites. Prior V3/V4 regression evidence above remains historical. User-reported smooth operation on Lenovo and iPhone is separate from these CPU and instrumented-renderer fixtures.
+
+### Realistic speed, distance, body and time
+
+- At held 50 km/h the actual curved road-world path travels **138.889 m in ten seconds (13.889 m/s)**; at 100 km/h **277.778 m (27.778 m/s)**. The trip counter equals measured Euclidean path length; lateral/assisted and short manual steering fixtures stay inside the same traveled-distance budget. Camera longitudinal movement follows the same real world meters, not a fake speed multiplier. Both low/high road meshes retain 15 m width and 48 m texture-repeat pitch (four painted dashes per atlas repeat).
+- Fictional garage vehicle calibration, measured with the actual simulation at 60 fixed steps/s, no traffic:
+
+| Car | 0–100 km/h | 100–0 km/h stopping distance | Braking duration | Tested max speed |
+|---|---:|---:|---:|---:|
+| GT | 4.67 s | 41.85 m | 3.02 s | 244 km/h |
+| Sports / Apex | 3.43 s | 40.14 m | 2.90 s | 302 km/h |
+| Sedan | 6.73 s | 44.71 m | 3.23 s | 216 km/h |
+| SUV | 9.08 s | 47.40 m | 3.42 s | 183 km/h |
+
+30, 60 and 120 Hz fixed-step variants agreed within 0.07 s and 0.1 m stopping distance; braking overrode acceleration, never reversed, and stayed inside grip budget. All are original class calibrations, not manufacturer-certified vehicle statistics. Nominal gear display moves through six forward ranges. Existing traffic near miss, impact debounce, following, passing, and 180 s pooled traffic fixtures also passed.
+
+- Chase vertical FOV at stationary/50/100/300 km/h is **55.80° / 55.80° / 56.54° / 62.90°** in the landscape fixture; top-speed camera distance changes just 0.56 m. This avoids exaggerated zoom at ordinary highway speeds. Across 30/60/120 camera Hz, maximum final pose difference 0.0023m and 0.020° FOV, normalized chase car-center x remained within 0.059. Reduced-motion settings suppress optional effects. All four genuine detailed-car suspension groups remain neutral at steady speed, lean in the correct direction under actual acceleration/turn input, preserve all four wheel world anchors, and return to neutral when disabled. SUV suspension is softer than sports.
+- Actual production entry in four instrumented renderer modes agreed on elapsed simulation time at 30/60/120 RAF Hz. **160 ms frames (~6.25 displayed FPS) still advance full real elapsed drive time**, without fake slow-motion. Deliberate 1 s stall advances up to 0.30 s simulation and explicitly records 0.70 s dropped to prevent unsafe catch-up; hidden or paused state accrues no drive time and returning resets frame clock. This is a synthetic time-policy test, not an FPS benchmark.
+
+### Resolution, foliage and asphalt
+
+- Desktop new/invalid stored preferences default to a **fixed 1920×1080 render buffer** on 16:9 view; mobile defaults Adaptive. Explicit 1080p/720p fit the correct landscape or portrait bounding box, maintain aspect ratio within one-pixel rounding and preserve selected target against graphics-quality/adaptive slowdown. Tested eight viewport shapes × two fixed sizes, landscape and portrait orientations, saved settings, WebGL mock actual canvas dimensions, Canvas2D explicit settings and auto safety pixel cap. Wide iPhone layout will aspect-fit inside the target (not stretch 1920×1080); very small/large viewports honor safe density cap. Physical panel resolution, browser FPS and graphics quality depend on the user's actual device.
+- Foliage atlas: verified 406,356 bytes original CC0 derivative, RGBA 1536×768 with exact SHA256 in FOLIAGE-ATTRIBUTION.txt. Independent Pillow decode: 730,353 fully transparent, 210,203 fully opaque pixels; all eight atlas cells contain substantial transparent and opaque areas. Official source assets [Pine Tree 01](https://polyhaven.com/a/pine_tree_01) and [Grass Medium 01](https://polyhaven.com/a/grass_medium_01) under Poly Haven's CC0 license. Runtime replaces the existing texture once; synthetic missing file, invalid dimensions and late-disposal preserve the procedural fallback and bounded geometry. Browser actual image/alpha presentation is a distinct visual check.
+- New 35,540-byte 512×1024 RGB asphalt normal atlas verified against SHA256 and credits; original source [Clean Asphalt by Dimitrios Savva](https://polyhaven.com/a/clean_asphalt), CC0. Tangent normals assigned as non-color data only in High. Performance no fetch or sampling; high-to-low switch drops the normal map and High reuses cached map. Synthetic failed download retains original road texture and no normal sampler.
+- High/Performance scene limits remain within V4 budget; seven scenery districts and 920 seam comparisons remain green. All four original GLB checksums, existing 3 WebP provenance, additional foliage/normal, and optional verified CC0 HDRI are local, no remote runtime assets. Current reachable JS/CSS/loader estimate 1,045 KiB raw / 284 KiB gzip; independent asset bytes as above.
+- **24/24** automated suites include normal WebGL, desktop fixed resolution, denied WebGL compatibility, and explicitly selected compatibility instrumented entry paths. Tests exercise actual math, Three.js mesh/GLTF/HDR classes and 2D projection with mock display/input backends. They do not establish native iPhone gyroscope behavior, actual pixel aesthetics or real user hardware GPU performance.

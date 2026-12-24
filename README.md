@@ -16,3 +16,8 @@ The default assisted arcade handling follows road curves while the player contro
 Run node qa-test.mjs from this directory for deterministic CPU integration checks. See QA.md for detail and limitations. No user telemetry leaves the browser.
 
 High visuals add original detailed coastal districts, clear-coated hero paint, a locally bundled CC0 sky reflection and player-tracked sunlight shadows. The cinematic chase camera responds to speed, lateral movement and impacts, with a reduced-motion override.
+
+## Full HD and calibrated speed
+Desktop defaults to a 1080p internal render target, fitted within a 1920×1080 or portrait 1080×1920 bounding box without stretching. Settings also offer 720p and Adaptive resolution (recommended on mobile). The graphics-quality and resolution controls are independent.
+
+This release uses local CC0 photographic foliage cutouts and a real high-only asphalt normal atlas; low-quality rendering retains its cheap material path. Driving distances are integrated in world metres from m/s, not from a visual scroll multiplier. The fictional garage classes have individually calibrated launch/brake behavior; the chase camera's optical flow reflects physical speed rather than exaggerated zoom. All model, foliage and road texture provenance is included in docs/assets.
