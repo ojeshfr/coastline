@@ -59,6 +59,7 @@
           <button id="pauseBtn" type="button" aria-label="Pause drive" title="Pause drive" aria-controls="pause"><svg><use href="#i-pause"/></svg><span>Pause</span></button>
         </nav>
       </header>
+      <pre id="perfInspector" class="perf-inspector" hidden aria-live="off" aria-label="Local rendering performance"></pre>
       <section class="cluster" aria-label="Instruments">
         <div class="velocity"><output id="speed" aria-label="Speed in kilometres per hour">0</output><span class="speed-unit">km/h</span><span class="gear-wrap"><small>Gear</small><output id="gear" aria-label="Gear">N</output></span></div>
         <div class="speed-rail" aria-hidden="true" title="Speed scale, 0–300 km/h"></div>
@@ -126,6 +127,7 @@
             <fieldset class="setting-group"><legend>Display</legend>
             <label><span>Graphics</span><select id="qualitySelect"><option value="auto">Adaptive</option><option value="high">High detail</option><option value="low">Performance 3D</option><option value="compat">2D compatibility</option></select></label>
             <label><span class="setting-copy">Resolution<small>Fits the display without stretching.</small></span><select id="resolutionSelect"><option value="auto" selected>Adaptive</option><option value="1080">1080p · FHD</option><option value="720">720p · HD</option></select></label>
+            <label><span class="setting-copy">Performance inspector<small>Local drive metrics; nothing sent.</small></span><select id="performanceInspectorSelect"><option value="off" selected>Off</option><option value="on">On</option></select></label>
             <label><span class="setting-copy">Follow camera<small>Close on wide screens; portrait keeps car in view.</small></span><select id="chaseStyleSelect"><option value="close" selected>Close</option><option value="wide">Wide</option></select></label>
             <label><span class="setting-copy">Drift camera<small>Gently follows the direction of travel.</small></span><select id="driftCameraSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
             <label><span class="setting-copy">HUD<small>Adaptive uses the in-car gauges.</small></span><select id="hudSelect"><option value="adaptive" selected>Adaptive</option><option value="full">Full</option><option value="minimal">Minimal</option><option value="immersive">Immersive</option></select></label>

@@ -204,3 +204,7 @@ body:has(.overlay:not([hidden])) .hud{visibility:hidden}
  #driveView[data-camera="cockpit"][data-show-speed="yes"] .drift-indicator{right:var(--right);left:auto}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}#speedFx{display:none!important}}
+
+.perf-inspector{position:absolute;top:calc(var(--cap) + 4.15rem);right:var(--right);z-index:2;max-width:min(30rem,calc(100% - var(--left) - var(--right)));white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none;margin:0;padding:.5rem .65rem;border:1px solid #b8eadc40;border-radius:.6rem;color:#eef8f4;background:#0c1c20e8;text-shadow:none;font:500 11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums}
+.perf-inspector[hidden]{display:none}
+@media (any-pointer:coarse),(max-width:740px){.perf-inspector{top:calc(var(--cap) + 5rem);font-size:9px;padding:.35rem .5rem;max-width:min(23rem,calc(100% - var(--left) - var(--right)))}}
