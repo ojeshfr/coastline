@@ -4,6 +4,7 @@
  */
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
+import {refineCabinFinish} from './cabin-finish.js';
 import {createCockpitInstruments,updateCockpitInstruments,updateCockpitSteering,setCockpitInstrumentQuality} from './cockpit-instruments.js';
 const ASSETS=Object.freeze({high:'./assets/cockpit/coastline-cockpit-high-v11.glb',low:'./assets/cockpit/coastline-cockpit-v6-low.glb'});
 const LEVELS=new Set(Object.keys(ASSETS)),SIZE_LIMIT=8*1024*1024;
@@ -110,7 +111,7 @@ export function setCockpitHostActive(host,{visible=true,quality='high',retry=fal
  const promise=state.assetPool.request(desired,{retry:retry||!wasVisible&&state.assetPool.status?.(desired)==='failed'}).then(source=>{
   // No mutation after cancellation, disposal, quality switch, or replacing selection.
   if(state.disposed||state.ticket!==ticket||!state.visible||state.requestedLevel!==desired)return false;
-  const instance=source.clone(true);validateCockpitScene(instance);tintCabin(instance,state);instance.name=`coastline${desired==='high'?'High':'Low'}DetailCabin`;
+  const instance=source.clone(true);validateCockpitScene(instance);tintCabin(instance,state);if(desired==='high')refineCabinFinish(instance,state.typeId,state.ownedMaterials);instance.name=`coastline${desired==='high'?'High':'Low'}DetailCabin`;
   const pack=attachInstruments(instance,state,desired);if(pack)state.packs.set(desired,pack);
   state.instances.set(desired,instance);host.add(instance);select(state,desired);state.lastError=null;return true;
  }).catch(error=>{if(!state.disposed&&state.ticket===ticket){state.lastError=String(error?.message||error);select(state,'fallback');}return false;}).finally(()=>{if(state.ticket===ticket)state.pending=null;});
