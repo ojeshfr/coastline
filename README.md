@@ -29,3 +29,8 @@ High-detail coastal districts now include photographed CC0 masonry along cliff-c
 
 ## Real terrain elevation
 The highway now follows a continuous analytic elevation profile, bounded to a gentle 4.375% grade, with true three-dimensional travel and traffic orientation. Scenic overlooks, viaducts, retaining walls, vegetation and road markings align to the graded surface; ocean level stays fixed. Both driving cameras and the Canvas compatibility projection follow the actual terrain. Vehicle speed and braking calibration are unchanged; the grade changes spatial motion and alignment, not the underlying engine's force curve.
+
+## High-detail exterior, horizon and transmission
+High graphics/garage can now load the adapted CC-BY-4.0 Car Concept GT exterior or Coastline's original sculpted Alta SUV, each with separately animated wheel pivots and material treatment. Exact source provenance, license and changes are in the accompanying car asset attribution files. On low quality or a failed load, the earlier optimized models remain available. A high-only across-bay mountain silhouette adds distance and marine haze, with one streamed mesh and no additional network requests.
+
+The automatic powertrain now uses fictional six-/seven-speed ratios, wheel-coupled RPM and smooth gear shifts with a small actual accelerator torque dip. It is deliberately simplified rather than a full engine simulation. The cockpit and HUD share the engaged gear and real sim speed. Run `node qa-test.mjs` and `node qa-hero.mjs` for the release and focused exterior regressions.
