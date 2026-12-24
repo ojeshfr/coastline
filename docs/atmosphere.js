@@ -1,0 +1,234 @@
+import * as THREE from './vendor/three.module.js';
+
+const clamp = (v,a=0,b=1) => Math.max(a, Math.min(b,v));
+const lerp = (a,b,t) => a+(b-a)*t;
+const smooth = (a,b,x) => { const t=clamp((x-a)/(b-a)); return t*t*(3-2*t); };
+const wrap = (v,n=1) => ((v%n)+n)%n;
+const srgbLinear = c => c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4;
+const rgb = h => [0,2,4].map(i=>srgbLinear(parseInt(h.slice(i,i+2),16)/255));
+const palette = src=>Object.fromEntries(Object.entries(src).map(([k,h])=>[k,rgb(h)]));
+const DAY=palette({zenith:'2865a6',horizon:'c5d8de',sun:'fff4dc',cloud:'f5f6f4',cloudShade:'596e88',ambient:'c5ddf9',ground:'a7ac96'});
+const GOLDEN=palette({zenith:'435e9c',horizon:'e6b27b',sun:'ffab60',cloud:'fbd9ac',cloudShade:'666785',ambient:'a7bfe7',ground:'c0ac8b'});
+const TWILIGHT=palette({zenith:'243753',horizon:'aa8c8a',sun:'ffb179',cloud:'b9a2a4',cloudShade:'3a475f',ambient:'718cb9',ground:'786f81'});
+const NIGHT=palette({zenith:'07152a',horizon:'25394d',sun:'bacff7',cloud:'3a4c63',cloudShade:'172941',ambient:'8da2cf',ground:'626874'});
+const STORM=palette({zenith:'566275',horizon:'a7b3ba',sun:'dde5e3',cloud:'d8dfe0',cloudShade:'4c5663',ambient:'acbdcc',ground:'899791'});
+const RAIN=palette({zenith:'3f4a58',horizon:'889ba5',sun:'b9c2c6',cloud:'9faeb7',cloudShade:'333e4c',ambient:'90a3b4',ground:'798785'});
+const KEYS=Object.keys(DAY);
+const MODES=Object.freeze(['changing','clear','partly','overcast','rain']);
+const CONDITIONS={
+  clear:{cloudCover:.14,rain:0,wetness:0,mist:.08},
+  partly:{cloudCover:.48,rain:0,wetness:0,mist:.16},
+  overcast:{cloudCover:.86,rain:0,wetness:.14,mist:.48},
+  rain:{cloudCover:.96,rain:.88,wetness:.98,mist:.84},
+  clearing:{cloudCover:.56,rain:0,wetness:.78,mist:.38},
+  dry:{cloudCover:.27,rain:0,wetness:.14,mist:.12}
+};
+const WEATHER_KEYS=Object.keys(CONDITIONS.clear);
+const CYCLE=['partly','overcast','rain','clearing','dry','clear','partly'];
+const segmentSeconds=75;
+function blendFields(a,b,t,keys){return Object.fromEntries(keys.map(k=>[k,lerp(a[k],b[k],t)]))}
+export const WEATHER_MODES=MODES;
+export function sampleWeather(seconds=0,mode='changing'){
+ const t=Number.isFinite(seconds)?Math.max(0,seconds):0;
+ if(MODES.includes(mode)&&mode!=='changing')return {...CONDITIONS[mode],mode,wind:[.012,.0038]};
+ // Rain clears before the wet road dries; a non-random clock is reproducible.
+ const segment=wrap(t,segmentSeconds*(CYCLE.length-1))/segmentSeconds;
+ const i=Math.floor(segment),blend=smooth(.0,.90,segment-i);
+ const w=blendFields(CONDITIONS[CYCLE[i]],CONDITIONS[CYCLE[i+1]],blend,WEATHER_KEYS);
+ return {...w,mode:'changing',wind:[.012,.0038]};
+}
+export class WeatherTransition {
+ constructor(mode='changing',weatherSeconds=0,duration=2.2){
+   this.mode=MODES.includes(mode)?mode:'changing';
+   this.duration=Number.isFinite(duration)?clamp(duration,.25,8):2.2;
+   this.current=sampleWeather(weatherSeconds,this.mode);
+   this.from=null;this.elapsed=this.duration;
+ }
+ get active(){return this.from!==null}
+ setMode(mode,weatherSeconds=0){
+   const m=MODES.includes(mode)?mode:'changing';
+   if(m===this.mode)return false;
+   this.from={...this.current,wind:[...this.current.wind]};
+   this.mode=m;this.elapsed=0;return true;
+ }
+ sample(weatherSeconds=0,visualDelta=0){
+   const to=sampleWeather(weatherSeconds,this.mode);
+   if(!this.active){this.current=to;return to;}
+   this.elapsed=Math.min(this.duration,this.elapsed+(Number.isFinite(visualDelta)?Math.max(0,visualDelta):0));
+   const t=smooth(0,this.duration,this.elapsed);
+   this.current={...blendFields(this.from,to,t,WEATHER_KEYS),mode:this.mode,wind:this.from.wind.map((v,i)=>lerp(v,to.wind[i],t))};
+   if(this.elapsed>=this.duration){this.current=to;this.from=null;}
+   return this.current;
+ }
+}
+function mixRGB(a,b,t){return a.map((v,i)=>lerp(v,b[i],t))}
+function norm(a){const l=Math.hypot(...a)||1;return a.map(v=>v/l)}
+export function sampleAtmosphere(phase=.58,elapsedSeconds=0,mode='changing',weatherOverride=null){
+ const p=wrap(Number.isFinite(phase)?phase:.58),a=(p-.25)*2*Math.PI;
+ const elevation=.87*Math.sin(a), horizontal=Math.sqrt(Math.max(0,1-elevation*elevation));
+ const dir=norm([-Math.cos(a),0,-.60]);
+ const sunDir=[dir[0]*horizontal,elevation,dir[2]*horizontal];
+ const moonDir=norm([-sunDir[0],Math.max(.08,-sunDir[1]),-sunDir[2]]);
+ const day=smooth(-.16,.18,elevation), dawn=smooth(-.20,-.06,elevation), daylight=smooth(-.055,.19,elevation);
+ const warm=(1-smooth(.09,.41,elevation))*daylight;
+ const weather=weatherOverride||sampleWeather(elapsedSeconds,mode);
+ const grey=smooth(.45,.95,weather.cloudCover);
+ const colors={};
+ for(const k of KEYS){
+   const twilightColor=mixRGB(NIGHT[k],TWILIGHT[k],dawn);
+   const noonColor=mixRGB(DAY[k],GOLDEN[k],warm);
+   const clear=mixRGB(twilightColor,noonColor,daylight);
+   // Storm tint is scaled in linear space: no bright grey sky during night.
+   const stormDay=mixRGB(STORM[k],RAIN[k],weather.rain);
+   const stormNight=NIGHT[k].map(v=>v*(1-.27*weather.rain));
+   const storm=mixRGB(stormNight,stormDay,day);
+   colors[k]=mixRGB(clear,storm,grey*.83);
+ }
+ const keyAngle=Math.atan2(sunDir[2],sunDir[0])+Math.PI*(1-smooth(.045,.25,day));
+ const keyY=lerp(moonDir[1],Math.max(.035,sunDir[1]),smooth(.045,.25,day));
+ const keyH=Math.sqrt(Math.max(0,1-keyY*keyY));
+ const keyDir=[keyH*Math.cos(keyAngle),keyY,keyH*Math.sin(keyAngle)];
+ const sunVisible=smooth(-.025,.025,elevation);
+ const transmission=1-grey*.86;
+ const sunIntensity=lerp(.09,2.68,smooth(-.035,.22,elevation))*transmission;
+ const ambientIntensity=lerp(.59,1.58,day)*(1-.18*grey);
+ const environmentIntensity=lerp(.11,.51,day)*(1-.31*grey);
+ const headlightIntensity=760*Math.max(1-day,weather.rain*.42);
+ const fogNearFactor=1-.65*weather.mist, fogFarFactor=1-.68*weather.mist;
+ const label=day<.25?'Night':elevation<.05?'Twilight':warm>.65?(p<.5?'Sunrise':'Golden hour'):'Daylight';
+ const weatherLabel=weather.rain>.28?'Rain':weather.cloudCover>.72?'Overcast':weather.cloudCover>.28?'Partly cloudy':'Clear';
+ return {...weather,colors,phase:p,day,warm,night:1-day,sunDir,moonDir,keyDir,sunVisible,sunIntensity,ambientIntensity,environmentIntensity,headlightIntensity,fogNearFactor,fogFarFactor,label,weatherLabel};
+}
+
+// A periodic value-noise atlas packs three independent, fractally layered fields.
+// It is project-generated, mipmapped and seam-safe, and ships without image assets.
+function hash(x,y,seed){
+ let n=Math.imul(x+1779033703,1597334677)^Math.imul(y+1013904223,3812015801)^Math.imul(seed,2246822519);
+ n=Math.imul(n^(n>>>16),2246822519); n=Math.imul(n^(n>>>13),3266489917);
+ return ((n^(n>>>16))>>>0)/4294967295;
+}
+function valueNoise(x,y,cells,seed){
+ const u=x*cells,v=y*cells,ix=Math.floor(u),iy=Math.floor(v);
+ const fx=u-ix,fy=v-iy,tx=fx*fx*(3-2*fx),ty=fy*fy*(3-2*fy);
+ const h=(a,b)=>hash(wrap(a,cells),wrap(b,cells),seed);
+ return lerp(lerp(h(ix,iy),h(ix+1,iy),tx),lerp(h(ix,iy+1),h(ix+1,iy+1),tx),ty);
+}
+function fractal(x,y,seed,base){
+ return .54*valueNoise(x,y,base,seed)+.26*valueNoise(x,y,base*2,seed+17)+.13*valueNoise(x,y,base*4,seed+23)+.07*valueNoise(x,y,base*8,seed+41);
+}
+export function generateCloudNoise(size=256){
+ if(!Number.isInteger(size)||size<64||size>512||(size&(size-1)))throw new Error('Cloud noise size must be power of two, 64–512');
+ const bytes=new Uint8Array(size*size*4);
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const sx=(x+.5)/size,sy=(y+.5)/size,i=(y*size+x)*4;
+   bytes[i]=Math.round(fractal(sx,sy,49,5)*255);
+   bytes[i+1]=Math.round(fractal(sx,sy,131,11)*255);
+   bytes[i+2]=Math.round(fractal(sx,sy,263,4)*255);
+   bytes[i+3]=255;
+ }
+ return bytes;
+}
+export const ATMOSPHERE_FRAGMENT=`
+varying vec3 vDir;
+uniform vec3 sunDir,moonDir,zenith,horizon,sunColor,cloudColor,cloudShade;
+uniform float night,detail,cloudCover,rain,mist,sunVisible,cloudClock;
+uniform sampler2D cloudNoise;
+uniform vec2 wind;
+float hsh(vec2 p){p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
+float clouds(vec2 uv){
+ vec4 a=texture2D(cloudNoise,uv);
+ vec2 warp=(a.gb-.5)*.075;
+ vec4 b=texture2D(cloudNoise,uv*1.91+warp+vec2(.39,.21));
+ return a.r*.76+b.g*.24;
+}
+vec3 atmosphere(vec3 d){
+ float y=max(0.,d.y);
+ float mu=dot(d,sunDir);
+ float forward=max(mu,0.);
+ float sunAbove=1.-night;
+ // This is analytic, direction-dependent sky scattering, not a volumetric atmosphere.
+ float rayleigh=.75*(1.+mu*mu);
+ float horizonBlend=1.-exp(-y*(3.65-mist*1.40));
+ vec3 c=mix(horizon,zenith,horizonBlend);
+ c*=mix(1.,mix(.92,1.05,rayleigh/1.5),smoothstep(.015,.22,y));
+ float aureole=pow(forward,7.)*.055+pow(forward,44.)*.16+pow(forward,260.)*.12;
+ float solarDisk=smoothstep(.99990,.999965,mu)*sunVisible*4.;
+ float twilightGlow=exp(-max(d.y,0.)*5.)*pow(forward,4.)*.16;
+ c+=sunColor*(solarDisk+aureole*sunAbove+twilightGlow*sunAbove)*(1.-.78*rain);
+ vec2 drift=wind*cloudClock*.08;
+ vec2 p=d.xz/(y+.13)*.12+drift;
+ float fade=smoothstep(.008,.085,d.y);
+ float threshold=mix(.78,.285,cloudCover);
+ float f;float cloudLight;
+ if(detail>.5){
+   f=clouds(p)+(texture2D(cloudNoise,p*4.6+vec2(.17,.61)).g-.5)*.105;
+   vec2 lightXZ=sunDir.xz/max(.18,length(sunDir.xz));
+   float lightDensity=clouds(p+lightXZ*.025);
+   float derivative=clamp((f-lightDensity)*5.+.5,0.,1.);
+   float thickness=smoothstep(threshold-.018,threshold+.26,f);
+   cloudLight=clamp(.46+derivative*.72-thickness*.38,0.,1.);
+   vec2 cirrusCoord=vec2(p.x*.62-p.y*.21,p.x*.48+p.y*2.25)*.72-drift*.7;
+   float cirrus=texture2D(cloudNoise,cirrusCoord+vec2(.72,.42)).g*.72+texture2D(cloudNoise,cirrusCoord*.47).b*.28;
+   float upper=smoothstep(.55,.77,cirrus)*fade*(1.-rain*.7)*(.20+.22*cloudCover);
+   vec3 cirrusTint=mix(cloudColor,sunColor,.20*sunAbove);
+   c=mix(c,cirrusTint,upper);
+ }else{
+   f=texture2D(cloudNoise,p).r;
+   cloudLight=.68;
+ }
+ float body=smoothstep(threshold-.032,threshold+.065,f)*fade;
+ float opac=body*(.82+.17*cloudCover);
+ float horizonFog=exp(-d.y*12.)*(.36+mist*.40);
+ vec3 cloud=mix(cloudShade,cloudColor,clamp(cloudLight,0.,1.));
+ float silver=smoothstep(.52,1.,forward)*smoothstep(.018,.12,d.y)*(.12+.16*(1.-cloudCover))*sunAbove;
+ cloud+=sunColor*silver*(1.-body*.45);
+ cloud=mix(cloud,horizon,clamp(horizonFog,0.,.9));
+ c=mix(c,cloud,opac);
+ // Pinpoint stars and a subtle moon are cloud-occluded and never visible in daylight.
+ if(night>.015){
+  vec2 starGrid=vec2(atan(d.z,d.x),asin(clamp(d.y,-1.,1.)))*260.;
+  float seed=hsh(floor(starGrid));
+  float radius=mix(.06,.19,hsh(floor(starGrid)+49.));
+  float stars=step(.994,seed)*(1.-smoothstep(radius*.35,radius+.035,length(fract(starGrid)-.5)));
+  float moonDot=dot(d,moonDir);
+  float moon=smoothstep(.99985,.99994,moonDot);
+  float glow=pow(max(moonDot,0.),400.)*.07;
+  c+=(vec3(.73,.85,1.)*stars*.40+vec3(.74,.80,.87)*(moon*.77+glow))*night*fade*(1.-opac)*(1.-rain*.65);
+ }
+ return max(vec3(0.),c);
+}
+void main(){
+ gl_FragColor=vec4(atmosphere(normalize(vDir)),1.);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+}
+`;
+function vec(c){return new THREE.Color().setRGB(...c)}
+export function createAtmosphereSky(){
+ const noise=new THREE.DataTexture(generateCloudNoise(),256,256,THREE.RGBAFormat,THREE.UnsignedByteType);
+ noise.name='Coastline procedural cloud fields';noise.wrapS=noise.wrapT=THREE.RepeatWrapping;noise.minFilter=THREE.LinearMipmapLinearFilter;noise.magFilter=THREE.LinearFilter;noise.generateMipmaps=true;noise.needsUpdate=true;
+ const s=sampleAtmosphere();
+ const mat=new THREE.ShaderMaterial({
+   side:THREE.BackSide,depthWrite:false,uniforms:{
+    sunDir:{value:new THREE.Vector3(...s.sunDir)},moonDir:{value:new THREE.Vector3(...s.moonDir)},
+    zenith:{value:vec(s.colors.zenith)},horizon:{value:vec(s.colors.horizon)},sunColor:{value:vec(s.colors.sun)},
+    cloudColor:{value:vec(s.colors.cloud)},cloudShade:{value:vec(s.colors.cloudShade)},
+    night:{value:s.night},detail:{value:1},cloudCover:{value:s.cloudCover},rain:{value:s.rain},mist:{value:s.mist},sunVisible:{value:s.sunVisible},
+    cloudClock:{value:0},wind:{value:new THREE.Vector2(...s.wind)},cloudNoise:{value:noise}
+   },
+   vertexShader:'varying vec3 vDir; void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+   fragmentShader:ATMOSPHERE_FRAGMENT
+ });
+ const mesh=new THREE.Mesh(new THREE.SphereGeometry(3200,24,14),mat);mesh.frustumCulled=false;mesh.renderOrder=1000;mesh.name='Coastline Atmosphere';return mesh;
+}
+export function applyAtmosphere(sky,s,{quality='high',timeSeconds=0}={}){
+ const u=sky.material.uniforms;
+ u.sunDir.value.fromArray(s.sunDir);u.moonDir.value.fromArray(s.moonDir);
+ for(const [k,p] of [['zenith','zenith'],['horizon','horizon'],['sunColor','sun'],['cloudColor','cloud'],['cloudShade','cloudShade']])u[k].value.setRGB(...s.colors[p]);
+ for(const k of ['night','cloudCover','rain','mist','sunVisible'])u[k].value=s[k];
+ u.detail.value=quality==='high'?1:0; u.cloudClock.value=Number.isFinite(timeSeconds)?Math.max(0,timeSeconds):0;u.wind.value.fromArray(s.wind);
+ return sky;
+}
+export function disposeAtmosphere(sky){
+ sky.material.uniforms.cloudNoise.value.dispose();sky.material.dispose();sky.geometry.dispose();sky.removeFromParent();
+}
