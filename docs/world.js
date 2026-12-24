@@ -137,6 +137,92 @@ if(uCoastPhotoMix>.001){
   diffuseColor.rgb*=1.+closeFade*(g*.12+rockband*.12*(1.-au.y));
 }
 `);};m.customProgramCacheKey=()=>'coast-terrain-photo-3';return m;}
+/* Original atmospheric coastal archipelago. These are actual three-dimensional ridges,
+   not screen-facing cards or a baked background. The near road/shore meshes
+   remain exactly V7. Air-light/transmittance approximation inspired by
+   Sean O'Neil, GPU Gems 2 ch.16 (no borrowed code); no texture or ray march. */
+const MASSIF_STEP=24,MASSIF_AHEAD=14,MASSIF_BACK=14;
+const ridgeGreens=[tint(0x42574c),tint(0x728365),tint(0x8b8c81),tint(0x626e75)],alpineSnow=tint(0xd0d9da),wetRidge=tint(0x545850);
+function massifProfile(z){
+ // Across-bay coastal headlands and a farther mountain shore. The pulses
+ // leave meaningful windows of open sea, while coherent irregular spines
+ // and saddles create visible, layered parallax from the driver's seat.
+ const a=455+100*(noise(z*.00105,2,783)-.5)+72*Math.sin(z*.0018+.65);
+ const b=1285+265*(noise(z*.00065,7,784)-.5)+100*Math.sin(z*.0011-1.7);
+ const n0=.58*noise(z*.0013,5,785)+.27*noise(z*.0038,8,786)+.15*noise(z*.0071,19,787);
+ const n1=.55*noise(z*.00091,13,788)+.30*noise(z*.0027,5,789)+.15*noise(z*.0065,2,790);
+ const near=sm(-.50,.56,Math.sin(z/510-1.75)+.40*Math.sin(z/970+1.32));
+ const far=.26+.74*sm(-.66,.49,Math.sin(z/1160+1.95)+.36*Math.sin(z/630-2.1));
+ const spur=.65+.35*noise(z*.0041+7,6,791);
+ // Ridged fractal crests add distinct alpine summits and eroded saddles,
+ // without the stereotypical single smooth noise mound.
+ const jag1=Math.pow(1-Math.abs(2*noise(z*.0061,11,798)-1),2.7);
+ const jag2=Math.pow(1-Math.abs(2*noise(z*.0037+.6,4,799)-1),2.9);
+ const cut=Math.pow(1-Math.abs(2*noise(z*.0094,8,800)-1),2.0);
+ const A=(91+105*n0+48*jag1)*near,B=(213+178*n1+165*jag2+34*cut)*far;
+ const xs=[175,245,mix(245,a,.34),mix(245,a,.67),a,mix(a,b,.18),mix(a,b,.40),mix(a,b,.62),mix(a,b,.83),mix(a,b,.94),b,mix(b,2880,.045),mix(b,2880,.12),mix(b,2880,.29),mix(b,2880,.50),mix(b,2880,.77),2880];
+ return {a,b,A,B,near,far,spur,xs};
+}
+function massifHeight(o,z,m){
+ // Sea cliffs are narrow on their front side, broad on their inland side.
+ // All saddles and the outer skirts connect to submerged geology.
+ const shell=sm(175,330,o)*(1-sm(2120,2880,o));
+ const d1=(o-m.a)/(o<m.a?145:255),d2=(o-m.b)/(o<m.b?330:620);
+ const cone1=Math.exp(-1.75*Math.pow(Math.abs(d1),1.32)),cone2=Math.exp(-1.78*Math.pow(Math.abs(d2),1.36));
+ const spur=28*m.spur*m.near*Math.exp(-Math.pow((o-mix(m.a,m.b,.29))/108,2));
+ const rock=13*(fb(o*.007,z*.0051,792)-.48);
+ return WATER-12+shell*(m.A*cone1+m.B*cone2+spur+rock*(m.near+.5*m.far)+12*m.far);
+}
+function massifGeometry(zone){
+ const b=new Batch(),start=(zone-MASSIF_AHEAD)*L,end=(zone+MASSIF_BACK)*L;
+ for(let z=start;z<=end;z+=MASSIF_STEP){
+  const m=massifProfile(z),rx=roadX(z),ys=m.xs.map(o=>massifHeight(o,z,m));
+  for(let j=0;j<m.xs.length;j++){
+   const o=m.xs[j],y=ys[j],i0=Math.max(0,j-1),i1=Math.min(m.xs.length-1,j+1);
+   const slope=Math.abs((ys[i1]-ys[i0])/(m.xs[i1]-m.xs[i0]));
+   const moisture=.38+.42*noise(o*.0039,z*.0028,793),n=fb(o*.007,z*.0047,794);
+   const grass=blend(ridgeGreens[0],ridgeGreens[1],clamp(moisture+n*.26,0,1));
+   const stone=blend(ridgeGreens[2],ridgeGreens[3],.20+.56*n);
+   const exposed=clamp(sm(.45,1.25,slope)*.78+sm(125,285,y)*.33,0,.95);
+   const wet=1-sm(WATER+1.1,WATER+14.5,y),snow=sm(225+25*n,320+35*n,y)*(1-sm(.74,1.95,slope))*.96;
+   const col=mult(blend(blend(blend(grass,stone,exposed),wetRidge,wet*.78),alpineSnow,snow),.85+.24*n);
+   const i=b.v([rx-o,y,z],col);
+   // X runs westwards for this mesh, so reverse the cross-section winding.
+   if(z>start&&j>0)b.q(i-m.xs.length-1,i-m.xs.length,i,i-1);
+  }
+ }
+ return b.geo();
+}
+function massifMaterial(uniforms){
+ const mat=new THREE.MeshLambertMaterial({vertexColors:true,fog:false});
+ mat.onBeforeCompile=s=>{
+  Object.assign(s.uniforms,uniforms);
+  s.vertexShader='varying vec3 vMassifWorld;\n'+s.vertexShader;
+  s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vMassifWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');
+  s.fragmentShader='varying vec3 vMassifWorld; uniform vec3 uMassifHorizon,uMassifZenith; uniform float uMassifNear,uMassifFar,uMassifMist;\n'+s.fragmentShader;
+  // Mix in LINEAR light before Three applies tone mapping/output conversion.
+  // Coastal lowlands share the existing fog range. Taller mountain surfaces
+  // emerge through the marine haze, then extinguish smoothly in distance.
+  s.fragmentShader=s.fragmentShader.replace('#include <tonemapping_fragment>',`
+   vec3 ray=vMassifWorld-cameraPosition;
+   float d=max(length(ray),1.);
+   float altitude=smoothstep(34.,175.,vMassifWorld.y+11.6);
+   float marine=1.-smoothstep(uMassifNear,uMassifFar,d);
+   float airDensity=.00089+.00130*uMassifMist;
+   float airEnd=mix(2420.,1730.,uMassifMist);
+   float clearAir=exp(-airDensity*max(0.,d-150.))*(1.-smoothstep(airEnd-680.,airEnd,d));
+   float visible=mix(marine,clearAir,altitude);
+   // Never leave a solid fog-coloured mountain silhouette in front of sky
+   // clouds when extinction is complete; fully hidden pixels need no depth.
+   if(visible<.0018)discard;
+   float skyHeight=pow(max(0.,ray.y/d),.45);
+   vec3 air=mix(uMassifHorizon,uMassifZenith,skyHeight);
+   gl_FragColor.rgb=mix(air,gl_FragColor.rgb,visible);
+   #include <tonemapping_fragment>
+  `);
+ };
+ mat.customProgramCacheKey=()=>'coast-massif-airlight-1';return mat;
+}
 function masonryMaterial(uniforms){
  const m=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
  m.onBeforeCompile=s=>{Object.assign(s.uniforms,uniforms);
@@ -496,7 +582,7 @@ mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:
 export class World{
  constructor(scene,quality='high'){
  this.scene=scene;this.quality=quality;this.tiles=new Map();
- this._disposed=false;this._roadRequested=false;this._terrainRequested=false;this._photoAttached=false;this._foliageRequested=false;this._foliagePhotoAttached=false;this._roadNormalRequested=false;this._roadNormalAttached=false;this._masonryRequested=false;this._masonryAttached=false;this._masonryUniforms={uMasonryMap:{value:null},uMasonryMix:{value:0}};
+ this._disposed=false;this._weather={wetness:0,rain:0,mist:0,cloudCover:0};this._massif=null;this._massifUniforms=null;this._massifSky=null;this._roadRequested=false;this._terrainRequested=false;this._photoAttached=false;this._foliageRequested=false;this._foliagePhotoAttached=false;this._roadNormalRequested=false;this._roadNormalAttached=false;this._masonryRequested=false;this._masonryAttached=false;this._masonryUniforms={uMasonryMap:{value:null},uMasonryMix:{value:0}};
  this._assetTextures=new Set();this._photoUniforms={uCoastRock:{value:null},uCoastGround:{value:null},uCoastPhotoMix:{value:0}};this.root=new THREE.Group();this.root.name='Coastal road and Highlands';scene.add(this.root);
  this.roadMap=asphalt();this.foliageMap=floraAtlas();this.signMap=signTexture();
  this.foamMat=foamMaterial();this.roadMatLow=new THREE.MeshLambertMaterial({map:this.roadMap,color:this.roadMap?0xe4e4df:0x535657});this.roadMatHigh=this.roadMatLow.clone();this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this.landMatLow=new THREE.MeshLambertMaterial({vertexColors:true});this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.propMatHigh=masonryMaterial(this._masonryUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});
@@ -576,17 +662,44 @@ export class World{
   }
  }
  _configureQuality(){
- const mobile=this.quality==='low';if(mobile)for(const tile of this.tiles.values())for(const mesh of tile.group.children)if(mesh.material===this.propMatHigh)mesh.material=this.propMat;
+ const mobile=this.quality==='low';if(mobile)this._clearMassif();if(mobile)for(const tile of this.tiles.values())for(const mesh of tile.group.children)if(mesh.material===this.propMatHigh)mesh.material=this.propMat;
  const nextRoad=mobile?this.roadMatLow:this.roadMatHigh;if(nextRoad!==this.roadMat){const oldRoad=this.roadMat;for(const tile of this.tiles.values())for(const mesh of tile.group.children)if(mesh.material===oldRoad){mesh.material=nextRoad;mesh.receiveShadow=!mobile;}this.roadMat=nextRoad;}
  for(let s=0;s<this.foliage.length;s++){const m=this.foliage[s];m.geometry=mobile&&this.foliageLow[s]?this.foliageLow[s]:this.foliageHigh[s];m.visible=!mobile||s<5;}
  this.rocks.geometry=mobile?this.rockLow:this.rockHigh;this.water.geometry=mobile?this.waterGeoLow:this.waterGeo;this.water.material=mobile?this.waterMatLow:this.waterMat;
  for(const t of [this.roadMap,this.foliageMap,this.signMap])if(t&&t.anisotropy!==(mobile?1:4)){t.anisotropy=mobile?1:4;t.needsUpdate=true;}
+ }
+ _clearMassif(){
+  if(!this._massif)return;
+  this.root.remove(this._massif);this._massif.geometry.dispose();this._massif.material.dispose();
+  this._massif=null;this._massifUniforms=null;this._massifSky=null;
+ }
+ _rebuildMassif(id){
+  const g=massifGeometry(id);
+  if(this._massif){const old=this._massif.geometry;this._massif.geometry=g;old.dispose();return;}
+  this._massifUniforms={uMassifHorizon:{value:new THREE.Color(0xd0e6ee)},uMassifZenith:{value:new THREE.Color(0x4d90c3)},uMassifNear:{value:150},uMassifFar:{value:1050},uMassifMist:{value:this._weather.mist}};
+  this._massif=new THREE.Mesh(g,massifMaterial(this._massifUniforms));
+  this._massif.name='Across-bay massif / marine haze';this._massif.castShadow=false;this._massif.receiveShadow=false;this._massif.matrixAutoUpdate=false;this._massif.updateMatrix();this.root.add(this._massif);
+ }
+ _updateMassifAir(){
+  if(!this._massif)return;
+  const u=this._massifUniforms,fog=this.scene.fog;
+  if(!this._massifSky||!this._massifSky.parent)this._massifSky=this.scene.children.find(o=>o.material?.uniforms?.zenith?.value?.isColor&&o.material?.uniforms?.horizon?.value?.isColor)||null;
+  const sky=this._massifSky?.material.uniforms;
+  if(sky){u.uMassifHorizon.value.copy(sky.horizon.value);u.uMassifZenith.value.copy(sky.zenith.value);}
+  else if(fog?.color){u.uMassifHorizon.value.copy(fog.color);u.uMassifZenith.value.copy(fog.color);}
+  if(fog?.isFog){u.uMassifNear.value=fog.near;u.uMassifFar.value=fog.far;}
+ }
+ // Optional weather contract; deterministic owner-supplied state, no fetch.
+ setWeather(state={}){
+  for(const key of ['wetness','rain','mist','cloudCover'])if(Number.isFinite(state[key]))this._weather[key]=clamp(state[key],0,1);
+  if(this._massifUniforms)this._massifUniforms.uMassifMist.value=this._weather.mist;
  }
  setQuality(v){v=v==='low'?'low':'high';if(v===this.quality)return;this.quality=v;this._configureQuality();this.zone=Infinity;if(v==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadMasonryPhoto();}}
  refill(z){
  let id=Math.floor(z/L),mobile=this.quality==='low',far=mobile?3:6,back=mobile?1:2;
  for(const [i,t] of this.tiles){if(t.mobile!==mobile||i<id-far||i>id+back){this.root.remove(t.group);for(const m of t.group.children)m.geometry.dispose();this.tiles.delete(i);}}
  for(let i=id-far;i<=id+back;i++)if(!this.tiles.has(i)){const t=makeTile(this,i);this.tiles.set(i,t);this.root.add(t.group);}
+ if(!mobile)this._rebuildMassif(id);
  for(const m of this.foliage)m.count=0;this.rocks.count=0;
  for(const [zone,t] of this.tiles){let d=Math.abs(zone-id);
    for(let j=0;j<t.plants.length;j++){const [s,x,y,z0,w,h,a,k]=t.plants[j],m=this.foliage[s];if(m.count>=m.instanceMatrix.count)continue;
@@ -599,6 +712,7 @@ export class World{
  }
  update(z,dt=0,phase=.57){if(!Number.isFinite(z))z=0;if(!Number.isFinite(dt))dt=0;if(!Number.isFinite(phase))phase=.57;
  if(Math.floor(z/L)!==this.zone)this.refill(z);
+ if(this._massif)this._updateMassifAir();
  const photoTarget=this.quality==='high'&&this._photoUniforms.uCoastRock.value&&this._photoUniforms.uCoastGround.value?1:0;
  const elapsedDelta=Math.min(.12,Math.max(0,dt));
  this._photoUniforms.uCoastPhotoMix.value=mix(this._photoUniforms.uCoastPhotoMix.value,photoTarget,1-Math.exp(-3.7*(elapsedDelta||1/60)));
@@ -610,7 +724,7 @@ export class World{
  this.foliageMat.color.setScalar(light);
  if(this.quality==='low')this.waterMatLow.color.setScalar(clamp(light*.84,.22,.93));
  }
- dispose(){if(this._disposed)return;this._disposed=true;this.scene.remove(this.root);
+ dispose(){if(this._disposed)return;this._disposed=true;this._clearMassif();this.scene.remove(this.root);
  for(const t of this._assetTextures)t.dispose();this._assetTextures.clear();this._photoUniforms.uCoastRock.value=null;this._photoUniforms.uCoastGround.value=null;this._masonryUniforms.uMasonryMap.value=null;this._masonryUniforms.uMasonryMix.value=0;
  const geometries=new Set([...this.foliageHigh,...this.foliageLow,this.rockHigh,this.rockLow,this.waterGeo,this.waterGeoLow]);
  this.root.traverse(m=>{if(m.geometry)geometries.add(m.geometry);if(m.isInstancedMesh)m.dispose();});for(const g of geometries)g?.dispose();
