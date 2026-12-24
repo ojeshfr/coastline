@@ -27,12 +27,12 @@ export class CanvasWorld {
     let d=1.6;while(d<1200){this.distances.push(d);d+=d<21?1.35:d<64?2.6:d<150?5.5:d<310?11:d<650?26:62;}this.distances.push(1200);
     this.resize();
   }
-  resize(){
+  resize(pixelRatioOverride=null){
     const b=this.canvas.getBoundingClientRect?.();
     this.w=Math.max(1,Math.floor(b?.width||this.canvas.clientWidth||globalThis.innerWidth||this.canvas.width));
     this.h=Math.max(1,Math.floor(b?.height||this.canvas.clientHeight||globalThis.innerHeight||this.canvas.height));
     // A capped physical buffer makes the CPU renderer safe on high-density phones.
-    this.pixelRatio=Math.min(globalThis.devicePixelRatio||1,1.4,Math.sqrt(1440000/(this.w*this.h)));
+    this.pixelRatio=Number.isFinite(pixelRatioOverride)&&pixelRatioOverride>0?Math.max(.35,Math.min(3,pixelRatioOverride)):Math.min(globalThis.devicePixelRatio||1,1.4,Math.sqrt(1440000/(this.w*this.h)));
     this.canvas.width=Math.max(1,Math.round(this.w*this.pixelRatio));this.canvas.height=Math.max(1,Math.round(this.h*this.pixelRatio));
     this.ctx.setTransform(this.pixelRatio,0,0,this.pixelRatio,0,0);
   }

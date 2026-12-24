@@ -104,9 +104,9 @@ h1,h2{margin:.46rem 0 0;font-size:clamp(1.8rem,3vw,2.55rem);line-height:1.03;fon
 .menu-action svg{color:var(--mint)}
 .setting-rows{margin:1rem 0 .75rem}
 .setting-rows label{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.52rem 0;border-bottom:1px solid #c7d9ce26;color:#d9e6df;font-size:.94rem}
-.setting-copy{display:grid;gap:.24rem}
+.setting-copy{display:grid;gap:.24rem;min-width:0}
 .setting-copy small{font-size:.75rem;line-height:1.25;color:var(--muted)}
-select{max-width:57%;min-height:2.76rem;border:1px solid var(--stroke);border-radius:.55rem;appearance:none;-webkit-appearance:none;padding:.45rem 1.8rem .45rem .7rem;background:#213730 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='none' stroke='%23c2d4c9' stroke-width='1.5' d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right .57rem center;font-size:1rem;color:#fff}
+select{flex-shrink:0;max-width:57%;min-height:2.76rem;border:1px solid var(--stroke);border-radius:.55rem;appearance:none;-webkit-appearance:none;padding:.45rem 1.8rem .45rem .7rem;background:#213730 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='none' stroke='%23c2d4c9' stroke-width='1.5' d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right .57rem center;font-size:1rem;color:#fff}
 .tilt-action[aria-pressed="true"]{border-color:#a0d6bc;color:#ceffe0}
 .diagnostics{display:flex;justify-content:space-between;gap:1rem;font-size:.8rem;color:var(--muted);margin:1rem 0 .1rem}
 .diagnostics output{font-variant-numeric:tabular-nums;color:#d6e4dc}
