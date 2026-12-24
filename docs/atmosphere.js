@@ -210,6 +210,142 @@ void main(){
  #include <colorspace_fragment>
 }
 `;
+// Retain the exact original material source for Economy. Compile the separate
+// High program only when selected; quality changes, never weather, change it.
+const COAST_HIGH_SKY=`// High-only analytic atmosphere; seven existing atlas samples, no raymarch.
+// Rayleigh/Mie-inspired angular response, two bounded cloud deck heights.
+float coastSolarDisk(float cosTheta,float angularRadius){
+ float edge=cos(angularRadius);
+ float foot=max(fwidth(cosTheta)*.72,0.0000012);
+ return smoothstep(edge-foot,edge+foot,cosTheta);
+}
+float coastMie(float ct,float g){
+ float den=max(1.+g*g-2.*g*ct,.0001);
+ float inv=inversesqrt(den);
+ return (1.-g*g)*inv*inv*inv;
+}
+float coastCloudDensity(vec4 a,vec4 b,vec4 fine){
+ // Shape comes from large condensate pockets, and smaller-scale erosion
+ // rather than simply stacking equally bright, uniform noise.
+ return .70*a.r+.30*b.r+(a.b-.5)*.16+(b.g-.5)*.085+(fine.g-.5)*.115;
+}
+vec3 coastHighAtmosphere(vec3 d){
+ float y=max(d.y,0.),mu=clamp(dot(d,sunDir),-1.,1.);
+ float forward=max(mu,0.),day=1.-night,sunH=sunDir.y;
+ float warm=(1.-smoothstep(.08,.43,sunH))*smoothstep(-.20,.08,sunH);
+ float az=dot(d.xz,sunDir.xz)*inversesqrt(max(dot(sunDir.xz,sunDir.xz),.003));
+ float haze=clamp(mist,0.,1.);
+ float storm=smoothstep(.62,.98,cloudCover);
+ float horizonBlend=1.-exp(-y*(3.65-1.40*haze));
+ vec3 c=mix(horizon,zenith,horizonBlend);
+ float rayleigh=.75*(1.+mu*mu);
+ c*=mix(1.,mix(.92,1.05,rayleigh/1.5),smoothstep(.015,.22,y));
+ // Horizon colours use the existing live palette, with the directional
+ // twilight band easing in above the geometric horizon. Preserve y=0
+ // fog colour so sea/land and the sky do not reveal a grading seam.
+ float boundary=smoothstep(.0,.036,y);
+ float skyWarm=warm*boundary*exp(-y*4.8)*(1.-.87*storm);
+ float towards=smoothstep(-.10,.94,az);
+ vec3 sunset=sunColor*mix(.11,.23,towards);
+ c+=sunset*skyWarm;
+ vec3 warmBand=c*vec3(1.12,.83,.61)+sunColor*.055;
+ c=mix(c,warmBand,skyWarm*(.32+.56*towards));
+ c=mix(c,c*vec3(.89,.94,1.06),warm*boundary*smoothstep(.17,.68,y)*.46*(1.-storm));
+ float anti=1.-smoothstep(-.94,-.10,az);
+ vec3 belt=mix(vec3(.31,.12,.20),cloudShade,.46);
+ c=mix(c,c+belt*.09,anti*skyWarm*exp(-abs(y-.075)*8.)*.78);
+ // Finite angular aerosol halo and physically small solar disk. Mie lobe
+ // has a slight warm broadened aureole near sunset, not screen-space bloom.
+ float g=mix(.81,.72,haze);
+ float mie=coastMie(mu,g);
+ float clearSight=(1.-.74*storm)*(1.-.72*rain);
+ float halo=min(mie*(.0026+.0037*warm),.23)+pow(forward,11.)*.052;
+ float haloWarm=pow(forward,25.)*.19*warm+pow(forward,4.)*.077*warm;
+ c+=sunColor*(halo+haloWarm)*day*clearSight*boundary;
+ float sunAtten=exp(-(.045+.065*haze)/max(.07,sunH+.13));
+ float solar=coastSolarDisk(mu,.00495)*sunVisible*sunAtten*5.4*(1.-.90*rain)*(1.-storm*.982);
+ c+=sunColor*solar;
+
+ // Curvature-inspired finite slant distances for a lower marine cloud deck.
+ // It is a projected slab, not a volumetric density march or a 3D cloud.
+ // No horizon singularity, and no linked movement to vehicle/road origin.
+ float deck=.19/(y+sqrt(y*y+.025));
+ vec2 drift=wind*cloudClock*.068;
+ vec2 p=d.xz*deck+drift;
+ vec4 broad=texture2D(cloudNoise,p);
+ vec2 warp=(broad.gb-.5)*.125;
+ vec2 q=p*1.89+warp+vec2(.26,.59);
+ vec4 medium=texture2D(cloudNoise,q);
+ vec4 erosion=texture2D(cloudNoise,p*4.63+warp*.72+vec2(.37,.19));
+ float f=coastCloudDensity(broad,medium,erosion);
+ float threshold=mix(.774,.282,cloudCover);
+ float nearCloud=smoothstep(.008,.062,y);
+ float raw=max(f-threshold+.041,0.);
+ float density=raw*smoothstep(threshold-.053,threshold+.022,f);
+ float optical=density*(9.0+9.4*storm)*(1.+.38*(1.-smoothstep(.08,.66,y)));
+ float body=1.-exp(-optical);
+ float cover=smoothstep(threshold-.038,threshold+.044,f);
+ float opacity=mix(cover,body,.53)*nearCloud*(.91+.085*cloudCover);
+
+ // Two up-light samples estimate optical thickness towards the light.
+ // Concentrated sun is hidden inside dense clouds. Broad directional
+ // silver lining naturally follows the current sunlight and thickness.
+ vec2 sunXZ=sunDir.xz*inversesqrt(max(.025,dot(sunDir.xz,sunDir.xz)));
+ vec2 lOff=sunXZ*mix(.049,.022,smoothstep(.06,.75,sunH));
+ vec4 sunA=texture2D(cloudNoise,p+lOff);
+ vec4 sunB=texture2D(cloudNoise,q+lOff*1.89);
+ float ahead=.70*sunA.r+.30*sunB.r+(sunA.b-.5)*.16+(sunB.g-.5)*.085;
+ float lightDepth=max(0.,ahead-threshold+.022)*7.8+density*1.75;
+ float direct=exp(-lightDepth);
+ float edgeFacing=smoothstep(-.025,.085,f-ahead);
+ float cloudyLight=clamp(.12+direct*.68+edgeFacing*.26-density*.48,.05,.98);
+ cloudyLight=mix(cloudyLight,cloudyLight*.67+.10,storm*.64);
+ vec3 cloud=mix(cloudShade,cloudColor,cloudyLight);
+ cloud*=1.+.07*edgeFacing*(1.-storm);
+ float silver=(min(coastMie(mu,.84)*.0044,.28)+.024*pow(forward,16.))*exp(-density*4.5)*day*(1.-storm*.83);
+ cloud+=sunColor*silver*(.52+.48*edgeFacing);
+ float sideWarm=warm*day*(.14+.54*edgeFacing)*(.28+.72*towards)*(1.-storm);
+ cloud=mix(cloud,cloud*vec3(1.12,.82,.68)+sunColor*.13,sideWarm);
+ cloud=mix(cloud,horizon,clamp(exp(-y*(10.5-2.*haze))*(.38+.50*haze),0.,.91));
+
+ // Disconnected higher wisps: a different projected shell and anisotropic
+ // streak field, drifting independently above the denser maritime deck.
+ vec2 hiP=d.xz*(.094/(y+sqrt(y*y+.009))) - drift*.45 +vec2(.31,.48);
+ vec2 streak=vec2(hiP.x*.69-hiP.y*.32,hiP.x*.76+hiP.y*2.45);
+ vec4 cirrusA=texture2D(cloudNoise,streak);
+ vec4 cirrusB=texture2D(cloudNoise,streak*2.23+vec2(.29,.38));
+ float veil=.71*cirrusA.g+.29*cirrusB.b;
+ float wisps=smoothstep(.53,.77,veil)*smoothstep(.025,.14,y)*(.19+.105*cloudCover)*(1.-.93*storm);
+ vec3 cirrusColor=mix(cloudColor,sunColor,.15*day+.26*warm*day);
+ cirrusColor=mix(cirrusColor,horizon,exp(-y*8.)*.43);
+ // Behind the lower layer.
+ c=mix(c,cirrusColor,wisps);
+ c=mix(c,cloud,opacity);
+
+ // Celestial details use cloud transmission and marine extinction. Integer
+ // longitude cells wrap consistently and pixel-footprint filtering avoids
+ // hard random pinpoints when the camera turns. No extra texture fetch.
+ if(night>.015){
+  float longitude=dot(d.xz,d.xz)>.0000001?atan(d.z,d.x):0.;
+  vec2 grid=vec2((longitude/6.28318530718+.5)*1600.,(asin(clamp(d.y,-1.,1.))/3.14159265+.5)*800.);
+  vec2 cell=floor(grid);cell.x=mod(cell.x,1600.);
+  float seed=hsh(cell),lum=hsh(cell+42.3);
+  float rad=mix(.047,.17,lum);
+  vec2 center=vec2(hsh(cell+12.4),hsh(cell+26.9))*.36+.32;
+  float px=clamp(max(fwidth(grid.x),fwidth(grid.y))*.52,.008,.24);
+  float star=step(.9958,seed)*(1.-smoothstep(max(0.,rad-px),rad+px,length(fract(grid)-center)))*mix(.13,.52,lum);
+  float moonDot=clamp(dot(d,moonDir),-1.,1.);
+  float moon=coastSolarDisk(moonDot,.00485);
+  float lunarHalo=min(coastMie(moonDot,.88)*.00032,.025)+pow(max(moonDot,0.),31.)*.013;
+  float transmit=smoothstep(.015,.14,y)*(1.-opacity)*(1.-wisps)*(1.-.86*rain)*(1.-storm*.92)*(1.-haze*.36);
+  c+=(vec3(.77,.86,1.)*star+vec3(.71,.79,.90)*(moon*.85+lunarHalo))*night*transmit;
+ }
+ return max(vec3(0.),c);
+}
+`;
+export const ATMOSPHERE_FRAGMENT_HIGH=ATMOSPHERE_FRAGMENT.replace(
+ 'void main(){\n gl_FragColor=vec4(atmosphere(normalize(vDir)),1.);',
+ COAST_HIGH_SKY+'\nvoid main(){\n gl_FragColor=vec4(coastHighAtmosphere(normalize(vDir)),1.);');
 function vec(c){return new THREE.Color().setRGB(...c)}
 export function createAtmosphereSky(){
  const noise=new THREE.DataTexture(generateCloudNoise(),256,256,THREE.RGBAFormat,THREE.UnsignedByteType);
@@ -224,7 +360,7 @@ export function createAtmosphereSky(){
     cloudClock:{value:0},wind:{value:new THREE.Vector2(...s.wind)},cloudNoise:{value:noise}
    },
    vertexShader:'varying vec3 vDir; void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-   fragmentShader:ATMOSPHERE_FRAGMENT
+   fragmentShader:ATMOSPHERE_FRAGMENT_HIGH
  });
  const mesh=new THREE.Mesh(new THREE.SphereGeometry(3200,24,14),mat);mesh.frustumCulled=false;mesh.renderOrder=1000;mesh.name='Coastline Atmosphere';return mesh;
 }
@@ -233,7 +369,9 @@ export function applyAtmosphere(sky,s,{quality='high',timeSeconds=0}={}){
  u.sunDir.value.fromArray(s.sunDir);u.moonDir.value.fromArray(s.moonDir);
  for(const [k,p] of [['zenith','zenith'],['horizon','horizon'],['sunColor','sun'],['cloudColor','cloud'],['cloudShade','cloudShade']])u[k].value.setRGB(...s.colors[p]);
  for(const k of ['night','cloudCover','rain','mist','sunVisible'])u[k].value=s[k];
- u.detail.value=quality==='high'?1:0; u.cloudClock.value=Number.isFinite(timeSeconds)?Math.max(0,timeSeconds):0;u.wind.value.fromArray(s.wind);
+ const high=quality==='high',program=high?ATMOSPHERE_FRAGMENT_HIGH:ATMOSPHERE_FRAGMENT;
+ if(sky.material.fragmentShader!==program){sky.material.fragmentShader=program;sky.material.needsUpdate=true;}
+ u.detail.value=high?1:0; u.cloudClock.value=Number.isFinite(timeSeconds)?Math.max(0,timeSeconds):0;u.wind.value.fromArray(s.wind);
  return sky;
 }
 export function disposeAtmosphere(sky){
