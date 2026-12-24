@@ -1,0 +1,336 @@
+/**
+ * Coastline sound runtime. Existing, approved nonmusical recordings ONLY.
+ * No oscillators, noise sources, synthesis, third-party stream, or music
+ * bundled. Radio uses only native file-picker File objects + object URLs.
+ * Safe by default: no audio contexts, asset requests or playback until the
+ * user explicitly enables sound or presses the local radio Play button.
+ */
+import {AUDIO_BANK} from './audio-assets.js';
+const cap=(v,a,b)=>Math.min(b,Math.max(a,v));
+const num=(v,f=0)=>Number.isFinite(v)?v:f;
+const unit=v=>cap(num(v),0,1);
+const smooth=(lo,hi,n)=>{const t=cap((n-lo)/(hi-lo),0,1);return t*t*(3-2*t);};
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const MAX_CLIPS=36,MAX_BYTES=8*1024*1024,MAX_TRACKS=24,MAX_TRACK_SIZE=512*1024*1024;
+const FIRST_GAIN=.43,TYRE_GAIN=.15,WIND_GAIN=.09,RAIN_GAIN=.11;
+const SAFE_ASSET=/^\.\/assets\/audio\/[a-z0-9][a-z0-9_\-]{0,95}\.(wav|mp3|ogg|opus|m4a)$/i;
+const SAFE_LICENSE=new Set(['CC0-1.0','CC-BY-3.0','CC-BY-4.0','CC-BY-SA-3.0','CC-BY-SA-4.0','PD-self']);
+const AUDIO_EXT=/\.(mp3|m4a|aac|wav|wave|aif|aiff|ogg|oga|opus|flac|caf|webm)$/i;
+const validRPM=v=>Number.isFinite(v)&&v>=300&&v<=15000;
+function validClip(clip,engine=false){
+  if(!clip||typeof clip!=='object'||!SAFE_ASSET.test(clip.path||'')||
+      !/^[a-f0-9]{64}$/i.test(clip.sha256||'')||!SAFE_LICENSE.has(clip.license)||
+      typeof clip.author!=='string'||!clip.author.trim()||typeof clip.title!=='string'||!clip.title.trim()||
+      typeof clip.source!=='string'||!/^https:\/\//.test(clip.source)||
+      clip.recorded!==true||(engine&&!validRPM(clip.rpm)))return null;
+  // Copy only defined fields; malformed loop points are not guessed.
+  const start=Number.isFinite(clip.loopStart)?clip.loopStart:0,end=Number.isFinite(clip.loopEnd)?clip.loopEnd:null;
+  if(start<0||(end!==null&&end<=start))return null;
+  return Object.freeze({path:clip.path,sha256:clip.sha256.toLowerCase(),license:clip.license,author:clip.author,title:clip.title,source:clip.source,recorded:true,rpm:engine?clip.rpm:null,loopStart:start,loopEnd:end,trimGain:cap(num(clip.trimGain,1),0,1)});
+}
+/** Trusted build-time manifest validation; not a public URL loader. */
+export function validateAudioBank(bank=AUDIO_BANK){
+  let count=0;const engines=Object.create(null),paths=new Map();
+  const accept=(raw,engine=false)=>{
+    if(count>=MAX_CLIPS)return null;
+    const clip=validClip(raw,engine);if(!clip)return null;
+    if(paths.has(clip.path)&&paths.get(clip.path)!==clip.sha256)return null;
+    if(!paths.has(clip.path)){paths.set(clip.path,clip.sha256);count++;}
+    return clip;
+  };
+  for(const id of ['default','gt','apex','sedan','suv']){
+    if(!Array.isArray(bank?.engines?.[id]))continue;
+    let list=bank.engines[id].slice(0,12).map(c=>accept(c,true)).filter(Boolean).sort((a,b)=>a.rpm-b.rpm);
+    list=list.filter((c,i)=>i===0||c.rpm!==list[i-1].rpm);
+    if(list.length)engines[id]=Object.freeze(list);
+  }
+  const tyre=accept(bank?.tyre),wind=accept(bank?.wind),rain=accept(bank?.rain);
+  return Object.freeze({engines:Object.freeze(engines),tyre,wind,rain,count});
+}
+/**
+ * Crossfade neighboring measured RPM anchors (equal power). The playback
+ * rate is current physical RPM / recorded RPM. Extreme extrapolation fades
+ * the voice out rather than manufacturing a missing high/low engine sound.
+ */
+export function engineWeights(anchors,rpm){
+  if(!Array.isArray(anchors)||!anchors.length||!validRPM(rpm))return [];
+  const out=[];const last=anchors.length-1;
+  let a=anchors[0],b=null,t=0;
+  if(rpm>=anchors[last].rpm)a=anchors[last];
+  else if(rpm>anchors[0].rpm){
+    for(let i=1;i<anchors.length;i++){if(rpm<=anchors[i].rpm){a=anchors[i-1];b=anchors[i];t=smooth(a.rpm,b.rpm,rpm);break;}}
+  }
+  function voice(c,weight){
+    const ratio=rpm/c.rpm,coverage=smooth(.38,.64,ratio)*(1-smooth(1.48,2.12,ratio));
+    if(weight*coverage>0)out.push({path:c.path,rate:cap(ratio,.64,1.48),weight:weight*coverage*num(c.trimGain,1)});
+  }
+  if(b){voice(a,Math.cos(t*Math.PI*.5));voice(b,Math.sin(t*Math.PI*.5));}else voice(a,1);
+  return out;
+}
+/** Read actual state only; never mutate physics or fabricate RPM from speed. */
+export function effectTargets({sim={},transmission={},input={},weather={},cameraMode='chase',driving=false}={}){
+  if(!driving)return Object.freeze({rpm:0,engine:0,tyre:0,wind:0,rain:0,tyreRate:1,windRate:1,rainRate:1});
+  const speed=cap(num(sim.speed),0,125),rpm=validRPM(transmission.rpm)?transmission.rpm:0;
+  const load=unit(input.gas)*(1-unit(input.brake)),shift=cap(num(transmission.shiftTorqueMultiplier,1),.65,1);
+  const rev=rpm?unit((rpm-num(transmission.idleRpm,800))/Math.max(1,num(transmission.redline,7000)-num(transmission.idleRpm,800))):0;
+  const cabin=cameraMode==='cockpit'?1:0;
+  // No synthetic shift pop: RPM and actual torque reduction already shape the
+  // recording. Throttle changes only gain, not an invented free-rev value.
+  const engine=rpm?FIRST_GAIN*(.28+.48*load+.24*Math.sqrt(rev))*shift*(cabin?.84:1):0;
+  const slip=Math.abs(num(sim.slipAngle)),rear=Math.abs(num(sim.rearSlip)),front=Math.abs(num(sim.frontSlip)),grip=unit(num(sim.rearGrip,1));
+  const physicalSlip=sim.driftActive===true&&(sim.drifting===true||slip>.12||rear>.18||front>.21);
+  // Handbrake alone, pedal pressure or ordinary steering never makes tyres
+  // squeal. Require moving contact and actual body/axle slide telemetry.
+  const slide=physicalSlip?Math.max(smooth(.10,.39,slip),smooth(.18,.5,rear)*(.56+.44*(1-grip)),smooth(.21,.48,front)*.65):0;
+  const tyre=TYRE_GAIN*smooth(2.5,11,speed)*slide*(cabin?.67:1);
+  const wind=WIND_GAIN*smooth(6,72,speed)*(cabin?.52:1);
+  const rain=RAIN_GAIN*smooth(.05,1,unit(weather.rain))*(cabin?.84:1);
+  return Object.freeze({rpm,engine,tyre,wind,rain,tyreRate:.86+.22*smooth(4,42,speed),windRate:.83+.26*smooth(6,62,speed),rainRate:1});
+}
+const digestHex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
+const disconnect=n=>{try{n?.disconnect?.();}catch{}};
+const stop=n=>{try{n?.stop?.();}catch{}};
+const param=(p,v,now,tc=.045)=>{
+  if(!p)return;
+  if(typeof p.setTargetAtTime==='function')p.setTargetAtTime(v,now,tc);
+  else p.value=v;
+};
+const gainInstant=(p,v,time)=>{try{p.cancelScheduledValues?.(time);p.setValueAtTime?p.setValueAtTime(v,time):p.value=v;}catch{p.value=v;}};
+
+/**
+ * Playing existing local sound-effect assets via AudioBufferSourceNode.
+ * Dependencies can be injected in Node QA; production defaults native APIs.
+ */
+export class CarAudio {
+  constructor({bank=AUDIO_BANK,fetcher=globalThis.fetch?.bind(globalThis),Context=globalThis.AudioContext||globalThis.webkitAudioContext,
+      subtle=globalThis.crypto?.subtle,baseURL=import.meta.url,onChange=()=>{}}={}){
+    this.bank=validateAudioBank(bank);this.fetcher=fetcher;this.Context=Context;this.subtle=subtle;this.baseURL=baseURL;this.onChange=onChange;
+    this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.failed=new Set();this.volume=.56;
+    this.enabled=false;this.driving=false;this.hidden=false;this.loading=false;this.disposed=false;this.epoch=0;this.carId='default';this.frame=0;
+    this.reason=this.bank.count?'Enable recorded effects':'No verified recordings packaged';
+  }
+  status(){return Object.freeze({available:this.bank.count>0,enabled:this.enabled,loading:this.loading,driving:this.driving,
+    hidden:this.hidden,loaded:this.buffers.size,failed:this.failed.size,volume:this.volume,
+    needsGesture:!!this.enabled&&this.context?.state!=='running',reason:this.reason});}
+  _notify(){try{this.onChange(this.status());}catch{}}
+  async enable(){
+    if(this.disposed)return false;
+    if(!this.bank.count){this.reason='No verified recordings packaged';this._notify();return false;}
+    if(this.loading)return this.pending;
+    if(!this.Context||!this.fetcher||!this.subtle?.digest){this.reason='Recorded effects unavailable in this browser';this._notify();return false;}
+    try{
+      if(!this.context){this.context=new this.Context({latencyHint:'interactive'});this.master=this.context.createGain();
+        gainInstant(this.master.gain,0,this.context.currentTime);this.master.connect(this.context.destination);}
+      // Resume invoked synchronously from the explicit enable/resume gesture.
+      const resume=this.context.state==='running'?Promise.resolve():this.context.resume();
+      this.loading=true;const token=++this.epoch;this.reason='Loading recorded effects…';this._notify();
+      this.abort=new AbortController();
+      this.pending=(async()=>{
+        try{
+          await resume;
+          if(this.disposed||token!==this.epoch)return false;
+          const clips=new Map();
+          for(const list of Object.values(this.bank.engines))for(const c of list)clips.set(c.path,c);
+          for(const c of [this.bank.tyre,this.bank.wind,this.bank.rain])if(c)clips.set(c.path,c);
+          // Small serial groups avoid unbounded parallel decode/memory pressure.
+          const pile=Array.from(clips.values()).filter(c=>!this.buffers.has(c.path));
+          for(let i=0;i<pile.length;i+=3){
+            if(this.disposed||token!==this.epoch)return false;
+            await Promise.all(pile.slice(i,i+3).map(c=>this._load(c,token,this.abort.signal)));
+          }
+          if(this.disposed||token!==this.epoch)return false;
+          this.enabled=this.buffers.size>0&&this.context.state==='running';
+          this.reason=this.enabled?(this.failed.size?'Some recordings unavailable':'Recorded effects ready'):
+            this.buffers.size?'Tap Enable sound to unlock audio':'No recording could be verified or decoded';
+          return this.enabled;
+        }catch{
+          if(!this.disposed&&token===this.epoch){this.enabled=false;this.reason='Tap Enable sound to retry';}return false;
+        }finally{
+          if(token===this.epoch&&!this.disposed){this.loading=false;this.pending=null;this.abort=null;this._notify();}
+        }
+      })();
+      return await this.pending;
+    }catch{
+      this.loading=false;this.enabled=false;this.reason='Recorded effects unavailable';this._notify();return false;
+    }
+  }
+  async _load(clip,token,signal){
+    try{
+      const url=new URL(clip.path,this.baseURL),base=new URL(this.baseURL);
+      if(url.origin!==base.origin||!['http:','https:','file:'].includes(url.protocol))throw Error('nonlocal recording');
+      // Path is validated and tied to the module's directory. Cross-origin
+      // redirects forbidden; only bundled recording bytes leave this loader.
+      const response=await this.fetcher(url.href,{mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'force-cache',signal});
+      if(!response?.ok)throw Error('recording unavailable');
+      const bytesDeclared=Number(response.headers?.get?.('content-length'));if(bytesDeclared>MAX_BYTES)throw Error('too large');
+      const bytes=await response.arrayBuffer();if(bytes.byteLength<44||bytes.byteLength>MAX_BYTES)throw Error('invalid size');
+      if(digestHex(await this.subtle.digest('SHA-256',bytes))!==clip.sha256)throw Error('checksum mismatch');
+      if(this.disposed||token!==this.epoch)return;
+      const b=await this.context.decodeAudioData(bytes.slice(0));
+      const end=clip.loopEnd??b.duration;
+      if(!Number.isFinite(b.duration)||b.duration<=0||b.duration>65||end>b.duration+.002||end-clip.loopStart<.16)throw Error('invalid loop');
+      if(this.disposed||token!==this.epoch)return;
+      this.buffers.set(clip.path,{clip,buffer:b,start:clip.loopStart,end:Math.min(end,b.duration)});this.failed.delete(clip.path);
+    }catch{
+      if(!this.disposed&&token===this.epoch)this.failed.add(clip.path);
+    }
+  }
+  setVolume(value){this.volume=unit(value);this._syncMaster();return this.volume;}
+  _syncMaster(){
+    if(!this.master||!this.context)return;
+    const v=this.enabled&&this.driving&&!this.hidden?this.volume*.84:0;
+    param(this.master.gain,v,this.context.currentTime,.04);
+  }
+  setDriving(active){
+    const next=!!active;if(next===this.driving)return;
+    this.driving=next;if(!next)this._stopVoices();this._syncMaster();
+  }
+  setHidden(hidden){
+    const next=!!hidden;if(next===this.hidden)return;
+    this.hidden=next;if(next){this._stopVoices();this._syncMaster();try{Promise.resolve(this.context?.suspend?.()).catch(()=>{});}catch{}}
+    else if(this.enabled){this.reason=this.context?.state==='running'?'Recorded effects ready':'Tap Resume sound to unlock audio';this._notify();}
+  }
+  /** Call directly from a trusted resume / Drive button; no autoplay retry loop. */
+  async resumeFromGesture(){
+    if(!this.enabled||this.disposed||this.hidden)return false;
+    try{if(this.context?.state!=='running')await this.context?.resume();this._syncMaster();this._notify();return this.context?.state==='running';}
+    catch{this.reason='Tap Enable sound to unlock audio';this._notify();return false;}
+  }
+  disable(){
+    this.epoch++;this.abort?.abort();this.abort=null;this.loading=false;this.pending=null;this.enabled=false;
+    this._stopVoices();this._syncMaster();this.reason=this.bank.count?'Recorded effects muted':'No verified recordings packaged';this._notify();
+  }
+  _stopVoices(){
+    for(const v of this.voices.values()){gainInstant(v.gain.gain,0,this.context?.currentTime||0);stop(v.source);disconnect(v.source);disconnect(v.gain);}
+    this.voices.clear();
+  }
+  _voice(c){
+    if(!c||!this.buffers.has(c.path))return null;
+    if(this.voices.has(c.path))return this.voices.get(c.path);
+    const decoded=this.buffers.get(c.path),ctx=this.context;let source=null,gain=null;
+    try{
+      source=ctx.createBufferSource();gain=ctx.createGain();source.buffer=decoded.buffer;source.loop=true;
+      source.loopStart=decoded.start;source.loopEnd=decoded.end;gainInstant(gain.gain,0,ctx.currentTime);
+      source.connect(gain);gain.connect(this.master);source.start(ctx.currentTime,decoded.start);
+      const voice={source,gain,silentSince:null};this.voices.set(c.path,voice);return voice;
+    }catch{stop(source);disconnect(source);disconnect(gain);return null;}
+  }
+  _voiceLevel(path,v,level,rate,now,tc=.045){
+    if(!v)return;
+    param(v.gain.gain,level,now,tc);if(Number.isFinite(rate))param(v.source.playbackRate,rate,now,.025);
+    // Keep the smooth crossfade tail, then release inactive sources so driving
+    // across a dozen RPM bands never accumulates silent running loops.
+    if(level>.0001)v.silentSince=null;else{v.silentSince??=now;if(now-v.silentSince>.29){stop(v.source);disconnect(v.source);disconnect(v.gain);this.voices.delete(path);}}
+  }
+  update(state={},dt=1/60){
+    if(this.disposed||!this.context||!this.enabled||!this.driving||this.hidden||this.context.state!=='running')return;
+    this.frame+=cap(num(dt,1/60),0,.12);const id=own(this.bank.engines,state.carId)?state.carId:'default';
+    if(id!==this.carId){this.carId=id;this._stopVoices();this.frame=.05;}
+    if(this.frame<.033&&this.voices.size)return;this.frame=0;
+    this._syncMaster();const now=this.context.currentTime;
+    const anchors=(this.bank.engines[id]||[]).filter(c=>this.buffers.has(c.path));
+    const effects=effectTargets({...state,driving:true});
+    const weights=engineWeights(anchors,effects.rpm),byPath=new Map(weights.map(v=>[v.path,v]));
+    for(const c of anchors){
+      const w=byPath.get(c.path);let v=this.voices.get(c.path);
+      if(w&&effects.engine>0)v=v||this._voice(c);
+      this._voiceLevel(c.path,v,w?effects.engine*w.weight:0,w?.rate,now,.045);
+    }
+    for(const [name,c] of [['tyre',this.bank.tyre],['wind',this.bank.wind],['rain',this.bank.rain]]){
+      if(!c)continue;const level=effects[name]*c.trimGain;let v=this.voices.get(c.path);
+      if(level>.0001)v=v||this._voice(c);
+      this._voiceLevel(c.path,v,level,effects[name+'Rate'],now,.055);
+    }
+  }
+  dispose(){
+    if(this.disposed)return;this.disable();this.disposed=true;this.epoch++;this.buffers.clear();this.failed.clear();disconnect(this.master);
+    try{Promise.resolve(this.context?.close?.()).catch(()=>{});}catch{}this.master=null;this.context=null;
+  }
+}
+
+/** Browser-native, local-only media player. Never accepts remote URLs,
+ * playlist documents, search results, embedded artist recordings, or upload. */
+export class LocalRadio {
+  constructor({audioFactory=()=>new Audio(),urlAPI=globalThis.URL,FileType=globalThis.File,onChange=()=>{}}={}){
+    this.urlAPI=urlAPI;this.FileType=FileType;this.onChange=onChange;this.files=[];this.index=-1;this.objectURL=null;
+    this.volume=.28;this.wantPlay=false;this.visible=true;this.blocked=false;this.disposed=false;this.token=0;this.reason='Choose local audio files';
+    try{this.media=audioFactory();this.media.preload='metadata';this.media.autoplay=false;this.media.loop=false;this.media.muted=true;try{this.media.volume=this.volume;}catch{}
+      this._ended=()=>{if(this.wantPlay&&this.visible&&!this.blocked){if(this.index<this.files.length-1)this.next({play:true});else{this.wantPlay=false;this.reason='Playlist ended';this._notify();}}};
+      this._error=()=>{if(this.objectURL&&this.media?.error&&(this.media.currentSrc===this.objectURL||this.media.src===this.objectURL)){this.wantPlay=false;this.reason='This file cannot be played by this browser';this._notify();}};
+      this.media.addEventListener?.('ended',this._ended);this.media.addEventListener?.('error',this._error);
+    }catch{this.media=null;this.reason='Local radio unavailable';}
+  }
+  status(){return Object.freeze({available:!!this.media,total:this.files.length,index:this.index,
+    name:this.files[this.index]?.name||'',playing:!!this.media&&!this.media.paused&&!this.media.ended,
+    wanted:this.wantPlay,volume:this.volume,blocked:this.blocked||!this.visible,reason:this.reason});}
+  _notify(){try{this.onChange(this.status());}catch{}}
+  _valid(file){return !!this.FileType&&file instanceof this.FileType&&file.size>0&&file.size<=MAX_TRACK_SIZE&&AUDIO_EXT.test(file.name||'')&&
+    (!file.type||file.type.startsWith('audio/')||file.type==='video/webm'||file.type==='application/octet-stream');}
+  _release(){
+    this.token++;try{this.media?.pause();}catch{}
+    if(this.media){try{this.media.removeAttribute('src');this.media.load?.();this.media.muted=true;}catch{}}
+    if(this.objectURL){try{this.urlAPI.revokeObjectURL(this.objectURL);}catch{}this.objectURL=null;}
+  }
+  setFiles(fileList){
+    if(this.disposed||!this.media)return 0;
+    const accepted=Array.from(fileList||[]).filter(f=>this._valid(f)).slice(0,MAX_TRACKS);
+    if(!accepted.length){this.reason='Choose a supported local audio file';this._notify();return 0;}
+    this._release();this.files=accepted;this.index=-1;this.wantPlay=false;this._open(0);return accepted.length;
+  }
+  _open(index){
+    if(this.disposed||!this.files.length||!this.media)return false;
+    this._release();const file=this.files[index];if(!this._valid(file))return false;
+    try{
+      const url=this.urlAPI.createObjectURL(file);if(typeof url!=='string'||!url.startsWith('blob:'))throw Error('Not an object URL');
+      this.objectURL=url;this.index=index;this.media.src=url;this.media.preload='metadata';this.media.muted=true;
+      this.reason='Ready · press Play';this._notify();return true;
+    }catch{this.reason='This browser cannot open the local file';this._notify();return false;}
+  }
+  setVolume(v){this.volume=unit(v);if(this.media){try{this.media.volume=this.volume;this.media.muted=this.volume===0||!this.wantPlay||!this.visible||this.blocked;}catch{}}this._notify();return this.volume;}
+  async play(){
+    if(this.disposed||!this.media||!this.objectURL||!this.visible||this.blocked){this._notify();return false;}
+    if(this.wantPlay&&!this.media.paused&&!this.media.ended)return true;
+    this.wantPlay=true;const token=++this.token;
+    try{
+      if(this.media.ended)this.media.currentTime=0;
+      this.media.muted=this.volume===0;try{this.media.volume=this.volume;}catch{}
+      // Invoke play before awaiting, so Safari's user gesture is retained.
+      await this.media.play();
+      if(this.disposed||token!==this.token||!this.wantPlay||!this.visible||this.blocked){
+        if(!this.wantPlay||!this.visible||this.blocked)this.media.pause();return false;}
+      this.reason='Playing from your device';this._notify();return true;
+    }catch{
+      if(token===this.token&&!this.disposed){this.wantPlay=false;this.media.muted=true;this.reason='Tap Play to start audio';this._notify();}
+      return false;
+    }
+  }
+  pause({remember=false}={}){
+    this.token++;if(!remember)this.wantPlay=false;
+    if(this.media){try{this.media.pause();this.media.muted=true;}catch{}}
+    this.reason=this.objectURL?'Paused':'Choose local audio files';this._notify();
+  }
+  /** Called by explicit Play action in Settings; can preview while stopped. */
+  async preview(){this.blocked=false;return this.play();}
+  /** Pause on menu opening; resume only previously user-requested playback. */
+  setBlocked(value,{resume=false}={}){
+    const next=!!value;if(next===this.blocked&&!resume)return;
+    this.blocked=next;if(next)this.pause({remember:true});else if(resume&&this.wantPlay&&this.visible)this.play();
+    else this._notify();
+  }
+  setVisible(visible){
+    const next=!!visible;if(next===this.visible)return;
+    this.visible=next;
+    // Never surprise the user by automatically restarting after tab hiding.
+    if(!next)this.pause();else this._notify();
+  }
+  next({play=this.wantPlay}={}){
+    if(!this.files.length)return false;const index=(this.index+1)%this.files.length;this.wantPlay=false;
+    if(!this._open(index))return false;if(play&&!this.blocked&&this.visible)this.play();return true;
+  }
+  previous({play=this.wantPlay}={}){
+    if(!this.files.length)return false;const index=(this.index+this.files.length-1)%this.files.length;this.wantPlay=false;
+    if(!this._open(index))return false;if(play&&!this.blocked&&this.visible)this.play();return true;
+  }
+  clear(){this.wantPlay=false;this._release();this.files=[];this.index=-1;this.reason='Choose local audio files';this._notify();}
+  dispose(){if(this.disposed)return;this.clear();this.disposed=true;this.media?.removeEventListener?.('ended',this._ended);this.media?.removeEventListener?.('error',this._error);this.media=null;}
+}

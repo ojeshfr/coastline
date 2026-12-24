@@ -139,6 +139,26 @@
             <label><span>Weather</span><select id="weatherSelect"><option value="changing" selected>Changing</option><option value="clear">Clear</option><option value="partly">Partly cloudy</option><option value="overcast">Overcast</option><option value="rain">Rain</option></select></label>
             <label><span>Time of day</span><select id="timeSelect"><option value="live">Day/night cycle</option><option value="day">Daylight</option><option value="golden">Golden hour</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
             </fieldset>
+            <fieldset class="setting-group audio-settings"><legend>Sound &amp; local radio</legend>
+  <div class="audio-line">
+    <div class="setting-copy"><span>Driving sound</span><small id="driveAudioStatus" role="status" aria-live="polite">No verified recordings packaged.</small></div>
+    <button type="button" id="driveAudioToggle" class="audio-action" aria-pressed="false" disabled>Enable sound</button>
+  </div>
+  <label for="driveAudioVolume"><span class="setting-copy">Effects volume</span><input id="driveAudioVolume" class="audio-slider" type="range" min="0" max="100" value="56" aria-label="Driving effects volume" disabled></label>
+  <div class="audio-local">
+    <div class="setting-copy"><span>Local radio</span><small>Choose audio you have permission to play. Files stay on your device; nothing is streamed or uploaded.</small></div>
+    <label for="localRadioFiles" class="audio-file"><span class="visually-hidden">Choose local audio files</span><input id="localRadioFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.wav,.ogg,.opus,.flac,.aac" aria-label="Choose local audio files"></label>
+    <div id="localRadioName" class="radio-trackname" aria-live="polite">No files selected</div>
+    <div class="audio-transport" role="group" aria-label="Local radio playback">
+      <button id="localRadioPrev" type="button" class="audio-action" aria-label="Previous track" disabled>Previous</button>
+      <button id="localRadioPlay" type="button" class="audio-action audio-action-main" aria-pressed="false" disabled>Play</button>
+      <button id="localRadioNext" type="button" class="audio-action" aria-label="Next track" disabled>Next</button>
+      <button id="localRadioClear" type="button" class="audio-action" aria-label="Remove local tracks" disabled>Clear</button>
+    </div>
+    <label for="localRadioVolume"><span class="setting-copy">Radio volume<small>On some phones, use device volume.</small></span><input id="localRadioVolume" class="audio-slider" type="range" min="0" max="100" value="28" aria-label="Local radio volume"></label>
+    <small id="localRadioStatus" class="audio-status" role="status" aria-live="polite">Choose local audio files.</small>
+  </div>
+</fieldset>
           </div>
           <button id="tiltBtn" class="menu-action tilt-action" type="button" aria-pressed="false"><svg><use href="#i-tilt"/></svg><span>Tilt steering</span></button>
           <div class="diagnostics"><span id="renderInfo">Renderer: WebGL 3D</span><span>Framerate <output id="fps">–</output> fps</span><span>Traffic <output id="trafficCount">0</output></span></div>

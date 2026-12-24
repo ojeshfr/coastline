@@ -208,3 +208,23 @@ body:has(.overlay:not([hidden])) .hud{visibility:hidden}
 .perf-inspector{position:absolute;top:calc(var(--cap) + 4.15rem);right:var(--right);z-index:2;max-width:min(30rem,calc(100% - var(--left) - var(--right)));white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none;margin:0;padding:.5rem .65rem;border:1px solid #b8eadc40;border-radius:.6rem;color:#eef8f4;background:#0c1c20e8;text-shadow:none;font:500 11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums}
 .perf-inspector[hidden]{display:none}
 @media (any-pointer:coarse),(max-width:740px){.perf-inspector{top:calc(var(--cap) + 5rem);font-size:9px;padding:.35rem .5rem;max-width:min(23rem,calc(100% - var(--left) - var(--right)))}}
+
+/* Append to existing Coastline stylesheet; scoped to this settings section.
+   No new in-game HUD obstruction, no layout animation or opacity tricks. */
+.audio-settings{min-width:0}
+.audio-settings .audio-line{display:flex;align-items:center;justify-content:space-between;gap:.7rem;padding:.46rem 0;border-bottom:1px solid #c7d9ce1f}
+.audio-settings .audio-local{padding:.7rem 0 .22rem;display:grid;gap:.43rem;min-width:0}
+.audio-settings .audio-action{appearance:none;min-height:44px;padding:.36rem .66rem;border-radius:8px;background:#c7d9ce11;border:1px solid #c7d9ce31;color:#e5f0e9;font:inherit;font-size:.83rem;font-weight:650;line-height:1.2;cursor:pointer;white-space:nowrap}
+.audio-settings .audio-action-main{background:#a7d8be;color:#142c20;border-color:#a7d8be}
+.audio-settings .audio-action:disabled,.audio-settings input:disabled{opacity:.45;cursor:not-allowed}
+.audio-settings .audio-action:focus-visible,.audio-settings input:focus-visible{outline:2px solid #a7d8be;outline-offset:3px}
+.audio-settings .audio-slider{width:clamp(7rem,32%,11rem);height:44px;min-width:6rem;accent-color:#a7d8be;touch-action:pan-y}
+.audio-settings .audio-file{padding:0;border:0;display:block}
+.audio-settings .audio-file input{width:100%;min-width:0;max-width:100%;min-height:44px;color:var(--muted);font:inherit;font-size:.78rem}
+.audio-settings .audio-file input::file-selector-button{min-height:44px;border:1px solid #c7d9ce31;background:#c7d9ce11;border-radius:8px;padding:.35rem .65rem;color:#e5f0e9;font:inherit;cursor:pointer;margin-right:.48rem}
+.audio-settings .radio-trackname{font-size:.84rem;line-height:1.35;color:#dce6e1;overflow-wrap:anywhere}
+.audio-settings .audio-transport{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.36rem}
+.audio-settings .audio-transport .audio-action{min-width:0;padding-inline:.25rem}
+.audio-settings .audio-status{display:block;font-size:.72rem;line-height:1.35;color:var(--muted)}
+.audio-settings .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:390px){.audio-settings .audio-transport{grid-template-columns:repeat(2,minmax(0,1fr))}}
