@@ -21,32 +21,76 @@ const PROFILES=Object.freeze({
 const DEFAULT=Object.freeze({traction:4.8,power:95,rolling:.15,brakeG:.87});
 const profileFor=car=>PROFILES[car?.id]||DEFAULT;
 const maxFor=car=>Math.max(1,finite(car?.maxSpeed,180)/3.6);
+const realSurface=surface=>!!surface&&surface.enabled!==false;
+const unit=x=>clamp(finite(x),0,1);
+const smooth=x=>{const t=unit(x);return t*t*(3-2*t);};
 
-function acceleration(profile,limit,v,gas,brake){
+// Generic road-tyre friction calibration, not a hydroplaning model or a
+// measured tyre brand. Wet asphalt reduces available friction smoothly,
+// more at highway speeds; the power band itself is not artificially slowed.
+export function wetGripFactor(speed,wetness=0){
+ const w=unit(wetness);if(w===0)return 1;
+ return 1-w*(.16+.12*smooth(Math.max(0,finite(speed))/42));
+}
+// Ground-track projection on the actual analytic longitudinal road slope.
+// z decreases forward, so positive dy/dz means downhill in the forward
+// direction. Gravity acts outside the tyre force budget.
+export function gradeAlongAcceleration(grade,heading=0){
+ const k=clamp(finite(grade),-.15,.15)*Math.cos(finite(heading));
+ return G*k/Math.hypot(1,k);
+}
+function gradeSideAcceleration(grade,heading){
+ return G*grade*Math.sin(heading)/(Math.hypot(1,grade)*Math.hypot(1,grade*Math.cos(heading)));
+}
+// Pair-of-tyres load sensitivity: each tyre carries a sublinear force
+// increase with load. Transfer is a *fraction of total vehicle normal load*
+// shifted from the inner to outer tyre of this axle; all coefficients are
+// fictional class tuning, not production-car tire data.
+export function axleLoadGripFactor(load,staticLoad,transfer){
+ const f=clamp(finite(load,.5),.04,.96),ref=clamp(finite(staticLoad,.5),.04,.96)*.5;
+ const d=clamp(Math.abs(finite(transfer)),0,f*.495),inner=f*.5-d,outer=f*.5+d;
+ const exponent=.90;
+ return clamp(ref*(Math.pow(inner/ref,exponent)+Math.pow(outer/ref,exponent))/f,.82,1.12);
+}
+
+
+function acceleration(profile,limit,v,gas,brake,gripScale=1){
  const {traction,power,rolling,brakeG}=profile;
  // F = P/v in the power band; torque/traction limits dominate low speeds.
  // A gentle 0–18 km/h launch ramp avoids delivering peak force from rest.
  const launch=.84+.16*Math.min(v/5,1),
-       wheelForce=Math.min(traction*launch,power/Math.max(1,v));
+       wheelForce=Math.min(traction*gripScale*launch,power/Math.max(1,v));
  const pedal=gas*(1-brake), // Brake overrides opposing throttle at full input.
        drive=wheelForce*pedal;
  const k=Math.max(0,(power/limit-rolling)/(limit*limit));
  const drag=rolling+k*v*v;
  // Closed-throttle engine braking is modest; no speed hold or hidden boost.
  const engine=(.16+.004*v)*(1-pedal);
- const tireBrake=G*brakeG;
- return clamp(drive-drag-engine-tireBrake*brake,-tireBrake,traction);
+ const tireBrake=G*brakeG*gripScale;
+ return clamp(drive-drag-engine-tireBrake*brake,-tireBrake,traction*gripScale);
 }
 
 /** v and return value are m/s, dt in seconds, pedals in [0,1].
  * Midpoint integration keeps response consistent at the simulation's 60 Hz
  * and alternate 30/120 Hz test rates. A single tick is bounded to 100 ms. */
-export function stepSpeed(car,v,gas,brake,dt){
+function speedCore(car,v,gas,brake,dt,wet=0,scale=1,gravity=0){
  const limit=maxFor(car),profile=profileFor(car),seconds=clamp(finite(dt),0,MAX_STEP);
- v=clamp(finite(v),0,limit);gas=clamp(finite(gas),0,1);brake=clamp(finite(brake),0,1);
- const a=acceleration(profile,limit,v,gas,brake);
+ v=clamp(finite(v),0,limit);gas=unit(gas);brake=unit(brake);
+ // Explicit automatic hill hold at standstill; no reverse or creeping
+ // away after Reset. Once rolling, grade can accelerate a coast downhill.
+ if(v===0&&gas===0&&gravity!==0)return 0;
+ const a=acceleration(profile,limit,v,gas,brake,scale*wetGripFactor(v,wet))+gravity;
  const mid=clamp(v+a*seconds*.5,0,limit);
- return clamp(v+acceleration(profile,limit,mid,gas,brake)*seconds,0,limit);
+ return clamp(v+(acceleration(profile,limit,mid,gas,brake,scale*wetGripFactor(mid,wet))+gravity)*seconds,0,limit);
+}
+/** Optional surface test/telemetry conditions in the longitudinal-only API:
+ * {wetness, grade: dy/dz, heading, gradeGravity:true, shoulderGrip}. Existing
+ * five-argument callers retain the original calibrated flat/dry dynamics. */
+export function stepSpeed(car,v,gas,brake,dt,surface){
+ if(!realSurface(surface))return speedCore(car,v,gas,brake,dt);
+ const grade=clamp(finite(surface.grade),-.15,.15),scale=clamp(finite(surface.shoulderGrip,1),.55,1)/Math.hypot(1,grade);
+ const gravity=surface.gradeGravity===true?gradeAlongAcceleration(grade,surface.heading):0;
+ return speedCore(car,v,gas,brake,dt,unit(surface.wetness),scale,gravity);
 }
 
 // Nominal automatic gear ranges for HUD use; these do not control the physics
@@ -71,7 +115,8 @@ export function syncRoadPose(sim){
 // Both scenery derivatives enter the tangent estimate and exact chord root.
 // Curves, grades and lateral movement share the same physical metres budget
 // (e.g. 100 km/h = 27.777... m/s even on a hill). Engine/braking calibration
-// remains level-based: this gentle terrain pass does not simulate gravity.
+// remains level-based for the legacy contract; an explicit environment uses
+// projected terrain gravity in the optional surface-coupled model.
 
 function advanceAlongRoad(x,z,offset,travel){
  if(travel<1e-9)return z;
@@ -106,10 +151,10 @@ function manualRun(z,cosHeading,travel){
 // shares ground-speed and SI displacement with the verified highway driver.
 // Fictional axle/load/inertia parameters are for playability, not OEM data.
 const SPORT=Object.freeze({
- gt:Object.freeze({a:1.25,b:1.44,mu:1.04,rearDrive:.90,powerSlide:1,cf:42,cr:44,inertia:1.54,cg:.46,halfW:.955,halfL:2.31}),
- apex:Object.freeze({a:1.44,b:1.24,mu:1.10,rearDrive:.84,powerSlide:.93,cf:47,cr:59,inertia:1.47,cg:.40,halfW:1.00,halfL:2.27}),
- sedan:Object.freeze({a:1.20,b:1.57,mu:.98,rearDrive:.30,powerSlide:.12,cf:39,cr:45,inertia:1.73,cg:.50,halfW:.915,halfL:2.32}),
- suv:Object.freeze({a:1.22,b:1.54,mu:.94,rearDrive:.52,powerSlide:.28,cf:35,cr:40,inertia:2.04,cg:.65,halfW:.97,halfL:2.29}),
+ gt:Object.freeze({a:1.25,b:1.44,mu:1.04,rearDrive:.90,powerSlide:1,cf:42,cr:44,inertia:1.54,cg:.46,track:1.63,rollFront:.53,brakeFront:.66,relaxFront:.31,relaxRear:.30,halfW:.955,halfL:2.31}),
+ apex:Object.freeze({a:1.44,b:1.24,mu:1.10,rearDrive:.84,powerSlide:.93,cf:47,cr:59,inertia:1.47,cg:.40,track:1.72,rollFront:.48,brakeFront:.62,relaxFront:.27,relaxRear:.27,halfW:1.00,halfL:2.27}),
+ sedan:Object.freeze({a:1.20,b:1.57,mu:.98,rearDrive:.30,powerSlide:.12,cf:39,cr:45,inertia:1.73,cg:.50,track:1.55,rollFront:.59,brakeFront:.68,relaxFront:.36,relaxRear:.38,halfW:.915,halfL:2.32}),
+ suv:Object.freeze({a:1.22,b:1.54,mu:.94,rearDrive:.52,powerSlide:.28,cf:35,cr:40,inertia:2.04,cg:.65,track:1.61,rollFront:.57,brakeFront:.65,relaxFront:.42,relaxRear:.47,halfW:.97,halfL:2.29}),
 });
 const SPORT_STEP=1/120, SPORT_TRACK_LIMIT=.96, SPORT_SLIP_LIMIT=.96;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -126,6 +171,25 @@ const sportFootprint=(profile,heading,slope)=>{
  return Math.abs(c+slope*s)*profile.halfW+Math.abs(-s+slope*c)*profile.halfL;
 };
 
+// Surface telemetry is read-only to rendering/HUD. A reset clears the
+// transient tyre forces and no optional-mode state leaks to old callers.
+export function resetSurfaceState(sim){
+ sim.surfaceActive=false;sim.surfaceWetness=0;sim.wetGrip=1;sim.surfaceGrip=1;
+ sim.gradeAcceleration=0;sim.gradeLateralAcceleration=0;
+ sim.frontLoad=.5;sim.rearLoad=.5;sim.lateralLoadTransfer=0;
+ sim.frontLoadGrip=1;sim.rearLoadGrip=1;sim.tyreLongG=0;sim.tyreLateralG=0;
+ sim.tyreUtilization=0;sim._surfaceFrontForce=0;sim._surfaceRearForce=0;sim._surfaceLatG=0;
+ return sim;
+}
+function recordSurface(sim,wetness,wet,scale,gravity,sideGravity,frontLoad,lateralTransfer,frontFactor,rearFactor,longA,lateralA,grip){
+ sim.surfaceActive=true;sim.surfaceWetness=wetness;sim.wetGrip=wet;sim.surfaceGrip=scale;
+ sim.gradeAcceleration=gravity;sim.gradeLateralAcceleration=sideGravity;
+ sim.frontLoad=frontLoad;sim.rearLoad=1-frontLoad;sim.lateralLoadTransfer=lateralTransfer;
+ sim.frontLoadGrip=frontFactor;sim.rearLoadGrip=rearFactor;
+ sim.tyreLongG=longA/G;sim.tyreLateralG=lateralA/G;
+ sim.tyreUtilization=Math.hypot(longA,lateralA)/Math.max(.001,grip);
+ sim._surfaceLatG=sim.tyreLateralG;
+}
 /** Clear optional drift state on reset, garage selection and mode changes.
  * `heading` is body yaw; `velocityHeading` is the actual horizontal ground
  * velocity direction. Positive slipAngle and positive driftYawRate signify
@@ -136,10 +200,11 @@ export function resetDriftState(sim){
  sim.slipAngle=0;sim.driftYawRate=0;sim.frontSlip=0;sim.rearSlip=0;
  sim.driftLateralG=0;sim.driftGrip=1;sim.frontGrip=1;sim.rearGrip=1;sim.powerSlip=0;sim.handbrake=0;sim.wheelSteer=0;sim.driftTravelBudget=0;
  sim._sportVehicle=null;sim._sportX=finite(sim.x);sim._sportZ=finite(sim.z);
+ if(sim.surfaceActive===true)resetSurfaceState(sim);
  return sim;
 }
 
-function sportSubstep(sim,car,profile,gas,brake,steer,hand,h){
+function sportSubstep(sim,car,profile,gas,brake,steer,hand,h,surface){
  const z=sim.z,x=sim.x,y=roadY(z),slope=roadSlope(z),roadHeading=Math.atan(slope),off=x-roadX(z);
  const speed=clamp(finite(sim.speed),0,maxFor(car)),heading=finite(sim.heading,roadHeading);
  const velocity=finite(sim.velocityHeading,heading),beta=wrap(heading-velocity),r=finite(sim.driftYawRate);
@@ -155,42 +220,91 @@ function sportSubstep(sim,car,profile,gas,brake,steer,hand,h){
  const delta=sim.steer*maxSteer;sim.wheelSteer=delta;
  const footprint=sportFootprint(profile,heading,slope);
  const roadGrip=1-.43*smooth01((Math.abs(off)+footprint-6.80)/.68);
- const grip=profile.mu*G*roadGrip;sim.driftGrip=roadGrip;
- // Preserve the existing calibrated power envelope in the straight-line
- // case. Handbrake physically drains speed and breaks rear-axle lateral grip.
- const raw=stepSpeed(car,speed,gas*(1-.78*hb),brake,h);
- const baseA=(raw-speed)/h,handDrag=hb*(2.35+1.05*smooth01(speed/12));
- const requested=clamp(baseA-handDrag,-grip,grip);
- const lateralBudget=Math.sqrt(Math.max(0,grip*grip-requested*requested));
- const frontLoad=clamp(profile.b/wb-requested/G*profile.cg/wb,.34,.72);
+ const physical=realSurface(surface),wetness=physical?unit(surface.wetness):0;
+ const grade=physical?roadGrade(z):0,normal=physical?1/Math.hypot(1,grade):1;
+ const wet=physical?wetGripFactor(speed,wetness):1,surfaceScale=roadGrip*wet*normal;
+ const grip=profile.mu*G*surfaceScale;sim.driftGrip=roadGrip;
+ const gravity=physical&&surface.gradeGravity===true?gradeAlongAcceleration(grade,velocity):0;
+ const sideGravity=physical&&surface.gradeGravity===true?gradeSideAcceleration(grade,velocity):0;
+ // Preserve the calibrated power band and use only available friction on
+ // launch/braking. Grade is an external force, not extra motor torque.
+ const adjustedGas=gas*(1-.78*hb);
+ const raw=physical?speedCore(car,speed,adjustedGas,brake,h,wetness,roadGrip*normal,gravity):stepSpeed(car,speed,adjustedGas,brake,h);
+ const tireRaw=physical&&gravity!==0?speedCore(car,speed,adjustedGas,brake,h,wetness,roadGrip*normal,0):raw;
+ const baseA=(tireRaw-speed)/h,handDrag=hb*(2.35+1.05*smooth01(speed/12))*(physical?Math.sqrt(surfaceScale):1);
+ let requested=clamp(baseA-handDrag,-grip,grip);
+ let lateralBudget=Math.sqrt(Math.max(0,grip*grip-requested*requested));
+ const frontLoad=clamp(profile.b/wb-requested/(G*normal)*profile.cg/wb,.34,.72);
  const rearLoad=1-frontLoad;
  const drive=Math.max(0,baseA),decel=Math.max(0,-requested);
- const frontUse=(drive*(1-profile.rearDrive)+decel*.66)/(grip*frontLoad+.001);
- const rearUse=(drive*profile.rearDrive+decel*.34)/(grip*rearLoad+.001);
- const frontCap=lateralBudget*frontLoad*combinedFactor(frontUse);
- // Rear torque near its axle traction limit can push a driven tyre from
- // peak adhesion into sliding rubber. This simplified extra rear saturation
- // permits throttle-initiated oversteer in the two fictional sport cars (but
- // cannot create forward power or a slide with zero lateral demand).
- const drivenUsage=drive*profile.rearDrive/(grip*rearLoad+.001);
- // Power-oversteer is easiest at low/mid speed. As acceleration becomes
- // power-limited, the high-speed lateral response stays more progressive.
+ // Body-relative virtual tyre slip angles, in the same right-positive frame.
+ const u=Math.max(2.6,speed*Math.cos(beta)),v=speed*Math.sin(beta);
+ const af=delta-Math.atan2(v+profile.a*r,u),ar=-Math.atan2(v-profile.b*r,u);
+ const movingGrip=smooth01(speed/4.0);
+ let frontFactor=1,rearFactor=1,loadTransfer=0,frontCap,rearCap,drivenUsage;
+ if(physical){
+  // Quasi-static longitudinal and previous tyre lateral load transfer.
+  // Retain a small lateral friction reserve under max longitudinal demand;
+  // this stands for basic road-car traction/brake modulation, not wheel ABS.
+  loadTransfer=clamp(Math.abs(finite(sim._surfaceLatG))*profile.cg/(profile.track*normal),0,.43);
+  frontFactor=axleLoadGripFactor(frontLoad,profile.b/wb,loadTransfer*profile.rollFront);
+  rearFactor=axleLoadGripFactor(rearLoad,profile.a/wb,loadTransfer*(1-profile.rollFront));
+  const frontTotal=grip*frontLoad*frontFactor,rearTotal=grip*rearLoad*rearFactor;
+  const footBrake=Math.max(0,-baseA);
+  const fLongReq=drive*(1-profile.rearDrive)-footBrake*profile.brakeFront;
+  const rLongReq=drive*profile.rearDrive-footBrake*(1-profile.brakeFront)-handDrag;
+  // Combined friction ellipse: the free lateral demand competes with
+  // requested propulsion/braking for the same tyre force. At saturation
+  // both demands are scaled, so cornering can scrub acceleration instead
+  // of letting longitudinal torque erase all lateral grip. The rear
+  // handbrake still reduces its separate available lateral cap below.
+  const fFree=slipForce(af,frontTotal,profile.cf,.10)*movingGrip;
+  const rFree=slipForce(ar,rearTotal,profile.cr,.23)*movingGrip;
+  const fRatio=Math.max(1,Math.hypot(fLongReq,fFree)/Math.max(.001,frontTotal));
+  const rRatio=Math.max(1,Math.hypot(rLongReq,rFree)/Math.max(.001,rearTotal));
+  const fLong=clamp(fLongReq/fRatio,-frontTotal*.98,frontTotal*.98);
+  const rLong=clamp(rLongReq/rRatio,-rearTotal*.98,rearTotal*.98);
+  requested=clamp(fLong+rLong,-grip,grip);
+  lateralBudget=Math.sqrt(Math.max(0,grip*grip-requested*requested));
+  frontCap=Math.sqrt(Math.max(0,frontTotal*frontTotal-fLong*fLong));
+  rearCap=Math.sqrt(Math.max(0,rearTotal*rearTotal-rLong*rLong));
+  // One combined axle ellipse and one aggregate safety envelope, rather
+  // than multiplying two independent global/axle grip cuts.
+  const squeeze=Math.min(1,lateralBudget/Math.max(.001,frontCap+rearCap));
+  frontCap*=squeeze;rearCap*=squeeze;
+  drivenUsage=drive*profile.rearDrive/(rearTotal+.001);
+ }else{
+  const frontUse=(drive*(1-profile.rearDrive)+decel*.66)/(grip*frontLoad+.001);
+  const rearUse=(drive*profile.rearDrive+decel*.34)/(grip*rearLoad+.001);
+  frontCap=lateralBudget*frontLoad*combinedFactor(frontUse);
+  rearCap=lateralBudget*rearLoad*combinedFactor(rearUse);
+  drivenUsage=drive*profile.rearDrive/(grip*rearLoad+.001);
+ }
+ // Rear saturation still gives the original player-controlled power slide.
+ // Extra tyre-force loss models sliding rubber; no free forward force.
  const slideRange=1-.65*smooth01((speed-25)/25);
  const powerSlip=profile.powerSlide*slideRange*smooth01((drivenUsage-.55)/.43);
  sim.powerSlip=powerSlip;
- const rearCap=lateralBudget*rearLoad*combinedFactor(rearUse)*(1-.43*powerSlip)*(1-.73*hb);
- sim.frontGrip=frontCap/Math.max(.001,grip*frontLoad);sim.rearGrip=rearCap/Math.max(.001,grip*rearLoad);
+ rearCap=rearCap*(1-.43*powerSlip)*(1-.73*hb);
+ sim.frontGrip=physical?unit(frontCap/Math.max(.001,grip*frontLoad)):frontCap/Math.max(.001,grip*frontLoad);
+ sim.rearGrip=physical?unit(rearCap/Math.max(.001,grip*rearLoad)):rearCap/Math.max(.001,grip*rearLoad);
  // Body-relative virtual front/rear tyres, right positive. A smooth nonlinear
  // tyre curve caps lateral force; high rear slip loses additional grip rather
  // than indefinitely increasing cornering force beyond tyre saturation.
- const u=Math.max(2.6,speed*Math.cos(beta)),v=speed*Math.sin(beta);
- const af=delta-Math.atan2(v+profile.a*r,u),ar=-Math.atan2(v-profile.b*r,u);
  sim.frontSlip=af;sim.rearSlip=ar;
- const movingGrip=smooth01(speed/4.0);
- const ff=slipForce(af,frontCap,profile.cf,.10)*movingGrip;
- const fr=slipForce(ar,rearCap,profile.cr,.23)*movingGrip;
+ let ff=slipForce(af,frontCap,profile.cf,.10)*movingGrip;
+ let fr=slipForce(ar,rearCap,profile.cr,.23)*movingGrip;
+ if(physical){
+  // Tire deformations build over a short relaxation length. Clamp old force
+  // to the *current* grip as soon as a surface or pedal reduces capacity.
+  ff=clamp(mix(finite(sim._surfaceFrontForce),ff,ease(Math.max(5,speed/profile.relaxFront),h)),-frontCap,frontCap);
+  fr=clamp(mix(finite(sim._surfaceRearForce),fr,ease(Math.max(5,speed/profile.relaxRear),h)),-rearCap,rearCap);
+  if(speed<.20)ff=fr=0;
+  sim._surfaceFrontForce=ff;sim._surfaceRearForce=fr;
+ }
  const fy=ff*Math.cos(delta)+fr,fx=-ff*Math.sin(delta);
- let sideAccel=clamp(fy*Math.cos(beta)-(fx+requested)*Math.sin(beta),-grip,grip);
+ const tireSide=clamp(fy*Math.cos(beta)-(fx+requested)*Math.sin(beta),-grip,grip);
+ const sideAccel=tireSide+sideGravity;
  const speedBlend=smooth01((speed-1.8)/3.2);
  // Extreme spinout envelope is an explicit arcade recovery, not a drift
  // assist during ordinary slides. It dissipates energy and limits backwards
@@ -230,14 +344,21 @@ function sportSubstep(sim,car,profile,gas,brake,steer,hand,h){
  const slipScrub=(hb<.01 ? .08 : .15)*speed*Math.min(.6,Math.abs(beta))**2+
    .40*Math.max(0,Math.abs(ar)-.20)+spin*3.6+(routeLimit?2.2:0);
  const along=(requested>0?requested*Math.cos(beta):requested)+tyreAlong-slipScrub;
- const effectiveSide=clamp(mix(speed*kinematicR,sideAccel,speedBlend),-grip,grip);
+ const effectiveSide=clamp(mix(speed*kinematicR,tireSide,speedBlend),-grip,grip);
  const longitudinalBudget=Math.sqrt(Math.max(0,grip*grip-effectiveSide*effectiveSide));
- const accel=clamp(along,-longitudinalBudget,longitudinalBudget);
- let nextSpeed=clamp(speed+accel*h,0,maxFor(car));
+ const tireAccel=clamp(along,-longitudinalBudget,longitudinalBudget),accel=tireAccel+gravity;
+ let nextSpeed=clamp(speed+accel*h,0,maxFor(car)),telemetryTire=tireAccel,stopAccel=accel;
  // Stationary/straight/perfectly coupled state stays on the original power
  // curve, including normal calibrated braking. No tyre drift can add speed.
- if(roadGrip===1&&Math.abs(delta)<1e-9&&Math.abs(beta)<1e-9&&Math.abs(r)<1e-9&&hb<1e-9)nextSpeed=raw;
- let elapsed=h;if(speed>0&&nextSpeed===0&&accel<0)elapsed=Math.min(h,speed/-accel);
+ if(roadGrip===1&&Math.abs(delta)<1e-9&&Math.abs(beta)<1e-9&&Math.abs(r)<1e-9&&hb<1e-9){
+  nextSpeed=raw;
+  if(physical){
+   telemetryTire=clamp((nextSpeed-speed)/h-gravity,-longitudinalBudget,longitudinalBudget);
+   if(speed>0&&nextSpeed===0)stopAccel=acceleration(profileFor(car),maxFor(car),speed,adjustedGas,brake,surfaceScale)+gravity;
+  }
+ }
+ if(physical&&speed===0&&gas===0){nextSpeed=0;telemetryTire=clamp(-gravity,-longitudinalBudget,longitudinalBudget);}
+ let elapsed=h;if(speed>0&&nextSpeed===0&&stopAccel<0)elapsed=Math.min(h,speed/-stopAccel);
  const travel=(speed+nextSpeed)*.5*elapsed;
  const midVelocity=angleMix(velocity,nextVelocity,.5),cosHeading=Math.cos(midVelocity);
  const run=manualRun(z,cosHeading,travel);
@@ -289,10 +410,12 @@ function sportSubstep(sim,car,profile,gas,brake,steer,hand,h){
  if(Math.abs(sim.slipAngle)>1.18)nextSpeed*=Math.exp(-2.8*smooth01((Math.abs(sim.slipAngle)-1.18)/.35)*h);
  sim.speed=nextSpeed;sim.spinRecovery=spin>.02||routeLimit||contact;
  sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(sim.x-x,roadY(sim.z)-y,sim.z-z);
- sim.driftLateralG=effectiveSide/G;return travel;
+ sim.driftLateralG=(effectiveSide+sideGravity*speedBlend)/G;
+ if(physical)recordSurface(sim,wetness,wet,surfaceScale,gravity,sideGravity,frontLoad,loadTransfer,frontFactor,rearFactor,telemetryTire,effectiveSide,grip);
+ return travel;
 }
 
-function stepSport(sim,car,input,dt){
+function stepSport(sim,car,input,dt,surface){
  const id=car?.id||'sedan',profile=SPORT[id]||SPORT.sedan;
  if(!sim.driftActive||sim._sportVehicle!==id||Math.hypot(finite(sim.x)-finite(sim._sportX),finite(sim.z)-finite(sim._sportZ))>6){
   resetDriftState(sim);sim.driftActive=true;sim._sportVehicle=id;
@@ -303,15 +426,19 @@ function stepSport(sim,car,input,dt){
  // Fixed fine substeps produce comparable results at 30/60/120 Hz rather
  // than an unstable high-speed bicycle integrator dependent on refresh rate.
  const n=Math.max(1,Math.ceil(dt/SPORT_STEP-1e-9)),h=dt/n;let g=0,budget=0;
- for(let i=0;i<n;i++){budget+=sportSubstep(sim,car,profile,gas,brake,steer,hand,h);g+=sim.driftLateralG;}
+ for(let i=0;i<n;i++){budget+=sportSubstep(sim,car,profile,gas,brake,steer,hand,h,surface);g+=sim.driftLateralG;}
  sim.lateralSpeed=(sim.offset-oldOff)/dt;sim.driftLateralG=g/n;sim.driftTravelBudget=budget;
  sim.drifting=sim.speed>6&&Math.abs(sim.slipAngle)>.105&&Math.abs(sim.rearSlip)>.10;
  sim._sportX=sim.x;sim._sportZ=sim.z;syncRoadPose(sim);
 }
 
-export function stepSteering(sim,car,input,dt,mode='assisted'){
+/** Existing five arguments unchanged. Pass the existing weather state via
+ * the optional final {wetness, gradeGravity:true} for surface realism. */
+export function stepSteering(sim,car,input,dt,mode='assisted',surface){
+ const physical=realSurface(surface);
+ if(!physical&&sim.surfaceActive===true)resetSurfaceState(sim);
  dt=clamp(finite(dt),0,MAX_STEP);if(dt===0){syncRoadPose(sim);return;}
- if(mode==='drift'||mode==='sport'){stepSport(sim,car,input,dt);return;}
+ if(mode==='drift'||mode==='sport'){stepSport(sim,car,input,dt,surface);return;}
  if(sim.driftActive)resetDriftState(sim);
  const limit=maxFor(car),profile=profileFor(car),handling=clamp(finite(car?.handling,1),.5,1.5);
  const gas=clamp(finite(input?.gas),0,1),brake=clamp(finite(input?.brake),0,1);
@@ -322,12 +449,21 @@ export function stepSteering(sim,car,input,dt,mode='assisted'){
  sim.x=oldX;sim.z=oldZ;sim.heading=oldHeading;
  sim.steer=mix(clamp(finite(sim.steer),-1,1),clamp(finite(input?.steer),-1,1),ease(7,dt));
  sim.shake=Math.max(0,finite(sim.shake));
- sim.speed=stepSpeed(car,oldSpeed,gas,brake,dt);
+ // Tour/manual retain their intentionally accessible direct steering but
+ // share the same longitudinal ground speed and wet/grade friction envelope.
+ const wetness=physical?unit(surface.wetness):0,grade=physical?roadGrade(oldZ):0;
+ const normal=physical?1/Math.hypot(1,grade):1,wet=physical?wetGripFactor(oldSpeed,wetness):1;
+ const headingForGrade=mode==='manual'?oldHeading:tangent;
+ const gravity=physical&&surface.gradeGravity===true?gradeAlongAcceleration(grade,headingForGrade):0;
+ const sideGravity=physical&&surface.gradeGravity===true?gradeSideAcceleration(grade,headingForGrade):0;
+ const shoulderScale=physical?1-.28*smooth((Math.abs(oldOff)-5.9)/.72):1;
+ const scale=normal*shoulderScale;
+ sim.speed=physical?speedCore(car,oldSpeed,gas,brake,dt,wetness,scale,gravity):stepSpeed(car,oldSpeed,gas,brake,dt);
  // Trapezoidal travel integrates the speed through an accelerating/decelerating
  // step. If braking finishes within this tick, use only its moving fraction.
  let moving=dt;
  if(oldSpeed>0&&sim.speed===0){
-  const decel=-acceleration(profile,limit,oldSpeed,gas,brake);
+  const decel=-(acceleration(profile,limit,oldSpeed,gas,brake,scale*wet)+gravity);
   if(decel>1e-9)moving=Math.min(dt,oldSpeed/decel);
  }
  const travel=(oldSpeed+sim.speed)*.5*moving;
@@ -335,7 +471,8 @@ export function stepSteering(sim,car,input,dt,mode='assisted'){
  if(mode==='manual'){
   // Forward-only, player-controlled yaw. The road-relative envelope and edge
   // guard prevent U-turns or crossing the cliff barrier at arcade speeds.
-  const yawRate=(.28+.62*(1-clamp(sim.speed/limit,0,1)))*handling*Math.min(1,sim.speed/3);
+  const baseYaw=(.28+.62*(1-clamp(sim.speed/limit,0,1)))*handling*Math.min(1,sim.speed/3);
+  const yawRate=physical?Math.min(baseYaw*wet,G*(SPORT[car?.id]?.mu||.98)*scale*wet/Math.max(3,sim.speed)):baseYaw;
   sim.heading=clamp(oldHeading-sim.steer*yawRate*dt,tangent-.60,tangent+.60);
   const midHeading=(oldHeading+sim.heading)*.5,cosHeading=Math.cos(midHeading);
   const run=manualRun(oldZ,cosHeading,travel);
@@ -353,7 +490,7 @@ export function stepSteering(sim,car,input,dt,mode='assisted'){
   // Assisted mode still follows the analytic road tangent. The existing
   // lateral assist remains responsive while keeping its shared speed budget.
   const lateralMax=(2.4+Math.min(sim.speed,45)*.144)*handling;
-  const desired=sim.steer*lateralMax*Math.min(1,sim.speed/4);
+  const desired=sim.steer*lateralMax*Math.min(1,sim.speed/4)*(physical?Math.sqrt(wet*scale):1);
   const lat=mix(finite(sim.lateralSpeed),desired,ease(6,dt));
   const shift=clamp(lat*dt,-travel*.72,travel*.72);
   let off=oldOff+shift;
@@ -372,4 +509,11 @@ export function stepSteering(sim,car,input,dt,mode='assisted'){
  if(shoulder){sim.speed=Math.max(0,sim.speed-9*dt);sim.shake=Math.max(sim.shake,.11);}
  syncRoadPose(sim);
  sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(sim.x-oldX,sim.y-oldY,sim.z-oldZ);
+ if(physical){
+  // Direct steering modes are trajectory assists. Report longitudinal
+  // tyre/grade state, not invented lateral slip or per-wheel telemetry.
+  const sp=SPORT[car?.id]||SPORT.sedan,tireA=(sim.speed-oldSpeed)/dt-gravity;
+  const load=clamp(sp.b/(sp.a+sp.b)-tireA/(G*normal)*sp.cg/(sp.a+sp.b),.34,.72);
+  recordSurface(sim,wetness,wet,scale*wet,gravity,sideGravity,load,0,1,1,clamp(tireA,-G*sp.mu*scale*wet,G*sp.mu*scale*wet),0,G*sp.mu*scale*wet);
+ }
 }

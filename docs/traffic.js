@@ -61,12 +61,13 @@ function sweptBox(x0,y0,x1,y1,w,h) {
   const a=(-h-y0)/d,b=(h-y0)/d;
   return max(lo,min(a,b))<=min(hi,max(a,b));
 }
-function accel(v, desired, gap, leaderV, headway, maxAccel) {
+function accel(v, desired, gap, leaderV, headway, maxAccel, wetness=0) {
   // Distance from bumper to bumper, with a small extra comfort distance.
   const delta=v-leaderV;
-  const safe=2.6+max(0,v*headway+(v*delta)/(2*Math.sqrt(maxAccel*2.4)));
+  const comfort=2.4*(1-.18*wetness);
+  const safe=2.6+max(0,v*headway+(v*delta)/(2*Math.sqrt(maxAccel*comfort)));
   const r=v/desired, rr=r*r, sg=safe/max(0.4,gap);
-  return cap(maxAccel*(1-rr*rr-sg*sg),-8.0,maxAccel);
+  return cap(maxAccel*(1-rr*rr-sg*sg),-8.0*(1-.22*wetness),maxAccel);
 }
 
 // A single, procedural soft alpha map and horizontal instanced quad ground
@@ -107,7 +108,7 @@ function indicators(scene) {
 export class Traffic {
   constructor(scene,quality='high') {
     this.scene=scene; this.actors=[]; this.pool=this.actors;
-    this._seed=0x3458aba1; this._count=0; this._ready=false; this._z=0;
+    this._seed=0x3458aba1; this._count=0; this._ready=false; this._z=0; this._wetness=0;
     this._prevX=0; this._prevZ=0; this._playerValid=false; this._lastImpact=-10; this._time=0;
     this._prevPlayerSide=.915;this._prevPlayerLong=2.24;
     this._result={collision:false,nearby:0,nearMisses:0};
@@ -232,7 +233,7 @@ export class Traffic {
     a.lane=a.target=lane;a.laneTime=0;a.latV=0;
     a.signalLead=0;a.signalClock=0;a.signalSide=0;a.signalOn=false;
     a.desired=this._range(profile[0],profile[1])+(fast?profile[2]:0);
-    a.v=a.desired*this._range(.84,1);a.headway=this._range(profile[4],profile[5]);
+    a.v=a.desired*(1-.14*this._wetness)*this._range(.84,1);a.headway=this._range(profile[4],profile[5]);
     a.maxAccel=this._range(profile[6],profile[7]);a.acc=0;a.relax=this._range(3.8,8);
     a.lateral=LANES[lane]+a.wander*Math.sin(WANDER_RATE*this._time+a.phase);
     a.z=z;a.x=roadX(z)+a.lateral;a.roadV=a.v/roadMetric(z);
@@ -243,7 +244,8 @@ export class Traffic {
   // Evaluate the next leader and follower including the player's actual lane,
   // not just the player's nominal traffic direction.
   _sense(a,lane,p,poff) {
-    let front=9999,frontV=a.desired,rear=9999,rearV=0;
+    const wet=this._wetness,desired=a.desired*(1-.14*wet),headway=a.headway*(1+.42*wet);
+    let front=9999,frontV=desired,rear=9999,rearV=0;
     const metric=roadMetric(a.z);
     for(let j=0;j<this._count;j++){
       const b=this.actors[j];
@@ -260,17 +262,18 @@ export class Traffic {
       if(d<0&&-d-b<rear){rear=-d-b;rearV=pv;}
     }
     this._front=front;this._frontV=frontV;this._rear=rear;this._rearV=rearV;
-    return accel(a.v,a.desired,front,frontV,a.headway,a.maxAccel);
+    return accel(a.v,desired,front,frontV,headway,a.maxAccel,wet);
   }
   _safeLane(a) {
     const lead=this._front,leadV=this._frontV,lag=this._rear,lagV=this._rearV;
     // Reserve both lanes; check rear comfort and forward gap at a projected
     // horizon, not only the instantaneous space next to us. This check is
     // repeated during the visible signal lead time, before any lateral move.
-    const horizon=2.8+min(.75,max(0,a.signalLead));
-    const frontOK=min(lead,lead+horizon*(leadV-a.v))>max(12,.81*a.v);
-    const rearOK=min(lag,lag+horizon*(a.v-lagV))>max(10,lagV*.72) &&
-      accel(lagV,max(a.desired,lagV+1),lag,a.v,1.1,2)>-2.8;
+    const wet=this._wetness,spacing=1+.18*wet;
+    const horizon=2.8+min(.75,max(0,a.signalLead))+.30*wet;
+    const frontOK=min(lead,lead+horizon*(leadV-a.v))>max(12,.81*a.v)*spacing;
+    const rearOK=min(lag,lag+horizon*(a.v-lagV))>max(10,lagV*.72)*spacing &&
+      accel(lagV,max(a.desired*(1-.14*wet),lagV+1),lag,a.v,1.1*(1+.42*wet),2,wet)>-2.8*(1-.15*wet);
     return frontOK&&rearOK;
   }
   _cancelSignal(a) {
@@ -292,9 +295,10 @@ export class Traffic {
     if(a.relax>0||a.v<2)return;
     const alt=a.lane^1, gain=this._sense(a,alt,p,poff)-base;
     const yielding=PASS[a.lane]&&!PASS[alt]&&gain>-.12;
-    const passing=baseFront<max(75,a.v*3.8)&&a.desired>baseFrontV+1.4&&gain>.45;
+    const wet=this._wetness;
+    const passing=baseFront<max(75,a.v*3.8)&&a.desired*(1-.14*wet)>baseFrontV+1.4&&gain>.45+.18*wet;
     if(this._safeLane(a)&&(passing||yielding)) {
-      a.target=alt;a.laneTime=0;a.laneDuration=this._range(2.95,3.68);
+      a.target=alt;a.laneTime=0;a.laneDuration=this._range(2.95,3.68)*(1+.12*wet);
       a.signalLead=this._range(.65,.96);a.signalClock=0;
       a.signalSide=Math.sign((LANES[alt]-LANES[a.lane])*(-a.dir));a.signalOn=true;
       a.relax=this._range(8.5,13.5);
@@ -320,9 +324,14 @@ export class Traffic {
     const braking=a.acc < -1.0 || a.drive < -2.4;
     if(a.brakeState!==braking){a.brakeState=braking;a.vis.brake=braking;updateCarVisual(a.model,a.vis);}
   }
-  update(player,dt) {
+  /** Optional weather caution. AI chooses lower voluntary cruise and
+   * larger following gaps in rain. No instantaneous speed cap: existing
+   * jerk-limited control still decelerates naturally, and all collision/
+   * swept scoring/bumper safeguards remain unchanged. */
+  update(player,dt,surface) {
     const out=this._result;out.collision=false;out.nearby=0;out.nearMisses=0;
     if(!player||!Number.isFinite(player.z)||!Number.isFinite(player.x))return out;
+    this._wetness=surface&&surface.enabled!==false&&Number.isFinite(surface.wetness)?cap(surface.wetness,0,1):0;
     if(abs(player.z-this._z)>250)this.reset(player.z);
     dt=Number.isFinite(dt)?cap(dt,0,0.1):0;
     this._time+=dt;this._z=player.z;
@@ -369,6 +378,7 @@ export class Traffic {
       // immediate, otherwise a stopped tail creates a phantom accordion crash.
       const release=a.acc< -2.5?9.0:2.8;
       a.acc=a.drive< -4?a.drive:a.acc+cap(a.drive-a.acc,-dt*6.5,dt*release);
+      if(this._wetness>0)a.acc=max(a.acc,-8*(1-.22*this._wetness));
       const oldV=a.v;a.v=cap(a.v+a.acc*dt,0,a.desired*1.07);
       const metric=roadMetric(a.z);
       let travel=(a.v+oldV)*.5*dt,zLimit=Infinity;

@@ -30,6 +30,7 @@ const powertrain=new Powertrain(CAR_TYPES[0],0);
 const drivingAudio=new CarAudio(),radio=new LocalRadio();let audioUi=null;
 let renderer,scene,camera,world,traffic,controls,vehicle,cockpit,sky,shadow,sun,ambient,headlight,headTarget,reflections,rainField,driftFX;
 let weatherMode='changing',weatherTransition=new WeatherTransition(),weatherState=sampleAtmosphere(),keyLightDir=new THREE.Vector3();
+const driveSurface={wetness:0,gradeGravity:true};
 let chaseStyle='close',driftCameraMode='on',hudPresenter=null,chaseInstrument=null,tachClock=0;let shadowFrame=0;
 let selected='gt',cameraMode='chase',overlay=null,phase=.58,shadowMode='high',quality='high',qualityMode='auto',trafficMode='normal',timeMode='live',steeringMode='assisted',cinematicMode='on',resolutionMode='auto',acc=0,last=0,fps=60,dtAvg=1/60,statsClock=0,qualityClock=0,toastTimer=0,pausedByHidden=false,focusReturn=null;
 let fixed=1/60,lastRaf=0,first=true,lastQualityChange=-Infinity,lastRender=-Infinity;
@@ -49,7 +50,7 @@ function environmentMap(){
  const pm=new THREE.PMREMGenerator(renderer),rt=pm.fromEquirectangular(t);scene.environment=rt.texture;scene.environmentIntensity=.56;pm.dispose();t.dispose();
 }
 function lighting(visualDelta=0){
- const blend=weatherTransition.sample(sim.simSeconds,visualDelta);
+ const blend=overlay?weatherTransition.sample(sim.simSeconds,visualDelta):weatherTransition.current;
  const state=weatherState=sampleAtmosphere(phase,sim.simSeconds,weatherMode,blend);
  const timeLabel=timeMode==='live'?state.label:({day:'Daylight',golden:'Golden hour',dusk:'Dusk',night:'Night'}[timeMode]||state.label);
  const timeEl=$('timeOfDay');if(timeEl)timeEl.textContent=timeLabel+' · '+state.weatherLabel;
@@ -147,11 +148,12 @@ function setupUi(){
 }
 function applyTime(){const p={day:.50,golden:.715,dusk:.758,night:.93};if(timeMode in p){phase=p[timeMode];$('timeOfDay').textContent={day:'Daylight',golden:'Golden hour',dusk:'Dusk',night:'Night'}[timeMode];}lighting();}
 function tick(dt){
- const car=CAR_TYPES.find(c=>c.id===selected)||CAR_TYPES[0],oldSpeed=sim.speed,oldHeading=sim.heading;const input=controls.sample(),gas=powertrain.beginStep(car,sim.speed,input.gas,input.brake,dt);stepSteering(sim,car,{...input,gas},dt,steeringMode);const turn=Math.atan2(Math.sin(sim.heading-oldHeading),Math.cos(sim.heading-oldHeading));sim.acceleration=mix(sim.acceleration,clamp((sim.speed-oldSpeed)/dt,-14,12),ease(10,dt));sim.lateralAcceleration=mix(sim.lateralAcceleration,clamp(sim.driftActive?sim.driftLateralG*9.81:-turn/dt*sim.speed,-10,10),ease(9,dt));sim.simSeconds+=dt;
- const result=traffic.update(sim,dt);if(result.collision){sim.impacts++;sim.speed*=.42;sim.shake=.72;sim.lateralSpeed*=.3;toast('Impact • ease off the throttle');}
+ const tickWeather=weatherTransition.sample(sim.simSeconds+dt,dt);driveSurface.wetness=tickWeather.wetness;
+ const car=CAR_TYPES.find(c=>c.id===selected)||CAR_TYPES[0],oldSpeed=sim.speed,oldHeading=sim.heading;const input=controls.sample(),gas=powertrain.beginStep(car,sim.speed,input.gas,input.brake,dt);stepSteering(sim,car,{...input,gas},dt,steeringMode,driveSurface);const turn=Math.atan2(Math.sin(sim.heading-oldHeading),Math.cos(sim.heading-oldHeading));sim.acceleration=mix(sim.acceleration,clamp((sim.speed-oldSpeed)/dt,-14,12),ease(10,dt));sim.lateralAcceleration=mix(sim.lateralAcceleration,clamp(sim.driftActive?sim.driftLateralG*9.81:-turn/dt*sim.speed,-10,10),ease(9,dt));sim.simSeconds+=dt;
+ const result=traffic.update(sim,dt,driveSurface);if(result.collision){sim.impacts++;sim.speed*=.42;sim.shake=.72;sim.lateralSpeed*=.3;toast('Impact • ease off the throttle');}
  if(result.nearMisses){sim.nearMisses+=result.nearMisses;toast('Close pass +'+result.nearMisses);}
  sim.nearby=result.nearby;
- driftFX?.step(sim,vehicle,dt,weatherState,result.collision);
+ driftFX?.step(sim,vehicle,dt,tickWeather,result.collision);
  sim.shake*=Math.exp(-5*dt);if(timeMode==='live')phase=(phase+dt/540)%1;
 }
 const camGoal=new THREE.Vector3(),lookGoal=new THREE.Vector3(),viewLook=new THREE.Vector3(),fwd=new THREE.Vector3(),right=new THREE.Vector3(),p=new THREE.Vector3();
