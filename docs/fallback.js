@@ -257,7 +257,7 @@ export class CanvasWorld {
     if(front&&this.day<.3){g.globalCompositeOperation='screen';ellipse(g,-.30,-h*.34,.15,.11,'rgba(255,235,170,.23)');ellipse(g,.30,-h*.34,.15,.11,'rgba(255,235,170,.23)');}
     g.restore();
   }
-  cockpit(sim,type){
+  cockpit(sim,type,transmission){
     const g=this.ctx,w=this.w,h=this.h, spec=CARS[type]||CARS.gt,cy=h*.79,car=CAR_TYPES.find(c=>c.id===type)||CAR_TYPES[0];
     // Windshield, door tops, dark dashboard and steering wheel. Thin pillars
     // keep the road legible, especially on portrait screens.
@@ -270,7 +270,7 @@ export class CanvasWorld {
     const bx=wheelX,by=h*.765,bw=wr*1.78,bh=wr*.56;
     path(g,[[bx-bw*.60,by+bh*.7],[bx-bw*.48,by+bh*.17],[bx-bw*.29,by-bh*.13],[bx+bw*.29,by-bh*.13],[bx+bw*.48,by+bh*.17],[bx+bw*.6,by+bh*.7]],'#111c1c');
     g.fillStyle='#98e4d3';g.font='600 '+Math.max(9,wr*.26)+'px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(String(Math.round((sim.speed||0)*3.6)),bx,by+bh*.23);
-    g.fillStyle='#a0bbb3';g.font=Math.max(8,wr*.115)+'px sans-serif';g.fillText('KM/H  ·  '+gearForSpeed(car,sim.speed||0),bx,by+bh*.57);
+    g.fillStyle='#a0bbb3';g.font=Math.max(8,wr*.115)+'px sans-serif';g.fillText('KM/H  ·  '+(transmission?.gear??gearForSpeed(car,sim.speed||0)),bx,by+bh*.57);
     if(w>h){const vx=w*.66,vy=h*.87,vw=w*.13;g.fillStyle='#141e20';g.fillRect(vx-vw*.5,vy,vw,h*.047);g.strokeStyle='#5c6966';g.lineWidth=1.4;for(let j=1;j<4;j++){g.beginPath();g.moveTo(vx-vw*.43,vy+h*.012*j);g.lineTo(vx+vw*.43,vy+h*.012*j);g.stroke();}}
 
     g.save();g.translate(wheelX,wheelY);g.rotate(tilt);
@@ -279,7 +279,7 @@ export class CanvasWorld {
     for(let a of [.56,Math.PI-.56,Math.PI/2])path(g,[[Math.cos(a-.08)*wr*.86,Math.sin(a-.08)*wr*.86],[Math.cos(a+.08)*wr*.86,Math.sin(a+.08)*wr*.86],[0,wr*.22],[-wr*.15,-wr*.07]],'#414a48');
     ellipse(g,0,0,wr*.36,wr*.30,'#222b2d');ellipse(g,0,-wr*.02,wr*.09,wr*.09,'#9db5ac');g.restore();
   }
-  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on'}={}){
+  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on',transmission=null}={}){
     if(!sim||!Number.isFinite(sim.z)||!Number.isFinite(sim.x))return;
     const g=this.ctx,w=this.w,h=this.h,cockpit=cameraMode==='cockpit';
     const heading=Number.isFinite(sim.heading)?sim.heading:Math.atan(roadSlope(sim.z)),speed=clamp(Number.isFinite(sim.speed)?sim.speed:0,0,125),carHeight=CARS[selected]?.h||1.27;
@@ -318,7 +318,7 @@ export class CanvasWorld {
     let pi=0;while(pi<props.length&&props[pi].z<seg[seg.length-1].z)pi++;
     for(let i=seg.length-1;i>0;i--){this.band(seg[i],seg[i-1]);while(pi<props.length&&props[pi].z<=seg[i-1].z)drawProp(props[pi++]);}
     while(pi<props.length)drawProp(props[pi++]);
-    if(cockpit)this.cockpit(sim,selected);
+    if(cockpit)this.cockpit(sim,selected,transmission);
     // A restrained photographic vignette adds depth without concealing UI.
     let vignette=g.createRadialGradient(w*.51,h*.48,h*.26,w*.50,h*.49,Math.hypot(w,h)*.65);vignette.addColorStop(0,'rgba(12,27,29,0)');vignette.addColorStop(.69,'rgba(12,27,29,0)');vignette.addColorStop(1,'rgba(11,25,27,.14)');g.fillStyle=vignette;g.fillRect(0,0,w,h);
   }
