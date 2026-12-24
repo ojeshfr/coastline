@@ -108,7 +108,7 @@ function indicators(scene) {
 
 export class Traffic {
   constructor(scene,quality='high') {
-    this.scene=scene; this.actors=[]; this.pool=this.actors;
+    this.scene=scene; this.actors=[]; this.pool=this.actors;this._presentationVisible=true;
     this._seed=0x3458aba1; this._count=0; this._ready=false; this._z=0; this._wetness=0;
     this._prevX=0; this._prevZ=0; this._playerValid=false; this._lastImpact=-10; this._time=0;
     this._prevPlayerSide=.915;this._prevPlayerLong=2.24;
@@ -125,6 +125,14 @@ export class Traffic {
     this.setQuality(quality);
     this.reset(0);
   }
+  // Garage preview must never be occluded by frozen road traffic. Visibility
+  // is presentation-only: preserve every actor, transform, speed and score.
+  setPresentationVisible(visible){
+    this._presentationVisible=!!visible;
+    for(const a of this.actors)a.model.visible=this._presentationVisible&&a.active;
+    if(this._shadows)this._shadows.visible=this._presentationVisible&&this._shadows.count>0;
+    if(this._indicators)this._indicators.visible=this._presentationVisible&&this._indicators.count>0;
+  }
   _syncShadows() {
     const mesh=this._shadows;if(!mesh)return;
     const matrix=this._shadowMatrix,scale=this._shadowScale,pos=this._shadowPos;
@@ -138,7 +146,7 @@ export class Traffic {
       matrix.compose(pos,a.model.quaternion,scale);
       mesh.setMatrixAt(n++,matrix);
     }
-    mesh.count=n;mesh.instanceMatrix.needsUpdate=true;
+    mesh.count=n;mesh.visible=this._presentationVisible&&n>0;mesh.instanceMatrix.needsUpdate=true;
   }
   _syncIndicators() {
     const mesh=this._indicators;if(!mesh)return;
@@ -155,7 +163,7 @@ export class Traffic {
         mesh.setMatrixAt(n++,m);
       }
     }
-    mesh.count=n;mesh.visible=n>0;mesh.instanceMatrix.needsUpdate=true;
+    mesh.count=n;mesh.visible=this._presentationVisible&&n>0;mesh.instanceMatrix.needsUpdate=true;
   }
   _rand() {
     let r=this._seed|0;r^=r<<13;r^=r>>>17;r^=r<<5;this._seed=r>>>0;
@@ -239,7 +247,7 @@ export class Traffic {
     a.lateral=LANES[lane]+a.wander*Math.sin(WANDER_RATE*this._time+a.phase);
     a.z=z;a.x=roadX(z)+a.lateral;a.roadV=a.v/roadMetric(z);
     a.brain=this._range(0,0.25);a.drive=0;a.touch=false;a.touched=false;
-    a.counted=false;a.haveRelative=false;a.active=true;a.model.visible=true;
+    a.counted=false;a.haveRelative=false;a.active=true;a.model.visible=this._presentationVisible;
     this._render(a,0);
   }
   // Evaluate the next leader and follower including the player's actual lane,
