@@ -1,6 +1,7 @@
 /* Coastal road environment. Original geometry and local CC0 photographic
    surface maps. No GIS tiles, runtime CDN hosts or external fetches.
    Metres, Y up, -Z ahead. See assets/environment/ATTRIBUTION.txt. */
+import { VergeDetail } from './verge-detail.js';
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { roadX, roadY, roadSlope, roadGrade } from './road.js';
@@ -766,7 +767,7 @@ function joinTerrainNormals(geo,z0,mobile){
 function tileSurface(tile,z0,x,z){
  const mobile=tile.mobile,count=tile.terrainCount,stride=tile.terrainStride,step=tile.terrainStep;
  if(z<z0||z>z0+L)return terrainHeight(x-roadX(z),z,mobile);
- const p=tile.ground.p,row=Math.min(count-1,Math.floor((z-z0)/step)),f=(z-z0-row*step)/step,r0=row*stride*3,r1=r0+stride*3;
+ const p=tile.ground?.p||tile.vergeTerrain,row=Math.min(count-1,Math.floor((z-z0)/step)),f=(z-z0-row*step)/step,r0=row*stride*3,r1=r0+stride*3;
  for(let i=0;i<stride-1;i++){
   const a=r0+i*3,b=r1+i*3,d=a+3,c=b+3;
   const left=mix(p[a],p[b],f),right=mix(p[d],p[c],f);
@@ -894,7 +895,7 @@ for(let i=0;i<32;i++){const z=z0+pr()*L,e=cliffEdge(z),left=i%3!==0;let off=left
 const shadow=tint(0x5c684e);
 if(!mobile)for(let n=0;n<tile.plants.length;n++){const [slot,x,y,z,width,height]=tile.plants[n];if(slot>=5)continue;const o=x-roadX(z),s=width*.16;if(z-s<z0||z+s>z1||Math.abs(tileSurface(tile,z0,x+s,z)-tileSurface(tile,z0,x-s,z))>1.5)continue;
  let i=props.v([x,y+.071,z],mult(shadow,.78));for(let k=0;k<=6;k++){const a=-k*TAU/6,xx=x+s*Math.cos(a),zz=z+s*Math.sin(a)*.8,off=xx-roadX(zz),sy=tileSurface(tile,z0,xx,zz);props.v([xx,sy+.027,zz],blend(shadow,landColor(off,zz,sy),.79));if(k)props.i.push(i,i+k,i+k+1);}}
-function mesh(b,mat){if(!b.i.length)return;const geo=b.geo();if(b===tile.road)exactRoadNormals(geo);else if(b===tile.ground)joinTerrainNormals(geo,z0,mobile);const o=new THREE.Mesh(geo,mat);o.receiveShadow=!mobile&&(mat===w.landMat||mat===w.roadMat);o.castShadow=false;o.matrixAutoUpdate=false;o.updateMatrix();tile.group.add(o);}
+function mesh(b,mat){if(!b.i.length)return;const geo=b.geo();if(b===tile.road)exactRoadNormals(geo);else if(b===tile.ground){joinTerrainNormals(geo,z0,mobile);if(!mobile)tile.vergeTerrain=geo.attributes.position.array;}const o=new THREE.Mesh(geo,mat);o.receiveShadow=!mobile&&(mat===w.landMat||mat===w.roadMat);o.castShadow=false;o.matrixAutoUpdate=false;o.updateMatrix();tile.group.add(o);}
 tile.heroes=heroSites(tile,z0);mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:w.landMat);mesh(tile.road,w.roadMat);mesh(tile.prop,mobile?w.propMat:w.propMatHigh);mesh(tile.sign,w.signMat);delete tile.ground;delete tile.road;delete tile.prop;delete tile.sign;return tile;}
 export class World{
  constructor(scene,quality='high'){
@@ -1137,6 +1138,15 @@ export class World{
  }
  update(z,dt=0,phase=.57){if(!Number.isFinite(z))z=0;if(!Number.isFinite(dt))dt=0;if(!Number.isFinite(phase))phase=.57;
  if(Math.floor(z/L)!==this.zone)this.refill(z);
+ if(this.quality==='high'&&!this.vergeDetail){
+  this.vergeDetail=new VergeDetail(THREE,this.root,[this.foliageHigh[7],this.foliageHigh[6]],this.foliageMat,(zz,o,w)=>{
+   const id=Math.floor(zz/L),t=this.tiles.get(id),x=roadX(zz)+o,half=w*.58;
+   if(!t?.vergeTerrain||reservedScenery(o,zz)||Math.abs(o)<7.9+half||o < -cliffEdge(zz)+.5+half)return null;
+   const y=tileSurface(t,id*L,x,zz),s=tileSurface(t,id*L,x+half,zz),r=tileSurface(t,id*L,x-half,zz);
+   return y>WATER+.6&&Math.abs(s-r)<half*.9?[x,y]:null;
+  });
+ }
+ this.vergeDetail?.update(z,this.quality==='high');
  if(this._massif)this._updateMassifAir();
  const photoTarget=this.quality==='high'&&this._photoUniforms.uCoastRock.value&&this._photoUniforms.uCoastGround.value?1:0;
  const elapsedDelta=Math.min(.12,Math.max(0,dt));
@@ -1152,7 +1162,7 @@ export class World{
  this.foliageMat.color.setScalar(light);
  if(this.quality==='low')this.waterMatLow.color.setScalar(clamp(light*.84,.22,.93));
  }
- dispose(){if(this._disposed)return;this._disposed=true;this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
+ dispose(){if(this._disposed)return;this._disposed=true;this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
  for(const t of this._assetTextures)t.dispose();this._assetTextures.clear();this._photoUniforms.uCoastRock.value=null;this._photoUniforms.uCoastGround.value=null;this._photoUniforms.uCoastCliffAlbedo.value=null;this._photoUniforms.uCoastCliffNormal.value=null;this._photoUniforms.uCoastCliffMix.value=0;this._masonryUniforms.uMasonryMap.value=null;this._masonryUniforms.uMasonryMix.value=0;this._houseUniforms.uHousePlaster.value=null;this._houseUniforms.uHouseRoof.value=null;this._houseUniforms.uHouseMix.value=0;
  const geometries=new Set([...this.foliageHigh,...this.foliageLow,this.rockHigh,this.rockLow,this.waterGeo,this.waterGeoLow]);
  this.root.traverse(m=>{if(m.geometry)geometries.add(m.geometry);if(m.isInstancedMesh)m.dispose();});for(const g of geometries)g?.dispose();
