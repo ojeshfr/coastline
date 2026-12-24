@@ -1110,6 +1110,12 @@ export class World{
  this.water=new THREE.Mesh(quality==='low'?this.waterGeoLow:wg,quality==='low'?this.waterMatLow:this.waterMat);this.water.position.y=WATER;this.water.name='Pacific swell';this.root.add(this.water);
  this._crags=new CoastalCrags(this,{roadX,rightCut,h2});this._cottage=new CottageHero(this);this.obj=new THREE.Object3D();this.col=new THREE.Color();this.elapsed=0;this.zone=Infinity;this.sun=null;this._configureQuality();this.update(0,0,.57);this._loadRoadPhoto();this._loadFoliagePhoto();if(this.quality==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadMasonryPhoto();this._loadCliffPhotos();this._loadHousePhotos();this._loadHero();}
  }
+ // Coarse visibility tests only, no mesh raycast or per-frame draw. Uses
+ // the currently streamed triangulated ground, not a guessed ocean rectangle.
+ planarSurfaceHeight(x,z){
+  const t=this.tiles.get(Math.floor(z/L));
+  return t?.vergeTerrain?tileSurface(t,t.id*L,x,z):terrainHeight(x-roadX(z),z,false);
+ }
  _loadRoadPhoto(){
   if(this._roadRequested||this._disposed||!this.roadMap||typeof document==='undefined')return;
   this._roadRequested=true;const loader=new THREE.ImageLoader();
