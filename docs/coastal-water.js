@@ -99,7 +99,7 @@ void main(){
 }`;
 
 export const surfFragment=`
-uniform sampler2D uWindAtlas;uniform float uTime,uDay,uRain;uniform vec3 uSky;varying vec2 fUV;varying vec3 fW;
+uniform sampler2D uWindAtlas;uniform float uTime,uDay,uRain,uCloud,uMist;uniform vec3 uSky,uSolar,uTint;varying vec2 fUV;varying vec3 fW;
 void main(){
  vec2 p=fW.xz;float x=clamp(fUV.x,0.,1.);
  vec4 t=texture2D(uWindAtlas,p*vec2(.092,.054)+vec2(.013,.003)*uTime);
@@ -116,6 +116,31 @@ void main(){
  float range=1.-smoothstep(105.,345.,length(cameraPosition-fW));
  float alpha=envelope*range*clamp((crest*.78+tail)*(.12+.88*pores)*(.81+.14*uRain),0.,.93);
  vec3 foam=mix(uSky,vec3(.62,.72,.70)*uDay,.50);
+ // Sunlight focused over the actually shallow coastal shelf. This one-pass
+ // overlaid surrogate does not claim traced optical rays or transparent
+ // underwater geometry. Preserve existing wash where scattered light fades.
+ float depth=max(0.,fUV.y);
+ float footprint=max(length(dFdx(p)),length(dFdy(p)));
+ float focusRange=1.-smoothstep(.17,.51,footprint);
+ float clear=(1.-smoothstep(.17,.72,uCloud))*(1.-smoothstep(.06,.44,uRain))*(1.-smoothstep(.15,.66,uMist));
+ float sunlight=smoothstep(.10,.48,uSolar.y)*clear;
+ float shelf=smoothstep(.045,.20,depth)*(1.-smoothstep(.58,1.65,depth))*smoothstep(.05,.19,x)*(1.-smoothstep(.68,.98,x));
+ float strength=focusRange*shelf*sunlight*(1.-smoothstep(62.,115.,length(cameraPosition-fW)));
+ if(strength>.001){
+   // Refracted directional ray shifts the projected cell pattern with
+   // actual seabed depth; no new sampler/noise buffer, no deep-sea pattern.
+   vec3 refracted=refract(-uSolar,vec3(0.,1.,0.),.7501875);
+   vec2 q=(p+depth*refracted.xz/max(.25,-refracted.y))*vec2(3.6,4.2);
+   float a=abs(sin(q.x+.68*sin(q.y*1.12+uTime*.82)+2.3*t.a+uTime*.50));
+   float b=abs(sin(q.y-.87*sin(q.x*.83-uTime*.61)+2.4*detail.b-uTime*.38));
+   float beams=pow(1.-min(a,b),5.);
+   float junction=pow((1.-a)*(1.-b),2.);
+   float ca=clamp((beams*.11+junction*.045)*strength,0.,.145);
+   vec3 light=mix(vec3(.33,.58,.43),uTint*.50,.30);
+   float total=alpha+ca*(1.-alpha);
+   foam=(foam*alpha+light*ca*(1.-alpha))/max(.0001,total);
+   alpha=total;
+ }
  gl_FragColor=vec4(foam,alpha);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -127,7 +152,7 @@ export function createCoastalWater(road) {
     uCloud:road.uRoadCloud,uRain:road.uRoadRain,uMist:road.uRoadMist,uSolar:road.uRoadSunDir,uZenith:road.uRoadSkyZenith,uTint:road.uRoadSkySun};
   const water=new T.ShaderMaterial({uniforms:u,vertexShader:waterVertex,fragmentShader:waterFragment});
   water.name='Continental shelf / directional ocean';
-  const surf=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{uWindAtlas:source,uTime:u.uTime,uDay:u.uDay,uRain:u.uRain,uSky:u.uSky},vertexShader:`
+  const surf=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{uWindAtlas:source,uTime:u.uTime,uDay:u.uDay,uRain:u.uRain,uSky:u.uSky,uSolar:u.uSolar,uCloud:u.uCloud,uMist:u.uMist,uTint:u.uTint},vertexShader:`
     varying vec2 fUV;varying vec3 fW;void main(){fUV=uv;fW=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(fW,1.);}`,fragmentShader:surfFragment});
   surf.name='Rock shelf surf';
   // Coplanar shore wash (front/back have identical output), so one pass.

@@ -912,8 +912,11 @@ if(!mobile){let prev=-1;
  for(let j=0;j<=48;j++){
   const z=z0+L*j/48,shore=shorelineOffset(z,tile.prop.surface),fade=1-sm(.37,.88,bridgeWeight(z));
   if(shore===null||fade<=.001){prev=-1;continue;}
-  const x=roadX(z)-shore,i=foam.v([x+.46*fade,WATER+.08,z],white,[0,z*.25]);
-  foam.v([x-4.6*fade,WATER+.08,z],white,[1,z*.25]);if(prev>=0)foam.q(prev,prev+1,i+1,i);prev=i;
+  const x=roadX(z)-shore,near=x+.46*fade,off=x-4.6*fade;
+  // Shore strip remains geometrically unchanged; unused second UV carries
+  // the actual sampled seabed depth for the shallow-light surrogate.
+  const i=foam.v([near,WATER+.08,z],white,[0,Math.max(0,WATER-tile.prop.surface(near,z))]);
+  foam.v([off,WATER+.08,z],white,[1,Math.max(0,WATER-tile.prop.surface(off,z))]);if(prev>=0)foam.q(prev,prev+1,i+1,i);prev=i;
  }
 }
 const props=tile.prop,pr=rng(id,33);rail(props,z0,z1,-8.38,mobile);
