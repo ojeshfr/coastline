@@ -62,9 +62,9 @@ function lighting(){
  if(fallback){if(timeMode==='live')$('timeOfDay').textContent=day<.25?'Night':warm>.7?(phase<.5?'Sunrise':'Sunset'):day<.75?'Twilight':'Daylight';return;}
  const dir=sky.material.uniforms.sunDir.value;dir.set(-Math.cos(ang)*.85,Math.max(.025,h),-.54).normalize();
  sky.material.uniforms.zenith.value.copy(cTmp[0]);sky.material.uniforms.horizon.value.copy(cTmp[1]);sky.material.uniforms.sunColor.value.copy(cTmp[2]);sky.material.uniforms.cloudColor.value.copy(cTmp[3]);sky.material.uniforms.night.value=1-day;
- scene.fog.color.copy(cTmp[1]);ambient.color.copy(cTmp[4]);ambient.groundColor.copy(cTmp[5]);ambient.intensity=mix(.38,1.65,day);
+ scene.fog.color.copy(cTmp[1]);ambient.color.copy(cTmp[4]);ambient.groundColor.copy(cTmp[5]);ambient.intensity=mix(.60,1.65,day);
  sun.color.copy(cTmp[2]);sun.intensity=mix(.16,2.65,day);sun.target.position.set(Math.round(sim.x*5)/5,0,Math.round((sim.z-8)*5)/5);sun.position.copy(sun.target.position).addScaledVector(dir,78);sun.target.updateMatrixWorld();
- scene.environmentIntensity=mix(.12,reflections?.target&&quality==='high'?.51:.66,day);headlight.intensity=(1-day)*34;
+ scene.environmentIntensity=mix(.12,reflections?.target&&quality==='high'?.51:.66,day);headlight.intensity=(1-day)*760;
  if(timeMode==='live')$('timeOfDay').textContent=day<.25?'Night':warm>.7?(phase<.5?'Sunrise':'Sunset'):day<.75?'Twilight':'Daylight';
 }
 function shadowMesh(){
@@ -144,7 +144,7 @@ function updateCamera(dt){
  }else{
   cameraRig.update(camera,sim,{dt,mode:cameraMode,carHeight:vehicle.userData.height||1.25,first,reducedMotion:motionPreference.matches||cinematicMode==='off',aspect:camera.aspect,intensity:1});first=false;
  }
- sky.position.copy(camera.position);headlight.position.copy(p).addScaledVector(fwd,2);headlight.position.y+=.55;headTarget.position.copy(p).addScaledVector(fwd,38);headTarget.position.y+=.05;
+ sky.position.copy(camera.position);headlight.position.copy(p).addScaledVector(fwd,2);headlight.position.y+=.55;headTarget.position.copy(p).addScaledVector(fwd,24);headTarget.position.y+=.04;
 }
 function updateHud(){const kmh=Math.round(sim.speed*3.6),style=$('driveView')?.style;style?.setProperty?.('--speed-effect',String(clamp((kmh-60)/165,0,1)**1.1));style?.setProperty?.('--speed-meter',String(clamp(kmh/300,0,1)));style?.setProperty?.('--cinematic-enabled',cinematicMode==='on'&&!motionPreference.matches?'1':'0');$('speed').textContent=kmh;$('gear').textContent=gearForSpeed(CAR_TYPES.find(c=>c.id===selected)||CAR_TYPES[0],sim.speed);$('distance').textContent=(sim.distance/1000).toFixed(2);$('nearMisses').textContent=sim.nearMisses;$('impacts').textContent=sim.impacts;$('fps').textContent=Math.round(fps);$('trafficCount').textContent=sim.nearby;const info=$('renderInfo');if(info)info.textContent=(fallback?'Renderer: Compatibility 2D':('Renderer: WebGL 3D'+(softwareGL?' · Software':'')+' · '+(resolutionMode==='auto'?Math.round(resolutionScale*100)+'% scale':resolutionMode+'p target')))+' · '+canvas.width+'×'+canvas.height;}
 function loop(now){
@@ -167,7 +167,7 @@ function boot(){
  if(renderer){try{const gl=renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');softwareGL=!!ext&&/swiftshader|llvmpipe|software|basic render/i.test(String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)));}catch{}if(softwareGL)resolutionScale=.55;renderer.setClearColor('#b9d9ed');renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.13;renderer.outputColorSpace=THREE.SRGBColorSpace;}
  camera=new THREE.PerspectiveCamera(57,1,.07,3800);scene.add(camera);if(!fallback){sky=skyMesh();scene.add(sky);
  ambient=new THREE.HemisphereLight('#c4ddf6','#acab8e',1.5);sun=new THREE.DirectionalLight('#fff1dc',2.6);scene.add(ambient,sun,sun.target);if(renderer.shadowMap){renderer.shadowMap.type=THREE.PCFSoftShadowMap;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-22,right:22,top:30,bottom:-23,near:.5,far:135});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00035;sun.shadow.normalBias=.035;}
- headlight=new THREE.SpotLight('#ffefd4',0,75,.45,.55,1.4);headTarget=new THREE.Object3D();scene.add(headlight,headTarget);headlight.target=headTarget;
+ headlight=new THREE.SpotLight('#ffefd4',0,90,.43,.62,1.4);headTarget=new THREE.Object3D();scene.add(headlight,headTarget);headlight.target=headTarget;
  try{environmentMap()}catch(e){console.warn('Reflection map unavailable',e);}reflections=new ReflectionEnvironment(renderer,scene);
  shadow=shadowMesh();scene.add(shadow);}
  quality=qualityMode==='high'?'high':qualityMode==='low'?'low':(mobile||softwareGL)?'low':'high';
