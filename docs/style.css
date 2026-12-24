@@ -291,3 +291,7 @@ body:has(.overlay:not([hidden])) .hud{visibility:hidden}
   #pause .compact-panel{width:min(100%,24.5rem);box-shadow:0 .65rem 2rem #0007}
 }
 @media (prefers-reduced-motion:reduce){.tach-sweep{transition:none!important}}
+
+.fps-badge{display:flex;align-items:baseline;justify-content:center;align-self:center;gap:.25rem;white-space:nowrap;padding:.35rem .45rem;color:#e7f0e9;font-variant-numeric:tabular-nums;font-size:.69rem;letter-spacing:.035em;background:#121d1bd6;border-radius:.25rem;pointer-events:none}
+.fps-badge output{min-width:1.7ch;text-align:right;font-size:.88rem;font-weight:650;color:#e6ffed}.fps-badge[hidden],#driveView[data-hud-mode="immersive"] .fps-badge{display:none}
+@media(max-width:480px){.fps-badge{padding:.22rem .25rem;gap:.15rem;font-size:.58rem}.fps-badge output{font-size:.73rem}}
