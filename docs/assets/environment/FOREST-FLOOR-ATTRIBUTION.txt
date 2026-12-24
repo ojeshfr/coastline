@@ -1,0 +1,8 @@
+V19 High physical-scale forest & shoulder surface maps — Poly Haven CC0 1.0 Universal.
+Forest Ground 01 — Rob Tuytel, 2m wide, https://polyhaven.com/a/forrest_ground_01
+  forest-litter-color.webp: verified original 1K JPEG MD5 236e7d928f5e357a194fd92de189cbe4
+  forest-litter-normal.webp: verified original 1K OpenGL normal JPEG MD5 ba4265df25aea293913d004b69ef9ab0
+Forest Ground 04 — Rob Tuytel (photography/processing), Rico Cilliers (minor adjustment), 3.2m wide, https://polyhaven.com/a/forest_ground_04
+  coast-mineral-color.webp: verified original 1K JPEG MD5 6ad9df4d731a238299806f739a26af83
+  coast-mineral-normal.webp: verified original 1K OpenGL normal JPEG MD5 a010a0802c2d9a930c6f00d3b1f196d2
+Converted to 768px WebP; normal vectors normalized after resolution conversion. No protected game assets, no external runtime requests. License https://polyhaven.com/license and https://creativecommons.org/publicdomain/zero/1.0/.
