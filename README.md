@@ -50,3 +50,13 @@ On wide desktop chase view, the RPM sweep and redline follow the automatic power
 Settings > Sound & local radio accepts audio files you are authorized to play. The native local playlist stays in memory and is not uploaded or saved. No songs, streams, or recorded engine effects are packaged in V10; effect controls remain disabled until suitably licensed recordings are actually available.
 
 Additional QA: `node qa-hero.mjs`, `node qa-v9-added.mjs`, `node qa-render-perf.mjs`, `node qa-audio.mjs`, `node qa-chase-instrument.mjs`. GPU-specific and owner-device audio playback still require browser testing.
+
+## V11 driving surfaces and scenic detail
+
+Grip now responds to actual grade and weather. Combined longitudinal/lateral tyre demand, load transfer and surface wetness affect braking, acceleration and Sport drift. The same fixed simulation ticks drive weather transitions, grip and traffic. AI traffic uses more cautious cruise speeds and headways on wet roads. This remains an arcade driving model with calibrated physical behavior, not an OEM-certified simulation.
+
+Desktop High adds licensed CC0 real cliff photogrammetry and terrain relief, textured plaster and roof tiles, lit village windows, and bounded near-grass/wildflower detail. The wet road retains its dielectric coating and receives a restrained night-only brightness/retroreflective marking treatment. A new licensed CC BY 4.0 sedan joins the original High GT/Vela/Alta variants. A revised original High cockpit includes a sculpted live gauge hood, recessed vents and steering-wheel centering band. All four cars keep actual automatic powertrain readouts. Low and Compatibility retain lower-cost geometry and materials.
+
+A small FPS badge shows measured active drive rendering cadence; it starts blank until a real interval is observed and resets across pause/hidden gaps. Turn it off in Display settings or choose Immersive HUD. The garage identifies whether a detailed model is loading or a standard/basic preview is active. No telemetry leaves the browser.
+
+Additional targeted tests: `node qa-surface.mjs`, `node qa-relief-loader.mjs`, `node qa-night.mjs`, `node qa-garage-preview.mjs`.
