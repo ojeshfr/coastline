@@ -172,13 +172,22 @@ function neutralBody(body) {
   body.group.rotation.set(0, 0, 0);
 }
 
-function animateBody(body, acceleration, lateralAcceleration, dt, active) {
+function animateBody(body, acceleration, lateralAcceleration, dt, active, attitude) {
   if (!body) return;
   if (!active) {
     neutralBody(body);
     return;
   }
   const cfg = body.profile;
+  // A fixed-simulation-step attitude may be supplied by the current handling
+  // model. Do not integrate this again at the renderer's variable cadence.
+  // No optional attitude: exact legacy/Low adapter behavior.
+  if (attitude && Number.isFinite(attitude.pitch) && Number.isFinite(attitude.roll)) {
+    body.pitch = signedLimit(attitude.pitch, cfg.pitchMax);
+    body.roll = signedLimit(attitude.roll, cfg.rollMax);
+    body.group.rotation.set(body.pitch, 0, body.roll);
+    return;
+  }
   const a = Number.isFinite(acceleration) ? acceleration : 0;
   const lateral = Number.isFinite(lateralAcceleration) ? lateralAcceleration : 0;
   // Asset nose +Z: positive forward acceleration lifts its nose. A turn
@@ -775,7 +784,7 @@ export function detailedCarStatus(group) {
 
 export function updateDetailedCar(group, {
   speed = 0, steer = 0, wheelSteer, dt = 0, brake = false,
-  acceleration = 0, lateralAcceleration = 0, suspensionActive = false,
+  acceleration = 0, lateralAcceleration = 0, suspensionActive = false, suspensionAttitude,
 } = {}) {
   const state = cars.get(group);
   if (!state?.detail?.root.visible) return;
@@ -789,7 +798,7 @@ export function updateDetailedCar(group, {
     rollQ.setFromAxisAngle(xAxis, w.angle);
     w.node.quaternion.copy(w.base).multiply(yawQ).multiply(rollQ);
   }
-  animateBody(state.detail.body, acceleration, lateralAcceleration, safeDt, !!suspensionActive);
+  animateBody(state.detail.body, acceleration, lateralAcceleration, safeDt, !!suspensionActive, suspensionAttitude);
   for (const lamp of state.detail.tailLamps) lamp.emissiveIntensity = brake ? 2.4 : 0.5;
 }
 
