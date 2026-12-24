@@ -22,6 +22,113 @@ const yawQ = new THREE.Quaternion();
 const rollQ = new THREE.Quaternion();
 const tau = Math.PI * 2;
 
+// The licensed meshes have only position/normal data, not authored UVs. Append
+// small original registration details to their existing trim batches instead
+// of adding a decal texture, transparent pass or extra draw calls.
+function appendGeometry(mesh, extras) {
+  const base = mesh.geometry;
+  const pos = [], normal = [];
+  const inv = mesh.matrixWorld.clone().invert();
+  const append = g => {
+    const p = g.attributes.position, n = g.attributes.normal;
+    for (let j = 0, end = g.index?.count ?? p.count; j < end; j++) {
+      const i = g.index ? g.index.getX(j) : j;
+      pos.push(p.getX(i), p.getY(i), p.getZ(i));
+      normal.push(n.getX(i), n.getY(i), n.getZ(i));
+    }
+  };
+  append(base);
+  for (const g of extras) {
+    g.applyMatrix4(inv);
+    append(g);
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  mesh.geometry = merged;
+}
+
+function addRegistration(scene, box, id) {
+  scene.updateMatrixWorld(true);
+  let metal, rubber, tail;
+  scene.traverse(n => {
+    if (!n.isMesh || /wheel-/.test(n.parent?.name || '')) return;
+    const m = n.material?.name;
+    if (m === 'metal' && !metal) metal = n;
+    if (m === 'rubber' && !rubber) rubber = n;
+    if (m === 'accent' && n.position.z < -1) tail = n;
+  });
+  if (!metal || !rubber || !tail) return;
+  // Rear of the source is −Z. Stay within the verified full vehicle bounds.
+  const bodyY = tail.getWorldPosition(new THREE.Vector3()).y;
+  const plateY = bodyY - (id === 'suv' ? 0.23 : 0.17);
+  const z = box.min.z + 0.035;
+  const plate = new THREE.BoxGeometry(0.43, 0.125, 0.013).translate(0, plateY, z);
+  appendGeometry(metal, [plate]);
+
+  const glyphs = {
+    C: [[0,0,2,0],[0,0,0,4],[0,4,2,4]],
+    L: [[0,0,0,4],[0,4,2,4]],
+    '-': [[0,2,2,2]],
+    0: [[0,0,2,0],[2,0,2,4],[2,4,0,4],[0,4,0,0]],
+    1: [[1,0,1,4],[0.45,0.65,1,0],[0,4,2,4]],
+  };
+  const strokes = [];
+  const word = 'CL-01', unit = 0.013;
+  for (let c = 0; c < word.length; c++) {
+    for (const [ax, ay, bx, by] of glyphs[word[c]]) {
+      // Rearward observer sees local +X on screen left, so mirror the placement.
+      const x1 = -(c * 4 + ax - 9) * unit;
+      const x2 = -(c * 4 + bx - 9) * unit;
+      const y1 = plateY + (2 - ay) * unit;
+      const y2 = plateY + (2 - by) * unit;
+      const dx = x2 - x1, dy = y2 - y1;
+      const bar = new THREE.PlaneGeometry(Math.hypot(dx,dy) + 0.006, 0.006);
+      bar.rotateY(Math.PI);
+      bar.rotateZ(Math.atan2(dy, dx));
+      bar.translate((x1 + x2)/2, (y1 + y2)/2, z - 0.008);
+      strokes.push(bar);
+    }
+  }
+  appendGeometry(rubber, strokes);
+}
+
+function physicalPaint(mat, tint) {
+  const material = new THREE.MeshPhysicalMaterial({
+    name: mat.name,
+    color: tint || mat.color,
+    metalness: 0.39,
+    roughness: 0.255,
+    clearcoat: 1,
+    clearcoatRoughness: 0.105,
+    ior: 1.49,
+    specularIntensity: 0.95,
+    specularColor: new THREE.Color('#fffaf5'),
+    vertexColors: mat.vertexColors,
+    side: mat.side,
+    flatShading: mat.flatShading,
+  });
+  return material;
+}
+
+function physicalGlass(mat) {
+  // Opaque tinted glass stands in for the closed cabin; no transmission pass.
+  return new THREE.MeshPhysicalMaterial({
+    name: mat.name,
+    color: mat.color,
+    roughness: 0.115,
+    metalness: 0.02,
+    clearcoat: 0.58,
+    clearcoatRoughness: 0.08,
+    ior: 1.52,
+    specularIntensity: 1,
+    side: mat.side,
+  });
+}
+
 function source(id) {
   if (models.has(id)) return models.get(id);
   const url = new URL('./assets/cars/' + ASSETS[id], import.meta.url);
@@ -35,6 +142,7 @@ function source(id) {
         Math.min(size.x, size.y, size.z) < 0.5) {
       throw new Error('Invalid bounds for ' + id);
     }
+    addRegistration(gltf.scene, box, id);
     let meshes = 0, triangles = 0, wheels = 0;
     gltf.scene.traverse(node => {
       if (node.isMesh) {
@@ -99,9 +207,18 @@ function build(group, id, asset) {
   model.position.set(-center.x, -asset.box.min.y, -center.z);
 
   const basePaint = group.children.find(node => node.name === 'paint')?.material?.color;
-  const paint = new Map();
+  const variants = new Map();
   const ownedMaterials = [];
   const wheels = [], tailLamps = [];
+  function variant(mat, role, create) {
+    const key = mat.uuid + ':' + role;
+    if (!variants.has(key)) {
+      const next = create();
+      variants.set(key, next);
+      ownedMaterials.push(next);
+    }
+    return variants.get(key);
+  }
   model.traverse(node => {
     if (!node.isMesh) {
       if (/^wheel-(front|rear)-(left|right)$/.test(node.name) && node.children.length) {
@@ -115,22 +232,44 @@ function build(group, id, asset) {
     }
     const mat = node.material;
     if (!mat || Array.isArray(mat)) return;
-    // Only mutable paint and rear lights get per-instance materials.
-    if (mat.name === 'paint' && basePaint) {
-      if (!paint.has(mat)) {
-        const painted = mat.clone();
-        painted.color.copy(basePaint);
-        paint.set(mat, painted);
-        ownedMaterials.push(painted);
-      }
-      node.material = paint.get(mat);
-    } else if (mat.name === 'accent' && node.position.z < -1) {
-      const lamp = mat.clone();
-      lamp.emissive.setRGB(0.65, 0.028, 0.004);
-      lamp.emissiveIntensity = 0.5;
+    const wheelPart = /wheel-/.test(node.parent?.name || '');
+    if (mat.name === 'paint') {
+      node.material = variant(mat, 'clearcoat', () => physicalPaint(mat, basePaint));
+    } else if (mat.name === 'glass') {
+      node.material = variant(mat, 'glass', () => physicalGlass(mat));
+    } else if (mat.name === 'accent' && node.position.z < -1 && !wheelPart) {
+      const lamp = variant(mat, 'tail', () => {
+        const copy = mat.clone();
+        copy.color.set('#8a1d12');
+        copy.emissive.setRGB(0.65, 0.028, 0.004);
+        copy.emissiveIntensity = 0.5;
+        copy.roughness = 0.26;
+        return copy;
+      });
       node.material = lamp;
       tailLamps.push(lamp);
-      ownedMaterials.push(lamp);
+    } else if (mat.name === 'metal') {
+      // Distinguish clean machined alloy wheels from satin body trim.
+      node.material = variant(mat, wheelPart ? 'alloy' : 'trim', () => {
+        const copy = mat.clone();
+        copy.roughness = wheelPart ? 0.23 : 0.39;
+        copy.metalness = wheelPart ? 0.85 : 0.64;
+        return copy;
+      });
+    } else if (mat.name === 'rubber') {
+      node.material = variant(mat, wheelPart ? 'tyre' : 'moulding', () => {
+        const copy = mat.clone();
+        copy.roughness = wheelPart ? 0.94 : 0.65;
+        copy.metalness = 0;
+        return copy;
+      });
+    } else if (mat.name === 'light') {
+      node.material = variant(mat, 'headlight', () => {
+        const copy = mat.clone();
+        copy.roughness = 0.16;
+        copy.emissiveIntensity = 1.25;
+        return copy;
+      });
     }
     node.castShadow = mat.name === 'paint';
     node.receiveShadow = mat.name === 'paint' || mat.name === 'rubber';
