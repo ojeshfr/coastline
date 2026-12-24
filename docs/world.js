@@ -4,6 +4,7 @@
 import { VergeDetail } from './verge-detail.js';
 import {setCanopyLight} from './canopy-light.js';
 import { coastRegion, regionalTerraceHeight,regionalTerrainColor,regionalTree,terraceBreaks } from './coast-regions.js';
+import { woodlandPocket, woodlandHeight, woodlandColor, woodlandStand } from './woodland-pocket.js';
 import {createWayfindingAtlas,regionEntry,regionAtlasUV} from './wayfinding.js';
 import { CottageHero, planCottageSite, appendCottageFooting, arrangeCottageIndices } from './cottage-hero.js';
 import * as THREE from './vendor/three.module.js';
@@ -97,11 +98,11 @@ function rightCut(z){
  const activity=.42+.58*sm(.17,.74,.64*noise(z*.0034,19,904)+.36*noise(z*.0112,18,910));
  const biome=coastRegion(z),village=scenicWeight(z,'village',42,77);
  const geology=mix((.60+.40*biome.exposure)*(1-.62*sm(.52,.86,biome.woodland)),1,Math.max(sm(.05,.82,village),sm(.01,.12,bridgeWeight(z))));
- const weight=clamp(activity*scenic*geology,0,1);
+ const weight=clamp(activity*scenic*geology*(1-.97*woodlandPocket(z,village,bridgeWeight(z))),0,1);
  return {toe,height,weight};
 }
 function terrainHeight(o,z,mobile,cut=null){
- const base=ground(o,z),old=mobile?base:regionalTerraceHeight(o,z,base,roadY(z),scenicWeight(z,'village',43,75),bridgeWeight(z));if(mobile||o<8.4||o>65)return old;
+ const base=ground(o,z),village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z),g=roadY(z),old=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge);if(mobile||o<8.4||o>65)return old;
  const m=cut||rightCut(z),t=o-m.toe,w=m.weight*sm(8.4,10.1,o)*(1-sm(8.5,39,t));
  if(w<.001)return old;
  // Successive rock beds rise steeply, with short shelves supporting moss
@@ -127,7 +128,7 @@ function cliffTag(o,z,cut){
 }
 const highCutStone=tint(0x988c79),highCutMoss=tint(0x66764d),highShoulder=tint(0x657a44),chalkStone=tint(0xb9b2a0);
 function terrainAppearance(o,z,y,mobile,cut,tag){
- const old=landColor(o,z,y),base=mobile?old:regionalTerrainColor(o,z,y,old,noise,scenicWeight(z,'village',43,75));if(mobile||o<7.5||o>43)return base;
+ const old=landColor(o,z,y),village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);let base=mobile?old:regionalTerrainColor(o,z,y,old,noise,village);if(!mobile&&o>8.8&&o<105&&woodlandPocket(z,village,bridge)>.00001){const slope=Math.abs(terrainHeight(o+.50,z,false,cut)-terrainHeight(o-.50,z,false,cut));base=woodlandColor(o,z,y,base,noise,slope,village,bridge);}if(mobile||o<7.5||o>43)return base;
  const t=o-cut.toe,wet=.25+.44*noise(z*.033,o*.11,909),bed=.5+.5*Math.sin((y-roadY(z))*.74+z*.017);
  const chalk=sm(.37,.73,noise(z*.047,bed*2.2,1241)*.81+bed*.19),rock=blend(blend(highCutStone,chalkStone,chalk*.85),highCutMoss,clamp(tag[1]*.37+.13*bed,0,.62));
  const shoulder=blend(base,highShoulder,cut.weight*.56*sm(8.15,9.5,o)*(1-sm(-.4,1.0,t)));
@@ -314,6 +315,9 @@ if(uCoastPhotoMix>.001){
   float face=smoothstep(.27,.77,1.-au.y);
   vec3 rockPhoto=texture2D(uCoastRock,vec2(vCoastP.z,vCoastP.y+vCoastP.x*.045)*.235).rgb;
   vec3 groundPhoto=texture2D(uCoastGround,vCoastP.xz*.068).rgb;
+  float groundDetail=(1.-smoothstep(24.,105.,distCoast))*(1.-face);
+  vec3 detailSoil=texture2D(uCoastGround,vec2(vCoastP.x*.394+vCoastP.z*.113,vCoastP.z*.394-vCoastP.x*.113)).rgb;
+  groundPhoto=mix(groundPhoto,detailSoil,groundDetail*.86);
   vec3 photo=mix(groundPhoto,rockPhoto,face);
   float lum=dot(photo,vec3(.2126,.7152,.0722));
   float gain=clamp(1.+(lum-mix(.135,.16,face))*4.0,.48,1.68);
@@ -356,7 +360,7 @@ s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#in
    normal=normalize(mat3(ct*cinv,cb*cinv,normal)*cn);
  }
 `);
-};m.customProgramCacheKey=()=>'coast-terrain-strata-5';return m;}
+};m.customProgramCacheKey=()=>'coast-terrain-strata-6';return m;}
 /* Three-dimensional eroded coastal ranges. Three staggered nonuniform
    ridgelines, incised tributaries and wet marine terraces. World-coordinate
    functions with no source imagery or copied terrain; original geometry. */
@@ -944,6 +948,7 @@ if(!mobile&&tile.feature!=='arch'&&tile.feature!=='viaduct'&&(id===-1||(((-id%9)
 
 function plant(slot,o,z,width,height,rot,cultivated=false){const pigment=.85+.15*pr();if((mobile&&slot>=5)||reservedScenery(o,z))return;
  if(!mobile&&!cultivated&&o>38&&o<85&&scenicWeight(z,'village',43,75)>.28)return;
+ if(!mobile&&!cultivated&&slot<5&&o>9&&o<34&&woodlandPocket(z,scenicWeight(z,'village',43,75),bridgeWeight(z))>.59)return;
  // A billboard's offset changes with both its X and Z extent on bends.
  // Bound the entire crossed card in BOTH tiers: no vehicle-lane foliage.
  const clear=(Math.abs(o)-7.82)*2/1.10;if(clear<width){if(clear<width*.54)return;const scale=clear/width;width*=scale;height*=scale;}
@@ -966,6 +971,13 @@ for(let i=0;i<80;i++){let z=z0+pr()*L;const coastal=mobile?.17:.13+.055*noise(z*
  if(!left&&off<19&&ground(off,z)-roadY(z)>4&&pr()<.6)continue;
  if(!mobile){const a=regionalTree(slot,left,off,z,height,h2(id,i,4362));if(!a)continue;slot=a.slot;off=a.off;height=a.height;}
  plant(slot,off,z,height*(slot<3?1.09:slot===5?1.55:.64),height,pr()*TAU);
+}
+// Geographical forest corridor, roots on exact current terrain; implicit
+// near placements are reserved above rather than double-populating crowns.
+if(!mobile){
+ const stands=woodlandStand(id,z0,h2,z=>woodlandPocket(z,scenicWeight(z,'village',43,75),bridgeWeight(z)));
+ tile.woodlandTrees=[];
+ for(const a of stands){const n=tile.plants.length;plant(a.slot,a.off,a.z,a.width,a.h,a.yaw,true);if(tile.plants.length>n)tile.woodlandTrees.push({index:n,tier:a.tier});}
 }
 // Deliberately cultivated rounded tree crowns on the actual three
 // elevated benches, with walkable gaps and non-identical row spacing.
