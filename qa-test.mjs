@@ -515,6 +515,31 @@ for(const mode of ['webgl','desktop','denied','compat-pref'])await test('Product
  const longBefore=dbg();frames(140,160);await flush();const longAfter=dbg();ok(Math.abs(longAfter.wallSeconds-longBefore.wallSeconds-22.4)<.008&&Math.abs(longAfter.simSeconds-longBefore.simSeconds-22.4)<.05,'ordinary slow frames diluted simulated time');ok(Math.abs(longAfter.droppedSeconds-longBefore.droppedSeconds)<.003,'within-catchup slow rendering dropped time');
  const measured=Number(els.get('fps').textContent);ok(measured>=5&&measured<=7,'6.25 fps wall clock reported as '+measured);if(!forceFallback){ok(dbg().resolutionScale<.99&&dbg().resolutionScale>=.47,'adaptive resolution failed to respond to sustained slow frames');ok(frameView.pixelRatio<.90,'reduced resolution not applied to renderer');}if(forceFallback)ok(drawCommands>400,'insufficient actual 2d projection commands');
  const stallA=dbg();frames(1,1000);const stallB=dbg();ok(Math.abs(stallB.wallSeconds-stallA.wallSeconds-1)<.005&&Math.abs(stallB.simSeconds-stallA.simSeconds-.30)<=.04&&Math.abs(stallB.droppedSeconds-stallA.droppedSeconds-.70)<.005,'long stall cap/telemetry misreported');diagnostics.push('Production '+(forceFallback?'compatibility loop (real projection, mock Canvas2D):':'WebGL loop (mock drawing backend):')+' drive/pause/reset/garage/cockpit/preferences, modal focus, manual steering persistence, paused-render throttle and background recovery passed. Mobile low graphics traffic counts Light/Normal/Busy: '+[light,normal,busy].join('/')+'.');
+ if(desktop){
+  const canvas=els.get('game'),pause=els.get('pauseBtn'),camera=els.get('cameraBtn'),[garageX,pauseX,resume,settingsX]=closers;
+  resume.id='resumeBtn';
+  const trigger=(b,detail)=>{b.focus();b.onclick({detail})};
+  const shouldFocus=(el,msg)=>assert.equal(doc.activeElement,el,msg);
+  trigger(pause,1);trigger(els.get('settingsBtn'),1);select('steeringSelect','drift');trigger(settingsX,1);
+  assert.equal(dbg().overlay,'pause','closing settings returned prematurely to road');
+  trigger(resume,1);shouldFocus(canvas,'pointer Resume left the Pause button focused');
+  const hb=win.fire('keydown',{code:'Space',target:doc.activeElement});assert.equal(hb.defaultPrevented,true,'gameplay Space not consumed');
+  win.fire('keydown',{code:'KeyA',target:canvas});frames(3);assert.ok(dbg().drift.handbrake>.12,'actual physics did not receive handbrake after Resume');
+  win.fire('keyup',{code:'Space',target:canvas});win.fire('keyup',{code:'KeyA',target:canvas});
+  trigger(pause,1);trigger(pauseX,1);shouldFocus(canvas,'pointer close should hand control to road');
+  trigger(pause,0);trigger(pauseX,0);shouldFocus(pause,'keyboard close should restore original opener');
+  trigger(pause,0);doc.fire('keydown',{code:'Escape'});shouldFocus(pause,'Escape should restore original opener');
+  trigger(pause,0);trigger(resume,0);shouldFocus(canvas,'explicit keyboard Resume should hand control to road');
+  trigger(camera,1);shouldFocus(canvas,'pointer camera left the HUD focused');
+  trigger(camera,0);shouldFocus(camera,'keyboard camera should keep native button focus');
+  const browserButton={dataset:{},closest(){return this},matches(){return false}};
+  const native=win.fire('keydown',{code:'Space',target:browserButton});assert.equal(native.defaultPrevented,false,'native button lost keyboard activation');
+  trigger(els.get('garageBtn'),1);trigger(garageX,1);shouldFocus(canvas,'pointer garage close returned to HUD');
+  trigger(els.get('garageBtn'),0);trigger(els.get('driveBtn'),0);shouldFocus(canvas,'explicit Drive should focus road');
+  trigger(pause,1);trigger(els.get('resetBtn'),1);shouldFocus(canvas,'Reset should focus road');
+  assert.equal(dbg().drift.handbrake,0,'held handbrake leaked through reset and overlay cycle');
+  diagnostics.push('Road-focus regression: actual handlers and physics passed pointer/keyboard Resume, X, Escape, modal nesting, cameras, Drive and Reset; native HUD Space left unconsumed.');
+ }
  assert.equal(dbg().performanceInspector.enabled,false,'inspector not off by default');assert.equal(els.get('perfInspector').hidden,true);
  show('pauseBtn');show('settingsBtn');if(!forceFallback)select('qualitySelect','low');select('resolutionSelect','720');select('performanceInspectorSelect','on');
  assert.equal(JSON.parse(prefs.getItem('coastline-v1')).performanceInspector,'on');assert.equal(els.get('perfInspector').hidden,true,'paused inspector visible');

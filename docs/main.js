@@ -101,12 +101,12 @@ function toggleCamera(){
  savePrefs();syncPresentation();toast(cameraMode==='cockpit'?'Cockpit view':chaseStyle==='wide'?'Wide chase':'Close chase');
 }
 function renderGarage(){const list=$('carList');const wasInside=list.contains(document.activeElement);list.replaceChildren();for(const car of CAR_TYPES){const b=document.createElement('button');b.className='car-card';b.type='button';b.setAttribute('aria-pressed',String(selected===car.id));b.style.setProperty('--paint',car.color);const sw=document.createElement('span');sw.className='car-swatch';const copy=document.createElement('span');copy.className='car-copy';const name=document.createElement('strong');name.textContent=car.name;const cat=document.createElement('small');cat.textContent=car.category;copy.append(name,cat);const spec=document.createElement('span');spec.className='car-spec';spec.textContent=car.maxSpeed+' km/h';b.append(sw,copy,spec);b.title=car.description;b.onclick=()=>{selected=car.id;sim.speed=0;sim.acceleration=0;sim.lateralAcceleration=0;buildVehicle();first=true;renderGarage();savePrefs();};list.append(b);if(wasInside&&selected===car.id)b.focus({preventScroll:true});}}
-function openOverlay(name){
+function openOverlay(name,returnToRoad=false){
  if(name&&perfInspector.enabled)perfInspector.suspend(name);
  if(!overlay)focusReturn=document.activeElement;for(const id of ['garage','pause','settings'])$(id).hidden=id!==name;overlay=name;
  controls.setActive(!name);$('hud').inert=!!name;canvas.inert=!!name;vehicle.visible=name==='garage'||cameraMode==='chase';refreshCockpit();first=true;if(name==='garage')renderGarage();if(name!=='pause'&&$('snapshotBox')){$('snapshotBox').hidden=true;$('snapshotImage').removeAttribute?.('src');$('snapshotDownload').removeAttribute?.('href');}resize();refreshDetailed();
  if(name){$(name).querySelector('button,select')?.focus({preventScroll:true});}
- else {focusReturn?.focus?.({preventScroll:true});focusReturn=null;controls.clear();}
+ else {(returnToRoad?canvas:focusReturn)?.focus?.({preventScroll:true});focusReturn=null;controls.clear();}
  acc=0;
 }
 function captureRoad(){
@@ -126,9 +126,9 @@ function setupUi(){
  const res=$('resolutionSelect');if(res){res.value=resolutionMode;res.onchange=e=>{resolutionMode=e.target.value;resize();savePrefs();updateHud();toast(resolutionMode==='auto'?'Adaptive resolution':resolutionMode+'p render target');};}
  const cinematic=$('cinematicSelect');if(cinematic){cinematic.value=cinematicMode;cinematic.onchange=e=>{cinematicMode=e.target.value;cameraRig.reset();first=true;savePrefs();updateHud();};}
  $('qualitySelect').value=qualityMode;$('trafficSelect').value=trafficMode;$('timeSelect').value=timeMode;const steering=$('steeringSelect');if(steering){steering.value=steeringMode;steering.onchange=e=>{steeringMode=['assisted','manual','drift'].includes(e.target.value)?e.target.value:'assisted';sim.heading=Math.atan(roadSlope(sim.z));sim.lateralSpeed=0;syncRoadPose(sim);resetDriftState(sim);driftFX?.reset();controls.setHandbrakeEnabled(steeringMode==='drift');controls.clear();savePrefs();syncPresentation();toast(steeringMode==='drift'?'Sport drift · Space handbrake':steeringMode==='manual'?'Manual steering':'Assisted steering');};}
- $('garageBtn').onclick=()=>openOverlay('garage');$('pauseBtn').onclick=()=>openOverlay('pause');$('cameraBtn').onclick=toggleCamera;$('settingsBtn').onclick=()=>openOverlay('settings');
- $('driveBtn').onclick=()=>openOverlay(null);$('resetBtn').onclick=()=>{resetCar();openOverlay(null)};if($('captureBtn'))$('captureBtn').onclick=captureRoad;
- document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>openOverlay(b.dataset.close==='settings'?'pause':null));
+ $('garageBtn').onclick=()=>openOverlay('garage');$('pauseBtn').onclick=()=>openOverlay('pause');$('cameraBtn').onclick=e=>{toggleCamera();if(e?.detail>0)canvas.focus({preventScroll:true});};$('settingsBtn').onclick=()=>openOverlay('settings');
+ $('driveBtn').onclick=()=>openOverlay(null,true);$('resetBtn').onclick=()=>{resetCar();openOverlay(null,true)};if($('captureBtn'))$('captureBtn').onclick=captureRoad;
+ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=e=>openOverlay(b.dataset.close==='settings'?'pause':null,b.id==='resumeBtn'||e?.detail>0));
  $('qualitySelect').onchange=e=>{const forceChanged=(qualityMode==='compat')!==(e.target.value==='compat');qualityMode=e.target.value;if(forceChanged){savePrefs();location.reload();return;}resolutionScale=softwareGL?.55:1;setQuality(qualityMode==='low'?'low':qualityMode==='auto'&&(mobile||softwareGL)?'low':'high');savePrefs()};
  $('trafficSelect').onchange=e=>{trafficMode=e.target.value;traffic.setQuality(trafficQuality());savePrefs()};
  $('timeSelect').onchange=e=>{timeMode=e.target.value;applyTime();savePrefs()};
