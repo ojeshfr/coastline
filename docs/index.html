@@ -28,6 +28,22 @@
   </svg>
   <main id="driveView" aria-label="Coastline driving game">
     <canvas id="game" aria-label="Three-dimensional coastal highway" tabindex="0">This driving game needs a browser with WebGL support.</canvas>
+    <div id="speedFx" aria-hidden="true">
+      <svg class="wind-streaks" viewBox="0 0 1000 600" preserveAspectRatio="none" focusable="false">
+        <defs>
+          <linearGradient id="wind-left"><stop offset="0" stop-color="#ddeef1" stop-opacity=".75"/><stop offset="1" stop-color="#ddeef1" stop-opacity="0"/></linearGradient>
+          <linearGradient id="wind-right"><stop offset="0" stop-color="#ddeef1" stop-opacity="0"/><stop offset="1" stop-color="#ddeef1" stop-opacity=".75"/></linearGradient>
+        </defs>
+        <g fill="none" stroke="url(#wind-left)" stroke-linecap="round" vector-effect="non-scaling-stroke">
+          <path d="M-13 56 166 110 M-10 140 106 158 M-10 210 156 220 M-16 353 134 337 M-10 437 129 394 M-18 590 185 488" stroke-width="1.5" opacity=".28"/>
+          <path d="M-12 19 109 61 M-12 270 73 271 M-14 480 101 435 M-14 560 84 514" stroke-width="2" opacity=".15"/>
+        </g>
+        <g fill="none" stroke="url(#wind-right)" stroke-linecap="round" vector-effect="non-scaling-stroke">
+          <path d="M1012 76 825 130 M1012 171 882 184 M1012 240 862 244 M1012 330 906 324 M1012 460 859 411 M1012 591 824 497" stroke-width="1.5" opacity=".28"/>
+          <path d="M1012 31 906 64 M1014 289 927 288 M1013 510 886 453 M1014 566 926 521" stroke-width="2" opacity=".15"/>
+        </g>
+      </svg>
+    </div>
     <div class="hud" id="hud">
       <header class="topbar">
         <div class="identity" aria-label="Coastline, coastal highway free drive">
@@ -42,6 +58,7 @@
       </header>
       <section class="cluster" aria-label="Instruments">
         <div class="velocity"><output id="speed" aria-label="Speed in kilometres per hour">0</output><span class="speed-unit">km/h</span><span class="gear-wrap"><small>Gear</small><output id="gear" aria-label="Gear">N</output></span></div>
+        <div class="speed-rail" aria-hidden="true" title="Speed scale, 0–300 km/h"></div>
         <div class="trip"><span class="trip-stat"><span>Trip</span><strong><output id="distance" aria-label="Trip distance">0.0</output> km</strong></span><span class="trip-stat near-stat"><span>Near misses</span><strong><output id="nearMisses" aria-label="Near misses">0</output></strong></span></div>
       </section>
       <div class="scene-info"><svg aria-hidden="true"><use href="#i-sun"/></svg><span id="timeOfDay">Daylight</span></div>
@@ -93,6 +110,7 @@
             <label><span>Graphics</span><select id="qualitySelect"><option value="auto">Adaptive</option><option value="high">High detail</option><option value="low">Performance (3D)</option><option value="compat">Compatibility (2D)</option></select></label>
             <label><span class="setting-copy">Steering<small>Assisted follows bends.</small></span><select id="steeringSelect"><option value="assisted" selected>Assisted</option><option value="manual">Manual</option></select></label>
             <label><span>Traffic</span><select id="trafficSelect"><option value="light">Light</option><option value="normal" selected>Normal</option><option value="busy">Busy</option></select></label>
+            <label><span class="setting-copy">Cinematic effects<small>Subtle speed cues.</small></span><select id="cinematicSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
             <label><span>Time of day</span><select id="timeSelect"><option value="live">Day/night cycle</option><option value="day">Daylight</option><option value="golden">Golden hour</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
           </div>
           <button id="tiltBtn" class="menu-action tilt-action" type="button" aria-pressed="false"><svg><use href="#i-tilt"/></svg><span>Tilt steering</span></button>

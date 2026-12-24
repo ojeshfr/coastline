@@ -15,11 +15,11 @@ let canvas=$('game'); const loading=$('loading');
 let fallback=null,softwareGL=false,resolutionScale=1;const cockpitCache=new Map();
 const sim={x:roadX(0)+5.25,z:0,heading:Math.atan(roadSlope(0)),speed:0,offset:5.25,lateralSpeed:0,distance:0,nearMisses:0,impacts:0,steer:0,shake:0,nearby:0};
 let renderer,scene,camera,world,traffic,controls,vehicle,cockpit,sky,shadow,sun,ambient,headlight,headTarget,reflections;let shadowFrame=0;
-let selected='gt',cameraMode='chase',overlay=null,phase=.58,shadowMode='high',quality='high',qualityMode='auto',trafficMode='normal',timeMode='live',steeringMode='assisted',acc=0,last=0,fps=60,dtAvg=1/60,statsClock=0,qualityClock=0,toastTimer=0,pausedByHidden=false,focusReturn=null;
+let selected='gt',cameraMode='chase',overlay=null,phase=.58,shadowMode='high',quality='high',qualityMode='auto',trafficMode='normal',timeMode='live',steeringMode='assisted',cinematicMode='on',acc=0,last=0,fps=60,dtAvg=1/60,statsClock=0,qualityClock=0,toastTimer=0,pausedByHidden=false,focusReturn=null;
 let fixed=1/60,lastRaf=0,first=true,lastQualityChange=-Infinity,lastRender=-Infinity;
 let mobile=matchMedia('(pointer:coarse)').matches;const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');const cameraRig=new CameraRig();
-function readPrefs(){try{const p=JSON.parse(localStorage.getItem('coastline-v1')||'{}');if(CAR_TYPES.some(c=>c.id===p.car))selected=p.car;if(p.camera==='cockpit')cameraMode=p.camera;if(['auto','high','low','compat'].includes(p.quality))qualityMode=p.quality;if(['light','normal','busy'].includes(p.traffic))trafficMode=p.traffic;if(['live','day','golden','dusk','night'].includes(p.time))timeMode=p.time;if(p.steering==='manual')steeringMode='manual';}catch{}}
-function savePrefs(){try{localStorage.setItem('coastline-v1',JSON.stringify({car:selected,camera:cameraMode,quality:qualityMode,traffic:trafficMode,time:timeMode,steering:steeringMode}))}catch{}}
+function readPrefs(){try{const p=JSON.parse(localStorage.getItem('coastline-v1')||'{}');if(CAR_TYPES.some(c=>c.id===p.car))selected=p.car;if(p.camera==='cockpit')cameraMode=p.camera;if(['auto','high','low','compat'].includes(p.quality))qualityMode=p.quality;if(['light','normal','busy'].includes(p.traffic))trafficMode=p.traffic;if(['live','day','golden','dusk','night'].includes(p.time))timeMode=p.time;if(p.steering==='manual')steeringMode='manual';if(p.cinematic==='off')cinematicMode='off';}catch{}}
+function savePrefs(){try{localStorage.setItem('coastline-v1',JSON.stringify({car:selected,camera:cameraMode,quality:qualityMode,traffic:trafficMode,time:timeMode,steering:steeringMode,cinematic:cinematicMode}))}catch{}}
 function toast(text){const el=$('toast');el.textContent=text;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{el.textContent=''},2500)}
 function skyMesh(){
  const mat=new THREE.ShaderMaterial({
@@ -109,6 +109,7 @@ function captureRoad(){
  }catch(e){console.warn('Snapshot failed',e);toast('Snapshot unavailable in this browser');}
 }
 function setupUi(){
+ const cinematic=$('cinematicSelect');if(cinematic){cinematic.value=cinematicMode;cinematic.onchange=e=>{cinematicMode=e.target.value;cameraRig.reset();first=true;savePrefs();updateHud();};}
  $('qualitySelect').value=qualityMode;$('trafficSelect').value=trafficMode;$('timeSelect').value=timeMode;const steering=$('steeringSelect');if(steering){steering.value=steeringMode;steering.onchange=e=>{steeringMode=e.target.value;sim.heading=Math.atan(roadSlope(sim.z));sim.lateralSpeed=0;controls.clear();savePrefs();toast(steeringMode==='manual'?'Manual steering':'Assisted steering');};}
  $('garageBtn').onclick=()=>openOverlay('garage');$('pauseBtn').onclick=()=>openOverlay('pause');$('cameraBtn').onclick=toggleCamera;$('settingsBtn').onclick=()=>openOverlay('settings');
  $('driveBtn').onclick=()=>openOverlay(null);$('resetBtn').onclick=()=>{resetCar();openOverlay(null)};if($('captureBtn'))$('captureBtn').onclick=captureRoad;
@@ -139,11 +140,11 @@ function updateCamera(dt){
   if(first){camera.position.copy(camGoal);viewLook.copy(lookGoal);}else{camera.position.lerp(camGoal,ease(8,dt));viewLook.lerp(lookGoal,ease(9,dt));}
   camera.up.set(0,1,0);camera.lookAt(viewLook);first=false;
  }else{
-  cameraRig.update(camera,sim,{dt,mode:cameraMode,carHeight:vehicle.userData.height||1.25,first,reducedMotion:motionPreference.matches,aspect:camera.aspect,intensity:1});first=false;
+  cameraRig.update(camera,sim,{dt,mode:cameraMode,carHeight:vehicle.userData.height||1.25,first,reducedMotion:motionPreference.matches||cinematicMode==='off',aspect:camera.aspect,intensity:1});first=false;
  }
  sky.position.copy(camera.position);headlight.position.copy(p).addScaledVector(fwd,2);headlight.position.y+=.55;headTarget.position.copy(p).addScaledVector(fwd,38);headTarget.position.y+=.05;
 }
-function updateHud(){const kmh=Math.round(sim.speed*3.6);$('speed').textContent=kmh;$('gear').textContent=kmh<1?'N':Math.min(6,Math.floor(kmh/33)+1);$('distance').textContent=(sim.distance/1000).toFixed(2);$('nearMisses').textContent=sim.nearMisses;$('impacts').textContent=sim.impacts;$('fps').textContent=Math.round(fps);$('trafficCount').textContent=sim.nearby;const info=$('renderInfo');if(info)info.textContent=fallback?'Renderer: Compatibility 2D':('Renderer: WebGL 3D'+(softwareGL?' · Software':'')+' · '+Math.round(resolutionScale*100)+'% scale');}
+function updateHud(){const kmh=Math.round(sim.speed*3.6),style=$('driveView')?.style;style?.setProperty?.('--speed-effect',String(clamp((kmh-60)/165,0,1)**1.1));style?.setProperty?.('--speed-meter',String(clamp(kmh/300,0,1)));style?.setProperty?.('--cinematic-enabled',cinematicMode==='on'&&!motionPreference.matches?'1':'0');$('speed').textContent=kmh;$('gear').textContent=kmh<1?'N':Math.min(6,Math.floor(kmh/33)+1);$('distance').textContent=(sim.distance/1000).toFixed(2);$('nearMisses').textContent=sim.nearMisses;$('impacts').textContent=sim.impacts;$('fps').textContent=Math.round(fps);$('trafficCount').textContent=sim.nearby;const info=$('renderInfo');if(info)info.textContent=fallback?'Renderer: Compatibility 2D':('Renderer: WebGL 3D'+(softwareGL?' · Software':'')+' · '+Math.round(resolutionScale*100)+'% scale');}
 function loop(now){
  lastRaf=requestAnimationFrame(loop);const realDt=last?Math.max(.001,(now-last)/1000):1/60,dt=clamp(realDt,0,.10);last=now;
  if(!pausedByHidden&&document.visibilityState!=='hidden'){
@@ -170,7 +171,7 @@ function boot(){
  quality=qualityMode==='high'?'high':qualityMode==='low'?'low':(mobile||softwareGL)?'low':'high';
  world=fallback?{update(){},setQuality(){}}:new World(scene,quality);traffic=new Traffic(scene,trafficQuality());controls=new Controls(document);buildVehicle();setupUi();setQuality(quality);world.update(sim.z,0,phase);updateHud();if(fallback){fallback.render(sim,{trafficActors:traffic.actors,phase,cameraMode,selected});}else{updateCamera(1);renderer.render(scene,camera);}loading.hidden=true;
  // Expose read-only runtime telemetry for QA without permitting remote data collection.
- window.coastlineDebug=()=>({speed:sim.speed,distance:sim.distance,z:sim.z,x:sim.x,heading:sim.heading,nearMisses:sim.nearMisses,impacts:sim.impacts,quality,camera:cameraMode,steering:steeringMode,overlay,fps,hdCar:vehicle?.children.some(o=>o.name?.startsWith('coastline-detailed-')&&o.visible)||false,softwareGL,resolutionScale,graphics:fallback?'compatibility':'WebGL2',render:{calls:renderer?.info.render.calls||0,triangles:renderer?.info.render.triangles||0},traffic:traffic.actors.filter(a=>a.active).length});
+ window.coastlineDebug=()=>({speed:sim.speed,distance:sim.distance,z:sim.z,x:sim.x,heading:sim.heading,nearMisses:sim.nearMisses,impacts:sim.impacts,quality,camera:cameraMode,steering:steeringMode,cinematic:cinematicMode,overlay,fps,hdCar:vehicle?.children.some(o=>o.name?.startsWith('coastline-detailed-')&&o.visible)||false,softwareGL,resolutionScale,graphics:fallback?'compatibility':'WebGL2',render:{calls:renderer?.info.render.calls||0,triangles:renderer?.info.render.triangles||0},traffic:traffic.actors.filter(a=>a.active).length});
  lastRaf=requestAnimationFrame(loop);
 }
 try{boot()}catch(e){console.error(e);loading.hidden=false;loading.textContent='Coastline could not start on this browser. Try a recent Safari or Chrome with WebGL enabled.';}

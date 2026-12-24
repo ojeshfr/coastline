@@ -2,6 +2,7 @@
   color-scheme: dark;
   --ink:#eff5f2; --muted:#abbab6; --dim:#8fa39d; --mint:#b8eadc;
   --panel:#132322; --stroke:rgba(194,220,211,.2);
+  --speed-effect:0; --cinematic-enabled:1; --speed-meter:0;
   --cap: max(1.5rem,env(safe-area-inset-top));
   --foot: max(1.6rem, env(safe-area-inset-bottom));
   --left: max(1.65rem, calc(env(safe-area-inset-left) + .65rem));
@@ -15,6 +16,11 @@ body{background:#162321;color:var(--ink);font-size:1rem;-webkit-text-size-adjust
 #driveView{position:relative;isolation:isolate}
 .symbols{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
 #game{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
+/* Single, static, compositable peripheral layer. Never changes the center or captures input. */
+#speedFx{position:absolute;inset:0;pointer-events:none;opacity:calc(clamp(0,var(--speed-effect,0),1) * clamp(0,var(--cinematic-enabled,1),1));overflow:hidden;background:radial-gradient(ellipse 80% 77% at 50% 48%,transparent 48%,#001b2710 71%,#00121d72 100%)}
+.wind-streaks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.wind-streaks path{vector-effect:non-scaling-stroke}
+body:has(.overlay:not([hidden])) #speedFx{visibility:hidden}
 button,select{font:inherit;color:inherit}
 button{appearance:none;-webkit-appearance:none;border:0;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation}
 button:focus-visible,select:focus-visible{outline:3px solid #a8ffdc;outline-offset:3px}
@@ -36,9 +42,13 @@ button svg,.scene-info svg{width:1.3rem;height:1.3rem;fill:none;stroke:currentCo
 .tools{display:flex;align-items:center;padding:.19rem;gap:.12rem;border:1px solid #eef9f13b;background:#102222d9;border-radius:1rem;pointer-events:auto;box-shadow:0 3px 17px #11221e1a}
 .tools button{display:flex;align-items:center;justify-content:center;gap:.52rem;border-radius:.8rem;color:#f3f8f4;background:transparent;padding:0 .74rem;min-width:2.85rem;min-height:2.78rem;font-size:.88rem;font-weight:580}
 .tools button:active,.icon-button:active,.menu-action:active{background:#33493f}
-.cluster{position:absolute;bottom:var(--foot);left:var(--left);min-width:10.6rem;color:#f7faf5}
+.cluster{position:absolute;bottom:var(--foot);left:var(--left);min-width:13.3rem;color:#f7faf5;padding:.74rem .9rem .62rem;border:1px solid #cae2d342;border-radius:.86rem;background:linear-gradient(130deg,#122322e8,#0b1c1cd9);box-shadow:0 .32rem 1.4rem #07140f40;text-shadow:none}
+.speed-rail{height:4px;margin:.68rem 0 .16rem;background:#b5d4c137;border-radius:2px;position:relative;overflow:hidden}
+.speed-rail::before,.speed-rail::after{content:"";position:absolute;inset:0;pointer-events:none}
+.speed-rail::before{background:repeating-linear-gradient(to right,transparent 0 calc(10% - 1px),#e4fae774 calc(10% - 1px) 10%)}
+.speed-rail::after{transform:scaleX(clamp(0,var(--speed-meter,0),1));transform-origin:left center;background:#c4f5df;border-radius:2px}
 .velocity{display:flex;align-items:baseline;gap:.4rem}
-#speed{font-size:clamp(3.8rem,6.6vw,5.9rem);line-height:.85;letter-spacing:-.075em;font-weight:680;font-variant-numeric:tabular-nums}
+#speed{font-size:clamp(3.8rem,6.6vw,5.9rem);line-height:.85;letter-spacing:-.075em;font-weight:680;font-variant-numeric:tabular-nums;min-width:2.7ch;text-align:right}
 .speed-unit{font-weight:550;font-size:.9rem;letter-spacing:.02em;color:#f1f4ed}
 .gear-wrap{display:flex;align-self:center;align-items:center;gap:.36rem;margin-left:.35rem;padding:.28rem .4rem;border:1px solid #efffed5e;border-radius:.42rem;background:#0e201ad9;font-weight:600;text-shadow:none}
 .gear-wrap small{font-size:.7rem;text-transform:uppercase;letter-spacing:.045em;color:#c9dad1}
@@ -117,7 +127,8 @@ body:has(.overlay:not([hidden])) .hud{visibility:hidden}
   .tools button span{display:none}
   .tools button{min-width:2.8rem;min-height:2.8rem;padding:0}
   .tools{border-radius:.9rem}
-  .cluster{bottom:calc(var(--foot) + 4.9rem);min-width:auto}
+  .cluster{bottom:calc(var(--foot) + 4.9rem);min-width:auto;padding:.55rem .64rem .5rem}
+  .speed-rail{height:3px;margin:.45rem 0 .12rem}
   #speed{font-size:3.8rem}
   .scene-info{bottom:calc(var(--foot) + 5rem)}
   .wordmark-icon{width:2.33rem;height:1.8rem}
@@ -140,7 +151,8 @@ body:has(.overlay:not([hidden])) .hud{visibility:hidden}
 @media (max-height:530px) and (orientation:landscape){
   :root{--cap:max(.5rem,env(safe-area-inset-top));--foot:max(.5rem,env(safe-area-inset-bottom))}
   .topbar{align-items:flex-start}
-  .cluster{left:50%;transform:translateX(-50%);bottom:var(--foot);text-align:center}
+  .cluster{left:50%;transform:translateX(-50%);bottom:var(--foot);text-align:center;padding:.38rem .55rem .32rem;min-width:auto}
+  .speed-rail{height:3px;margin:.3rem 0 .08rem}
   .velocity,.trip{justify-content:center}
   #speed{font-size:2.6rem}
   .speed-unit,.trip{font-size:.76rem}
@@ -162,12 +174,15 @@ body:has(.overlay:not([hidden])) .hud{visibility:hidden}
   .setting-rows label{padding:.17rem 0}
   .diagnostics{margin:.4rem 0 .1rem}
 }
+@media (max-width:430px) and (orientation:portrait){
+  .scene-info{top:calc(var(--cap) + 3.55rem);bottom:auto}
+}
 @media (orientation:portrait){
   .garage-overlay{align-items:flex-end;justify-content:center;padding:0;background:linear-gradient(to top,#07140f55,transparent 55%)}
   .garage-panel{width:min(100%,34rem);max-height:min(53dvh,34rem);border-radius:1.25rem 1.25rem 0 0;border-bottom:0;box-shadow:0 -1rem 3rem #07110e45}
   .garage-panel .panel-foot{padding-bottom:max(.9rem,calc(env(safe-area-inset-bottom) + .28rem))}
 }
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}#speedFx{display:none!important}}
 
 #snapshotBox:not([hidden]){display:grid;gap:.45rem;padding:.5rem 0}#snapshotImage{width:100%;max-height:33dvh;object-fit:contain;border-radius:.6rem;background:#101a1c}#snapshotDownload{display:block;text-align:center;text-decoration:none;padding:.6rem 1rem;font-size:.9rem}#renderInfo{flex-basis:100%;color:var(--muted,#b6c6c8)}
 
