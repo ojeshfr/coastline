@@ -1,0 +1,34 @@
+Vehicle Collection HD — 3DAssets.dev
+
+Source: 3DAssets.dev, original generic designs. Individual asset pages mark all models CC0 1.0 Universal.
+License: https://creativecommons.org/publicdomain/zero/1.0/
+The CC0 license permits use, modification and redistribution, including commercial use, with no attribution required. Provenance is provided for transparency. Models are unmodified GLB source files; integration normalizes size, orientation and player paint at runtime.
+
+gt-hd.glb — Grand touring coupe
+  Source: https://3dassets.dev/assets/transport-collection-hd-grand-touring-coupe-b6a2a438
+  Original GLB: https://cdn.3dassets.dev/assets/18681/v1/model.glb
+  SHA-256: 12263d23607d1617754e34f97021c46f0d04b9af7c6067f31e77209cd0a05477
+  356,660 bytes
+  License: CC0 1.0 Universal
+
+sports-hd.glb — Track-prepared coupe
+  Source: https://3dassets.dev/assets/transport-collection-hd-track-coupe-80aa8ec7
+  Original GLB: https://cdn.3dassets.dev/assets/18696/v1/model.glb
+  SHA-256: 0c89b0fa3d311cc7bb85160f5196ec23e11e66905e838bb59a8acc0fd1b69e85
+  378,992 bytes
+  License: CC0 1.0 Universal
+
+sedan-hd.glb — Executive sedan
+  Source: https://3dassets.dev/assets/transport-collection-hd-executive-sedan-cfa7dfcf
+  Original GLB: https://cdn.3dassets.dev/assets/18684/v1/model.glb
+  SHA-256: 4e110f8fc8bb4ef270d08b33524349020b727b129ca94858d5030e7a75bdebaa
+  383,416 bytes
+  License: CC0 1.0 Universal
+
+suv-hd.glb — Touring SUV
+  Source: https://3dassets.dev/assets/transport-collection-hd-touring-suv-f8566c14
+  Original GLB: https://cdn.3dassets.dev/assets/18686/v1/model.glb
+  SHA-256: 790f4b97e3721c5b016b8a42bd48dff13362e98a76933f5067f807a0fdc0456a
+  366,076 bytes
+  License: CC0 1.0 Universal
+

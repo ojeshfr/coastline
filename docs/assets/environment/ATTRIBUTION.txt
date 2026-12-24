@@ -1,0 +1,37 @@
+COASTLINE ENVIRONMENT TEXTURES — Poly Haven CC0 assets
+
+These are downloadable, legally redistributable, offline copies of original
+Poly Haven textures, not remotely hotlinked. The assets are licensed CC0 1.0
+Universal: https://creativecommons.org/publicdomain/zero/1.0/
+Poly Haven's asset terms: https://polyhaven.com/license
+Attribution is voluntary and included to acknowledge the creators.
+
+clean_asphalt.webp
+  Clean Asphalt — Dimitrios Savva
+  https://polyhaven.com/a/clean_asphalt
+  Original 1K diffuse JPG verified against provider manifest; MD5 7edccb95cbf72e63889baade8455f9e5
+  Source: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clean_asphalt/clean_asphalt_diff_1k.jpg
+  Converted to WebP. Road markings and wear patterns are original Coastline code.
+
+rock_06.webp
+  Rock 06 — Rob Tuytel
+  https://polyhaven.com/a/rock_06
+  Original 1K diffuse JPG: MD5 72a5bd7c0d441c750bf9b7c97e764e33
+  Source: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_06/rock_06_diff_1k.jpg
+  Converted to WebP.
+
+coast_ground.webp
+  Composed from two CC0 diffuse textures (both original 1K JPGs, verified):
+  Coast Land Rocks 01 — Rico Cilliers (tiling/adjustments), Rob Tuytel (photography/processing)
+  https://polyhaven.com/a/coast_land_rocks_01
+  MD5 6b3c612d679da7ae8132f46e121e3d03
+  Source: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_land_rocks_01/coast_land_rocks_01_diff_1k.jpg
+  Grass Ground — Charlotte Baglioni
+  https://polyhaven.com/a/grass_ground
+  MD5 299047258586c762735b7284d3c662c3
+  Source: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_diff_1k.jpg
+  Resampled, tiled, blended, mildly desaturated and converted to WebP.
+
+All images are used as texture detail on Coastline's original procedural
+geometry. No third-party model geometry, copyrighted game rips, or runtime API
+requests are included.

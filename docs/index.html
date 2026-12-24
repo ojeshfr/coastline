@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101a1c">
+  <meta name="description" content="A coastal highway, a garage of cars, and nowhere you have to be. A 3D driving game for touch and keyboard.">
+  <title>Coastline · Free Drive</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-mark" viewBox="0 0 44 32"><path d="M3 26C5 17 13 17 21 15C29 13 33 8 33 2M11 29C14 22 19 21 27 19C35 17 40 12 41 6" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="square"/><path d="M3 14h10M6 7h13" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-garage" viewBox="0 0 24 24"><path d="M3 20V8l9-5 9 5v12M6 20V10h12v10M6 13h12M6 16h12"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13.5" r="3.3"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.5" y="4.5" width="4" height="15" fill="currentColor" stroke="none" rx="1"/><rect x="14.5" y="4.5" width="4" height="15" fill="currentColor" stroke="none" rx="1"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 9a8.4 8.4 0 1 1-.2 5M4 4v5h5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h6m5 0h5M4 12h10m5 0h1M4 18h1m5 0h10"/><circle cx="12.5" cy="6" r="2.5"/><circle cx="16.5" cy="12" r="2.5"/><circle cx="7.5" cy="18" r="2.5"/></symbol>
+    <symbol id="i-tilt" viewBox="0 0 24 24"><rect x="7.5" y="4" width="9" height="16" rx="2" transform="rotate(-20 12 12)"/><path d="M2 11a10 10 0 0 1 2.5-5m15 12a10 10 0 0 0 2.5-5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.1"/><path d="m3.5 9.5 6.6 1.6m3.8 0 6.6-1.6M12 14.1V21"/></symbol>
+    <symbol id="i-throttle" viewBox="0 0 24 24"><path d="M8 21V6a3 3 0 0 1 3-3h5v18z"/><path d="M11 7v10m2-10v10"/></symbol>
+    <symbol id="i-brake" viewBox="0 0 24 24"><path d="M5.5 8h13l1.5 8H4zM9 16v4m6-4v4M8 10.5v2.5m4-2.5v2.5m4-2.5v2.5"/></symbol>
+  </svg>
+  <main id="driveView" aria-label="Coastline driving game">
+    <canvas id="game" aria-label="Three-dimensional coastal highway" tabindex="0">This driving game needs a browser with WebGL support.</canvas>
+    <div class="hud" id="hud">
+      <header class="topbar">
+        <div class="identity" aria-label="Coastline, coastal highway free drive">
+          <svg class="wordmark-icon" aria-hidden="true"><use href="#i-mark"/></svg>
+          <div class="identity-copy"><strong>COASTLINE</strong><span>Coastal highway</span></div>
+        </div>
+        <nav class="tools" aria-label="Drive controls">
+          <button id="garageBtn" type="button" aria-label="Garage" title="Garage" aria-controls="garage"><svg><use href="#i-garage"/></svg><span>Garage</span></button>
+          <button id="cameraBtn" type="button" aria-label="Switch camera" title="Switch camera"><svg><use href="#i-camera"/></svg><span>Camera</span></button>
+          <button id="pauseBtn" type="button" aria-label="Pause drive" title="Pause drive" aria-controls="pause"><svg><use href="#i-pause"/></svg><span>Pause</span></button>
+        </nav>
+      </header>
+      <section class="cluster" aria-label="Instruments">
+        <div class="velocity"><output id="speed" aria-label="Speed in kilometres per hour">0</output><span class="speed-unit">km/h</span><span class="gear-wrap"><small>Gear</small><output id="gear" aria-label="Gear">N</output></span></div>
+        <div class="trip"><span class="trip-stat"><span>Trip</span><strong><output id="distance" aria-label="Trip distance">0.0</output> km</strong></span><span class="trip-stat near-stat"><span>Near misses</span><strong><output id="nearMisses" aria-label="Near misses">0</output></strong></span></div>
+      </section>
+      <div class="scene-info"><svg aria-hidden="true"><use href="#i-sun"/></svg><span id="timeOfDay">Daylight</span></div>
+      <div class="key-hints" aria-label="Keyboard controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> Drive</div>
+      <div class="touch-controls" id="touchControls" aria-label="Touch driving controls">
+        <div class="steering-controls">
+          <button class="touch steer" type="button" data-control="left" aria-label="Steer left"><svg class="wheel-left"><use href="#i-wheel"/></svg><span>Left</span></button>
+          <button class="touch steer" type="button" data-control="right" aria-label="Steer right"><svg class="wheel-right"><use href="#i-wheel"/></svg><span>Right</span></button>
+        </div>
+        <div class="pedal-controls">
+          <button class="touch pedal brake" type="button" data-control="brake" aria-label="Brake"><svg><use href="#i-brake"/></svg><span>Brake</span></button>
+          <button class="touch pedal gas" type="button" data-control="gas" aria-label="Accelerate"><svg><use href="#i-throttle"/></svg><span>Gas</span></button>
+        </div>
+      </div>
+    </div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <section id="garage" class="overlay garage-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="garageTitle">
+      <div class="panel garage-panel">
+        <div class="panel-head"><span class="panel-brand"><svg aria-hidden="true"><use href="#i-mark"/></svg>Coastline</span><button type="button" class="icon-button" aria-label="Close garage" data-close="garage"><svg><use href="#i-close"/></svg></button></div>
+        <div class="panel-scroll">
+          <h1 id="garageTitle">Your garage</h1>
+          <p class="intro">Choose your car for the coast road.</p>
+          <div id="carList" class="car-list" role="group" aria-label="Available cars"></div>
+        </div>
+        <div class="panel-foot"><button class="primary" id="driveBtn" type="button">Drive the coast</button></div>
+      </div>
+    </section>
+    <section id="pause" class="overlay compact-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+      <div class="panel compact-panel">
+        <div class="panel-head"><span class="panel-brand"><svg aria-hidden="true"><use href="#i-mark"/></svg>Coastline</span><button type="button" class="icon-button" aria-label="Close pause menu" data-close="pause"><svg><use href="#i-close"/></svg></button></div>
+        <div class="panel-scroll"><h2 id="pauseTitle">Drive paused</h2><p class="intro">Pick up where you left off.</p>
+          <div class="session-stat"><span>Impacts this drive</span><output id="impacts" aria-label="Impacts this drive">0</output></div>
+          <div class="menu-list">
+            <button id="settingsBtn" class="menu-action" type="button" aria-controls="settings"><svg><use href="#i-settings"/></svg>Drive settings</button>
+            <button id="captureBtn" class="menu-action" type="button"><svg><use href="#i-camera"/></svg>Capture road snapshot</button>
+            <div id="snapshotBox" hidden><img id="snapshotImage" alt="Captured road scene"><a id="snapshotDownload" class="primary" download="coastline.png">Download snapshot</a></div>
+            <button id="resetBtn" class="menu-action" type="button"><svg><use href="#i-reset"/></svg>Reset car to road</button>
+          </div>
+        </div>
+        <div class="panel-foot"><button class="primary" type="button" data-close="pause">Resume drive</button></div>
+      </div>
+    </section>
+    <section id="settings" class="overlay compact-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="panel compact-panel">
+        <div class="panel-head"><span class="panel-brand"><svg aria-hidden="true"><use href="#i-mark"/></svg>Coastline</span><button type="button" class="icon-button" aria-label="Close drive settings" data-close="settings"><svg><use href="#i-close"/></svg></button></div>
+        <div class="panel-scroll">
+          <h2 id="settingsTitle">Drive settings</h2>
+          <div class="setting-rows">
+            <label><span>Graphics</span><select id="qualitySelect"><option value="auto">Adaptive</option><option value="high">High detail</option><option value="low">Performance (3D)</option><option value="compat">Compatibility (2D)</option></select></label>
+            <label><span class="setting-copy">Steering<small>Assisted follows bends.</small></span><select id="steeringSelect"><option value="assisted" selected>Assisted</option><option value="manual">Manual</option></select></label>
+            <label><span>Traffic</span><select id="trafficSelect"><option value="light">Light</option><option value="normal" selected>Normal</option><option value="busy">Busy</option></select></label>
+            <label><span>Time of day</span><select id="timeSelect"><option value="live">Day/night cycle</option><option value="day">Daylight</option><option value="golden">Golden hour</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
+          </div>
+          <button id="tiltBtn" class="menu-action tilt-action" type="button" aria-pressed="false"><svg><use href="#i-tilt"/></svg><span>Tilt steering</span></button>
+          <div class="diagnostics"><span id="renderInfo">Renderer: WebGL 3D</span><span>Framerate <output id="fps">–</output> fps</span><span>Traffic <output id="trafficCount">0</output></span></div>
+        </div>
+        <div class="panel-foot"><button class="primary" type="button" data-close="settings">Done</button></div>
+      </div>
+    </section>
+    <div id="loading" class="loading" role="status"><svg aria-hidden="true"><use href="#i-mark"/></svg><span>Preparing the coast…</span></div>
+    <noscript><div class="no-script">Enable JavaScript to drive Coastline.</div></noscript>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
