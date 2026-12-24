@@ -1,0 +1,40 @@
+COASTLINE — originally sourced CC0 landscape and architecture assets
+Creative Commons Zero 1.0 Universal — https://creativecommons.org/publicdomain/zero/1.0/
+Source license: https://polyhaven.com/license
+Redistribution authorized by CC0; no third-party game model or ripped assets.
+
+Mountain side (Mountainside) — Dario Barresi (photography), Rico Cilliers (processing)
+https://polyhaven.com/a/mountainside
+Official file manifest: https://api.polyhaven.com/files/mountainside
+https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/mountainside/mountainside_1k.gltf
+  Source bytes 2776; published MD5 3f809d8a668166c764f665dabe25af12 (verified)
+https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/mountainside/mountainside.bin
+  Source bytes 4409280; published MD5 a4ac37444e3313bd9f9ff459eb71418d (verified)
+https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mountainside/mountainside_diff_1k.jpg
+  Source bytes 942046; published MD5 ab12251ec12488e2a0cf2a213d52bd7d (verified)
+https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mountainside/mountainside_nor_gl_1k.jpg
+  Source bytes 1240239; published MD5 95e78f9ae70da41e11ebe1489468e11d (verified)
+https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mountainside/mountainside_arm_1k.jpg
+  Source bytes 791031; published MD5 543f19bc3f3cd4f7b08dddedd1824cec (verified)
+
+White Plaster Rough 01 — Rob Tuytel
+https://polyhaven.com/a/white_plaster_rough_01
+Official file manifest: https://api.polyhaven.com/files/white_plaster_rough_01
+https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_plaster_rough_01/white_plaster_rough_01_diff_1k.jpg
+  Source bytes 628421; published MD5 c0964b0628920619f0364f19f2d9973d (verified)
+
+Roof Tiles — Stephan Seeliger
+https://polyhaven.com/a/roof_tiles
+Official file manifest: https://api.polyhaven.com/files/roof_tiles
+https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/roof_tiles/roof_tiles_diff_1k.jpg
+  Source bytes 1105673; published MD5 525e8cac13027e36f47844f3240fdde8 (verified)
+
+mountainside-hero.glb
+Blender Decimate 153472 source triangles to 9200; retains scanned UVs, normals; local JPEG diffuse/GL-normal resized to 768, ARM to 512; instanced High-only original placement and material edge blend.
+  Local bytes 915344; SHA-256 cf0f6ed7b04efff395bfef2e3b11d4ccb887b5895c6118a1be0157e3ba2ee3d3
+coastal-plaster.webp
+Diffuse resized 512x512, WebP q88, physically scaled 1m; original color normalization in shared material.
+  Local bytes 73902; SHA-256 6b9f4d095df20b0adda96ec36910782221f91b42424fb07c9d43d2e0ac9a4182
+coastal-roof.webp
+Diffuse resized 768x768, WebP q88, physically scaled 2m on roof slope; original color normalization in shared material.
+  Local bytes 200940; SHA-256 23b84d066ae110dff559feab04d655e737249f768f5dbcb675ba674e0a01f403

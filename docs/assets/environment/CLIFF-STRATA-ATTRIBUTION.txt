@@ -1,0 +1,36 @@
+COASTLINE desktop High cliff surface — original derived texture set
+CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+Poly Haven official asset license: https://polyhaven.com/license
+
+Cliff Side: https://polyhaven.com/a/cliff_side
+Dario Barresi and James Ray Cock (photography); Jenelle van Heerden (processing)
+Official metadata: https://api.polyhaven.com/files/cliff_side
+Diffuse 1K JPG: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/cliff_side/cliff_side_diff_1k.jpg
+859,756 bytes, MD5 a64986e5f858e4f8df30f0394ededd78
+GL normal 1K PNG: https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/cliff_side/cliff_side_nor_gl_1k.png
+5,658,685 bytes, MD5 f25f9ba54ba35d00a83367b79e03b7ca
+Physical source width 1.8m.
+
+Lichen Rock: https://polyhaven.com/a/lichen_rock
+Rico Cilliers (author)
+Official metadata: https://api.polyhaven.com/files/lichen_rock
+Diffuse 1K JPG: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/lichen_rock/lichen_rock_diff_1k.jpg
+1,070,311 bytes, MD5 453cc496091c1be83d0151249c97cecd
+GL normal 1K PNG: https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/lichen_rock/lichen_rock_nor_gl_1k.png
+5,926,665 bytes, MD5 94894d88e77d88090f617be070ce9ed8
+Physical source width 2m.
+
+Original Coastline derivative: linear-light color grading toward grey coastal
+rock; periodic photo-lichen patch mask; blend matching source GL tangent
+normals in vector space, re-normalize, non-color lossless WebP normals.
+No other input assets and no scraped reference game assets/code.
+Files:
+cliff-strata-albedo.webp (1024x1024 RGB WebP, 262,276 bytes)
+SHA256 8c3b279a3c4f5836b6e44f8269daa84e78ec1d8964eb900c46f1f344c97076e4
+cliff-strata-normal.webp (768x768 RGB lossless WebP, 1,086,288 bytes)
+SHA256 8448ddd57e2d872ee97f17f5b7300d459c47f55b99940735ba0886c6f3984011
+
+High-only asynchronous paired decode; no additional Low requests or texture
+samples. Fall back to existing high terrain photographic/procedural materials
+if either asset fails. Texture projection uses original world surface, not a
+baked rendering or protected photo of Strada.
