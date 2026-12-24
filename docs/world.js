@@ -326,7 +326,7 @@ mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:
 export class World{
  constructor(scene,quality='high'){
  this.scene=scene;this.quality=quality;this.tiles=new Map();
- this._disposed=false;this._roadRequested=false;this._terrainRequested=false;this._photoAttached=false;
+ this._disposed=false;this._roadRequested=false;this._terrainRequested=false;this._photoAttached=false;this._foliageRequested=false;this._foliagePhotoAttached=false;
  this._assetTextures=new Set();this._photoUniforms={uCoastRock:{value:null},uCoastGround:{value:null},uCoastPhotoMix:{value:0}};this.root=new THREE.Group();this.root.name='Coastal road and Highlands';scene.add(this.root);
  this.roadMap=asphalt();this.foliageMap=floraAtlas();this.signMap=signTexture();
  this.foamMat=foamMaterial();this.roadMat=new THREE.MeshLambertMaterial({map:this.roadMap,color:this.roadMap?0xe4e4df:0x535657});this.landMat=landMaterial(this._photoUniforms);this.landMatLow=new THREE.MeshLambertMaterial({vertexColors:true});this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});
@@ -343,7 +343,7 @@ export class World{
  this.waterGeoLow.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
  this.waterMat=waterMaterial();this.waterMatLow=new THREE.MeshBasicMaterial({vertexColors:true,color:0xffffff});
  this.water=new THREE.Mesh(quality==='low'?this.waterGeoLow:wg,quality==='low'?this.waterMatLow:this.waterMat);this.water.position.y=WATER;this.water.name='Pacific swell';this.root.add(this.water);
- this.obj=new THREE.Object3D();this.col=new THREE.Color();this.elapsed=0;this.zone=Infinity;this.sun=null;this._configureQuality();this.update(0,0,.57);this._loadRoadPhoto();if(this.quality==='high')this._loadTerrainPhotos();
+ this.obj=new THREE.Object3D();this.col=new THREE.Color();this.elapsed=0;this.zone=Infinity;this.sun=null;this._configureQuality();this.update(0,0,.57);this._loadRoadPhoto();this._loadFoliagePhoto();if(this.quality==='high')this._loadTerrainPhotos();
  }
  _loadRoadPhoto(){
   if(this._roadRequested||this._disposed||!this.roadMap||typeof document==='undefined')return;
@@ -353,6 +353,17 @@ export class World{
   loader.load(new URL('./assets/environment/clean_asphalt.webp',import.meta.url).href,img=>{
     if(this._disposed)return;
     try{const real=asphalt(img);if(!real||this._disposed){real?.dispose();return;}this.roadMap.image=real.image;this.roadMap.needsUpdate=true;real.dispose();this._photoAttached=true;}catch{/* original atlas remains */}
+  },undefined,()=>{});
+ }
+ _loadFoliagePhoto(){
+  if(this._foliageRequested||this._disposed||!this.foliageMap||typeof document==='undefined')return;
+  this._foliageRequested=true;
+  // Identical atlas layout and existing texture object: no additional samplers
+  // or tree instances. The hand-painted atlas remains the instant fallback.
+  const loader=new THREE.ImageLoader();
+  loader.load(new URL('./assets/environment/foliage-atlas.webp',import.meta.url).href,img=>{
+   if(this._disposed||(img.naturalWidth||img.width)!==1536||(img.naturalHeight||img.height)!==768)return;
+   this.foliageMap.image=img;this.foliageMap.needsUpdate=true;this._foliagePhotoAttached=true;
   },undefined,()=>{});
  }
  _loadTerrainPhotos(){

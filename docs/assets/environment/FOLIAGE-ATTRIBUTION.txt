@@ -1,0 +1,35 @@
+COASTLINE PHOTOGRAPHIC FOLIAGE ATLAS
+This local RGBA atlas is an original composition of CC0 scanned branch and grass
+texture islands. No full external tree models, game rips, or runtime external
+requests are used.
+
+Original assets by Rico Cilliers (modeling) and Rob Tuytel (photography),
+published on Poly Haven under CC0 1.0 Universal.
+License: https://polyhaven.com/license
+CC0: https://creativecommons.org/publicdomain/zero/1.0/
+
+Pine Tree 01:
+https://polyhaven.com/a/pine_tree_01
+1K twig diffuse JPG:
+https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_twig_diff_1k.jpg
+MD5 b6e5f4e8c228c275e5ff75cb165c2e1f (510932 bytes)
+1K twig alpha PNG:
+https://dl.polyhaven.org/file/ph-assets/Models/png/1k/pine_tree_01/pine_tree_01_twig_alpha_1k.png
+MD5 641911a5a3f543911dad04ebb26e7bca (351928 bytes)
+
+Grass Medium 01:
+https://polyhaven.com/a/grass_medium_01
+1K diffuse JPG:
+https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/grass_medium_01/grass_medium_01_diff_1k.jpg
+MD5 6b18ed50d776fd20c1304d9994bd764e (395673 bytes)
+1K alpha PNG:
+https://dl.polyhaven.org/file/ph-assets/Models/png/1k/grass_medium_01/grass_medium_01_alpha_1k.png
+MD5 6b5b251ef1ca9a69ab9f49def66d758a (648718 bytes)
+1K dry diffuse JPG:
+https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/grass_medium_01/grass_medium_01_dry_diff_1k.jpg
+MD5 df1e82fec31268ecee8c17757115ba32 (423096 bytes)
+
+Derivative: original layered tree silhouettes, masked needle/grass UV islands,
+color adjustment, authored trunks, transparent alpha, padded eight-slot
+1536 x 768 WebP. License CC0; attribution provided voluntarily.
+Local foliage-atlas.webp: 406356 bytes, SHA256 a5e933cebeb47e4c005898972cd034c3d5fe50d91d47cebac7bf8e5d934959c4
