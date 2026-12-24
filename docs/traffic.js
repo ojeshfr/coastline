@@ -109,8 +109,10 @@ export class Traffic {
     this.scene=scene; this.actors=[]; this.pool=this.actors;
     this._seed=0x3458aba1; this._count=0; this._ready=false; this._z=0;
     this._prevX=0; this._prevZ=0; this._playerValid=false; this._lastImpact=-10; this._time=0;
+    this._prevPlayerSide=.915;this._prevPlayerLong=2.24;
     this._result={collision:false,nearby:0,nearMisses:0};
-    this._ghost={x:0,y:0,z:0,speed:0,heading:0,roadSpeed:0,predOffset:0};
+    this._ghost={x:0,y:0,z:0,speed:0,heading:0,roadSpeed:0,predOffset:0,
+      drift:false,sideHalf:.915,longHalf:2.24,laneMargin:1.96,scoreAllowed:true};
     this._shadows=contactShadows(scene);
     this._shadowMatrix=this._shadows?new THREE.Matrix4():null;
     this._shadowScale=this._shadows?new THREE.Vector3():null;
@@ -196,6 +198,7 @@ export class Traffic {
   reset(playerZ=0) {
     this._ready=true;this._playerValid=false;this._z=Number.isFinite(playerZ)?playerZ:0;
     this._time=0;this._lastImpact=-10;this._seed=0x237a9037;
+    this._prevPlayerSide=.915;this._prevPlayerLong=2.24;
     for(let i=0;i<this.actors.length;i++){this.actors[i].active=false;this.actors[i].model.visible=false;}
     for(let i=0;i<this._count;i++) {
       // Near traffic is visible straight away, but never drops on the driver's nose.
@@ -251,8 +254,8 @@ export class Traffic {
     }
     // A player straddling the lane marking occupies both lanes, including a
     // short projected lateral path. No gap magically opens at the stripe.
-    if(LANES[lane]>min(poff,p.predOffset)-1.96&&LANES[lane]<max(poff,p.predOffset)+1.96) {
-      const d=(p.z-a.z)*a.dir*metric,b=(a.length+4.55)*0.5, pv=-a.dir*p.roadSpeed;
+    if(LANES[lane]>min(poff,p.predOffset)-p.laneMargin&&LANES[lane]<max(poff,p.predOffset)+p.laneMargin) {
+      const d=(p.z-a.z)*a.dir*metric,b=p.drift?a.length*.5+max(2.275,p.longHalf):(a.length+4.55)*.5,pv=-a.dir*p.roadSpeed;
       if(d>=0&&d-b<front){front=d-b;frontV=pv;}
       if(d<0&&-d-b<rear){rear=-d-b;rearV=pv;}
     }
@@ -328,7 +331,22 @@ export class Traffic {
     const poff=p.x-roadX(p.z),slope=roadSlope(p.z),grade=roadGrade(p.z);
     const norm=1/roadMetric(p.z),upNorm=1/Math.hypot(1,grade);
     const tangent=Math.atan(slope);p.heading=Number.isFinite(player.heading)?player.heading:tangent;
-    const sy=Math.sin(p.heading),cy=Math.cos(p.heading),headingNorm=1/Math.hypot(1,grade*cy);
+    p.drift=player.driftActive===true;
+    const travelHeading=p.drift&&Number.isFinite(player.velocityHeading)?player.velocityHeading:p.heading;
+    // Use the physical velocity direction, not the nose of a sideways car.
+    const sy=Math.sin(travelHeading),cy=Math.cos(travelHeading),headingNorm=1/Math.hypot(1,grade*cy);
+    p.sideHalf=.915;p.longHalf=2.24;p.laneMargin=1.96;p.scoreAllowed=true;
+    if(p.drift){
+      const a=angle(p.heading-tangent),s=abs(Math.sin(a)),c=abs(Math.cos(a));
+      // Conservative road-frame bounds of the rotated body, retained over
+      // the swept step. Legacy modes keep the existing collision dimensions.
+      p.sideHalf=max(.915,.915*c+2.24*s);p.longHalf=max(2.24,2.24*c+.915*s);
+      p.laneMargin=1.96+max(0,p.sideHalf-.915);
+      // Deliberate spins/handbrake slides do not widen a near-miss reward
+      // window. Ordinary clean passes in Sport still use the normal scoring.
+      p.scoreAllowed=abs(Number.isFinite(player.slipAngle)?player.slipAngle:0)<.15&&
+        (Number.isFinite(player.handbrake)?player.handbrake:0)<.20;
+    }
     // Dot product between player surface-aligned forward and the shared road
     // tangent. This correctly projects diagonal steering even on an incline.
     p.roadSpeed=p.speed*cap((slope*sy+(1+grade*grade)*cy)*norm*headingNorm,0,1);
@@ -398,7 +416,14 @@ export class Traffic {
       const along=(zc+slope*dx+grade*dy)*norm;
       if(abs(along)<65)out.nearby++;
       if(a.haveRelative&&this._playerValid){
-        const w=(a.width+1.83)*0.5-0.14,h=(a.length+4.48)*0.5-0.25;
+        const scoreWidth=(a.width+1.83)*.5-.14;let w=scoreWidth,h=(a.length+4.48)*.5-.25;
+        if(p.drift){
+          const da=angle(a.yaw-tangent),as=abs(Math.sin(da)),ac=abs(Math.cos(da));
+          const actorSide=max(a.width*.5,a.width*.5*ac+a.length*.5*as);
+          const actorLong=max(a.length*.5,a.length*.5*ac+a.width*.5*as);
+          w=actorSide+max(p.sideHalf,this._prevPlayerSide)-.14;
+          h=actorLong+max(p.longHalf,this._prevPlayerLong)-.25;
+        }
         if(abs(along)<24 || abs(a.lastLong)<24 || along*a.lastLong<0) {
           const touching=sweptBox(a.lastSide,a.lastLong,side,along,w,h);
           if(touching){
@@ -411,7 +436,7 @@ export class Traffic {
           if(!a.counted&&(a.lastLong<0)!==(along<0)){
             const k=cap(-a.lastLong/(along-a.lastLong),0,1);
             const cross=abs(a.lastSide+(side-a.lastSide)*k);
-            if(!a.touched&&p.speed>8&&cross>w+0.10&&cross<w+1.3)out.nearMisses++;
+            if(!a.touched&&p.scoreAllowed&&p.speed>8&&cross>w+.10&&cross<scoreWidth+1.3)out.nearMisses++;
             a.counted=true;
           }
         } else a.touch=false;
@@ -419,6 +444,7 @@ export class Traffic {
       a.lastSide=side;a.lastLong=along;a.haveRelative=true;
     }
     this._prevX=p.x;this._prevZ=p.z;this._playerValid=true;
+    this._prevPlayerSide=p.sideHalf;this._prevPlayerLong=p.longHalf;
     this._syncShadows();this._syncIndicators();
     return out;
   }

@@ -4,7 +4,7 @@ const KEY = { ArrowLeft:"left", KeyA:"left", ArrowRight:"right", KeyD:"right",
 const FALLBACK = { ArrowLeft:"ArrowLeft", ArrowRight:"ArrowRight", ArrowUp:"ArrowUp",
   ArrowDown:"ArrowDown", " ":"Space", Spacebar:"Space", Enter:"Enter",
   a:"KeyA", d:"KeyD", w:"KeyW", s:"KeyS" };
-const NAMES = ["left","right","gas","brake"];
+const NAMES = ["left","right","gas","brake","handbrake"];
 const clamp = (v,lo,hi) => Math.max(lo, Math.min(hi,v));
 const RAD = Math.PI/180;
 
@@ -15,7 +15,7 @@ export class Controls {
     this.win = this.doc.defaultView;
     this._buttons = [...root.querySelectorAll("[data-control]")]
       .filter(b => NAMES.includes(b.dataset.control));
-    this.active = true;
+    this.active = true; this.handbrakeEnabled = false;
     this.tiltEnabled = false;
     this._cal = null; this._angle = null; this._roll = 0; this._tiltAt = -Infinity;
     this._keys = new Map(); this._pointers = new Map(); this._pulses = new Map();
@@ -32,7 +32,7 @@ export class Controls {
           e.metaKey || e.ctrlKey || e.altKey || !this._inside(e.target)) return;
       const el = e.target?.closest?.("input,select,textarea,[contenteditable]:not([contenteditable=false]),button,a[href],[role=button]");
       const code = keyCode(e);
-      let action = KEY[code];
+      let action = code==="Space"&&this.handbrakeEnabled?"handbrake":KEY[code];
       if (el) {
         if (el.matches("input,select,textarea,[contenteditable]:not([contenteditable=false])")) return;
         // Native UI buttons retain Space/Enter activation.
@@ -41,7 +41,7 @@ export class Controls {
           action = el.dataset.control;
         }
       }
-      if (!NAMES.includes(action)) return;
+      if (!NAMES.includes(action)||(action==="handbrake"&&!this.handbrakeEnabled)) return;
       e.preventDefault();
       if (!this._keys.has(code)) { this._keys.set(code,action); this._paint(); }
     },{passive:false});
@@ -58,7 +58,7 @@ export class Controls {
     for (const b of this._buttons) {
       b.style.touchAction="none";
       on(b,"pointerdown",e => {
-        if (!this.active || this.doc.hidden || b.disabled ||
+        if (!this.active || this.doc.hidden || b.disabled || (b.dataset.control==="handbrake"&&!this.handbrakeEnabled) ||
             (e.pointerType === "mouse" && e.button !== 0)) return;
         e.preventDefault(); // Do not scroll or move keyboard focus to a pedal.
         this._pointers.set(e.pointerId,b);
@@ -69,7 +69,7 @@ export class Controls {
       on(b,"contextmenu",e => e.preventDefault());
       // VoiceOver/keyboard activation without low-level key or pointer events.
       on(b,"click",e => {
-        if (e.detail !== 0 || !this.active || b.disabled || this.doc.hidden) return;
+        if (e.detail !== 0 || !this.active || b.disabled || this.doc.hidden || (b.dataset.control==="handbrake"&&!this.handbrakeEnabled)) return;
         const ctl=b.dataset.control;
         this.win.clearTimeout(this._pulses.get(ctl));
         this._pulses.set(ctl, this.win.setTimeout(() => {
@@ -103,11 +103,14 @@ export class Controls {
     }
   }
   sample() {
-    if (!this.active || this.doc.hidden || this._disposed) return {steer:0,gas:0,brake:0};
+    if (!this.active || this.doc.hidden || this._disposed) return {steer:0,gas:0,brake:0,handbrake:0};
     const left=this._down("left"),right=this._down("right");
     const tilt=this.tiltEnabled && this._now()-this._tiltAt<800 ? this._roll : 0;
     return { steer:left||right ? Number(right)-Number(left) : tilt,
-      gas:Number(this._down("gas")), brake:Number(this._down("brake")) };
+      gas:Number(this._down("gas")), brake:Number(this._down("brake")), handbrake:Number(this.handbrakeEnabled&&this._down("handbrake")) };
+  }
+  setHandbrakeEnabled(enabled) {
+    if(this.handbrakeEnabled!==Boolean(enabled)){this.handbrakeEnabled=Boolean(enabled);this.clear();}
   }
   setActive(active) {
     if (this.active !== Boolean(active)) { this.active=Boolean(active); this.clear(); }

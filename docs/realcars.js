@@ -673,7 +673,7 @@ export function detailedCarStatus(group) {
 }
 
 export function updateDetailedCar(group, {
-  speed = 0, steer = 0, dt = 0, brake = false,
+  speed = 0, steer = 0, wheelSteer, dt = 0, brake = false,
   acceleration = 0, lateralAcceleration = 0, suspensionActive = false,
 } = {}) {
   const state = cars.get(group);
@@ -684,7 +684,7 @@ export function updateDetailedCar(group, {
   for (const w of state.detail.wheels) {
     // In +Z source coordinates the wheel roll sign is positive when moving forward.
     w.angle = (w.angle + safeSpeed * safeDt / w.radius) % tau;
-    yawQ.setFromAxisAngle(yAxis, w.front ? -safeSteer * 0.36 : 0);
+    yawQ.setFromAxisAngle(yAxis, w.front ? (Number.isFinite(wheelSteer)?-Math.max(-.55,Math.min(.55,wheelSteer)):-safeSteer * 0.36) : 0);
     rollQ.setFromAxisAngle(xAxis, w.angle);
     w.node.quaternion.copy(w.base).multiply(yawQ).multiply(rollQ);
   }

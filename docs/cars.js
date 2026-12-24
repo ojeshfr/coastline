@@ -161,8 +161,8 @@ export function createCar(typeId='gt',tint,opts={}){
  if(!traffic)for(let [x,y,z] of spec.locs){let w=mesh(x<0?spec.wheelL:spec.wheel,material('trim'),'alloy wheel');let pivot=new THREE.Group();pivot.position.set(x,y,z);pivot.add(w);o.add(pivot);o.userData.wheels.push(w);}
  return o;
 }
-export function updateCarVisual(o,{speed=0,steer=0,dt=0,brake=false}={}){
- let wheels=o.userData.wheels||[],d=DATA[o.userData.typeId]||DATA.gt;for(let i=0;i<wheels.length;i++){let w=wheels[i];w.rotation.x=(w.rotation.x-speed*dt/d.r)%(2*Math.PI);if(i<2)w.parent.rotation.y=-steer*.36;}
+export function updateCarVisual(o,{speed=0,steer=0,wheelSteer,dt=0,brake=false}={}){
+ let wheels=o.userData.wheels||[],d=DATA[o.userData.typeId]||DATA.gt;for(let i=0;i<wheels.length;i++){let w=wheels[i];w.rotation.x=(w.rotation.x-speed*dt/d.r)%(2*Math.PI);if(i<2)w.parent.rotation.y=Number.isFinite(wheelSteer)?-Math.max(-.55,Math.min(.55,wheelSteer)):-steer*.36;}
  if(o.userData.tailLights)o.userData.tailLights.material=material(brake?'brake':'tail');
 }
 // Camera-local: anchor to camera at (0,0,0) with its normal Three.js −Z forward.
