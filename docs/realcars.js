@@ -21,6 +21,62 @@ const yAxis = new THREE.Vector3(0, 1, 0);
 const yawQ = new THREE.Quaternion();
 const rollQ = new THREE.Quaternion();
 const tau = Math.PI * 2;
+// Radians per m/s², maximum radians, and exponential settling rate (1/s).
+// Stiffer sports suspension responds less than the sedan or taller SUV.
+const SUSPENSION = {
+  gt:    {pitchGain: .0029, rollGain: .0045, pitchMax: .030, rollMax: .038, rate: 8.0},
+  apex:  {pitchGain: .0019, rollGain: .0030, pitchMax: .022, rollMax: .030, rate: 9.0},
+  sedan: {pitchGain: .0034, rollGain: .0055, pitchMax: .035, rollMax: .045, rate: 7.5},
+  suv:   {pitchGain: .0045, rollGain: .0068, pitchMax: .040, rollMax: .050, rate: 6.5},
+};
+const signedLimit = (n, max) => Math.max(-max, Math.min(max, n));
+
+function createBodyRig(wheels, asset, id) {
+  if (wheels.length !== 4) return null;
+  const host = wheels[0].node.parent;
+  if (!host || wheels.some(w => w.node.parent !== host)) return null;
+  const wheelNodes = new Set(wheels.map(w => w.node));
+  const panels = host.children.filter(node => !wheelNodes.has(node));
+  if (!panels.length || panels.some(n => !n.isMesh)) return null;
+  const group = new THREE.Group();
+  group.name = 'coastline-body-suspension';
+  // Approximate centre of mass above the axle. Wheels remain direct children
+  // of host, so body movement cannot change wheel positions, steering or grip.
+  const axleY = wheels.reduce((sum, w) => sum + w.node.position.y, 0) / 4;
+  group.position.set(0, axleY + .13 * asset.size.y, 0);
+  host.add(group);
+  for (const panel of panels) {
+    panel.position.sub(group.position);
+    group.add(panel);
+  }
+  return {group, pitch: 0, roll: 0, profile: SUSPENSION[id] || SUSPENSION.gt};
+}
+
+function neutralBody(body) {
+  if (!body) return;
+  body.pitch = 0;
+  body.roll = 0;
+  body.group.rotation.set(0, 0, 0);
+}
+
+function animateBody(body, acceleration, lateralAcceleration, dt, active) {
+  if (!body) return;
+  if (!active) {
+    neutralBody(body);
+    return;
+  }
+  const cfg = body.profile;
+  const a = Number.isFinite(acceleration) ? acceleration : 0;
+  const lateral = Number.isFinite(lateralAcceleration) ? lateralAcceleration : 0;
+  // Asset nose +Z: positive forward acceleration lifts its nose. A turn
+  // toward game +X compresses the outside (asset +X) side of the body.
+  const targetPitch = signedLimit(-a * cfg.pitchGain, cfg.pitchMax);
+  const targetRoll = signedLimit(-lateral * cfg.rollGain, cfg.rollMax);
+  const k = 1 - Math.exp(-cfg.rate * dt);
+  body.pitch += (targetPitch - body.pitch) * k;
+  body.roll += (targetRoll - body.roll) * k;
+  body.group.rotation.set(body.pitch, 0, body.roll);
+}
 
 // The licensed meshes have only position/normal data, not authored UVs. Append
 // small original registration details to their existing trim batches instead
@@ -177,7 +233,10 @@ function stateFor(group) {
 
 function switchVisual(state) {
   const on = !!(state.wanted && state.detail);
-  if (state.detail) state.detail.root.visible = on;
+  if (state.detail) {
+    state.detail.root.visible = on;
+    if (!on) neutralBody(state.detail.body);
+  }
   for (const [node, visible] of state.originals) node.visible = on ? false : visible;
   return on;
 }
@@ -274,8 +333,9 @@ function build(group, id, asset) {
     node.castShadow = mat.name === 'paint';
     node.receiveShadow = mat.name === 'paint' || mat.name === 'rubber';
   });
+  const body = createBodyRig(wheels, asset, id);
   root.visible = false;
-  return {root, wheels, tailLamps, ownedMaterials, triangles: asset.triangles, meshes: asset.meshes};
+  return {root, body, wheels, tailLamps, ownedMaterials, triangles: asset.triangles, meshes: asset.meshes};
 }
 
 /**
@@ -338,7 +398,10 @@ export function setDetailedCarVisible(group, visible) {
   return switchVisual(state);
 }
 
-export function updateDetailedCar(group, {speed = 0, steer = 0, dt = 0, brake = false} = {}) {
+export function updateDetailedCar(group, {
+  speed = 0, steer = 0, dt = 0, brake = false,
+  acceleration = 0, lateralAcceleration = 0, suspensionActive = false,
+} = {}) {
   const state = cars.get(group);
   if (!state?.detail?.root.visible) return;
   const safeDt = Math.min(0.25, Math.max(0, Number.isFinite(dt) ? dt : 0));
@@ -351,6 +414,7 @@ export function updateDetailedCar(group, {speed = 0, steer = 0, dt = 0, brake = 
     rollQ.setFromAxisAngle(xAxis, w.angle);
     w.node.quaternion.copy(w.base).multiply(yawQ).multiply(rollQ);
   }
+  animateBody(state.detail.body, acceleration, lateralAcceleration, safeDt, !!suspensionActive);
   for (const lamp of state.detail.tailLamps) lamp.emissiveIntensity = brake ? 2.4 : 0.5;
 }
 
