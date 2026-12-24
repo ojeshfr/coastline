@@ -168,26 +168,25 @@ export function updateCarVisual(o,{speed=0,steer=0,dt=0,brake=false}={}){
 // Camera-local: anchor to camera at (0,0,0) with its normal Three.js −Z forward.
 // Full windshield remains transparent; dashboard & instrument panel occupy bottom ~25%.
 export function createCockpit(typeId='gt'){
- const d=DATA[typeId]||DATA.gt, isTall=typeId==='suv'||typeId==='van', g=new THREE.Group(),b=new Batch(),a=new Batch(),gl=new Batch(),lit=new Batch();
- g.name='Cabin / '+typeId;let y=-.28,z=-.63,dx=0,dy=-.22,dz=-.51;
- b.q([-.77,y,z],[.79,y,z],[.75,-.19,-.93],[-.70,-.19,-.93],isTall?'#454846':'#323d40',[0,1,0]);
- b.q([-.77,y,z],[.79,y,z],[.70,-.55,-.55],[-.69,-.55,-.55],'#202d32',[0,.3,1]);
- // Lower windshield corners and A-pillars frame the view without crossing its centre.
- for(let s of [-1,1]){let p=s<0?-.53:.82;b.tube([p,-.31,-.67],[p*1.63,.47,-.65],.038,'#414b4d',7);}
+ const isTall=typeId==='suv'||typeId==='van',g=new THREE.Group(),b=new Batch(),a=new Batch(),gl=new Batch(),wheel=new Batch(),wr=isTall?.128:.116;
+ g.name='Cabin / '+typeId;
+ b.q([-.77,-.29,-.63],[.79,-.29,-.63],[.75,-.24,-.93],[-.70,-.24,-.93],isTall?'#454846':'#323d40',[0,1,0]);
+ b.q([-.77,-.29,-.63],[.79,-.29,-.63],[.70,-.55,-.55],[-.69,-.55,-.55],'#202d32',[0,.3,1]);
+ for(let sign of [-1,1]){let x=sign*.70;b.tube([x,-.31,-.67],[x*1.50,.47,-.65],.025,'#414b4d',7);}
  a.box(.43,-.266,-.635,.32,.015,.010,'#859898');
- b.box(.30,-.256,-.657,.22,.076,.012,'#19292f');gl.box(.30,-.255,-.647,.20,.056,.005,'#425e69');
- for(let i=0;i<7;i++) a.box(.222+i*.022,-.253+.005*Math.cos(i),-.642,.013,.003,.004,'#acb7b2');
- b.box(.10,.27,-.70,.15,.044,.019,'#1e292d');gl.box(.10,.27,-.686,.134,.031,.006,'#70888e');
- // Instrument binnacle arc, analog dials and a real wheel. Built once per selection.
- let wr=isTall?.11:.115;
- for(let i=0;i<32;i++){let p=i*2*Math.PI/32,q=(i+1)*2*Math.PI/32;b.tube([dx+wr*Math.cos(p),dy+wr*Math.sin(p),dz],[dx+wr*Math.cos(q),dy+wr*Math.sin(q),dz],.011,'#283236',5);}
- for(let ang of [0,Math.PI,1.5*Math.PI])a.tube([dx,dy,dz],[dx+(wr-.008)*Math.cos(ang),dy+(wr-.008)*Math.sin(ang),dz],.010,'#606d70',5);
- b.box(dx,dy,dz,.092,.046,.018,'#263438');a.box(dx,dy,dz+.01,.024,.005,.003,'#a0b5b7');
- for(let s of [-1,1]){let cx=.046*s,cy=-.204,cz=-.693,r=.039;
-   b.box(cx,cy,cz,.080,.068,.014,'#16252b');
-   for(let i=0;i<12;i++){let t=2.48+i*4.45/11,xx=cx+Math.cos(t)*r,yy=cy-Math.sin(t)*r;a.box(xx,yy,cz+.009,.003,.006,.003,i>9?'#c8704f':'#a2bdbf');}
-   lit.tube([cx,cy,cz+.011],[cx-.019,cy-.016,cz+.011],.002,'#ee8461',4);
- }
- for(let [q,k] of [[b,'trim'],[a,'trim'],[gl,'glass'],[lit,'light']]){let m=mesh(q.geo(),material(k),'cockpit');m.frustumCulled=false;g.add(m);}
+ b.box(.33,-.266,-.657,.22,.076,.012,'#19292f');gl.box(.33,-.265,-.647,.20,.056,.005,'#425e69');
+ for(let i=0;i<7;i++)a.box(.252+i*.022,-.263+.005*Math.cos(i),-.642,.013,.003,.004,'#acb7b2');
+ // Mirror fixed to a slim windshield header, not a floating screen object.
+ b.tube([-.85,.39,-.74],[.85,.39,-.74],.021,'#252d30',6);b.tube([.09,.39,-.74],[.1,.32,-.70],.011,'#283236',6);
+ b.box(.10,.30,-.70,.15,.044,.019,'#1e292d');gl.box(.10,.30,-.686,.134,.031,.006,'#70888e');
+ // Fallback dashboard uses the same calibrated instrument aperture and live wheel pivot.
+ b.box(0,-.182,-.891,.326,.158,.025,'#192326');
+ const mount=new THREE.Group();mount.name='coastlineInstrumentMount';mount.position.set(0,-.182,-.87);g.add(mount);
+ const pivot=new THREE.Group();pivot.name='coastlineSteeringPivot';pivot.position.set(0,-.355,-.54);g.add(pivot);
+ for(let i=0;i<32;i++){let p=i*2*Math.PI/32,q=(i+1)*2*Math.PI/32;wheel.tube([wr*Math.cos(p),wr*Math.sin(p),0],[wr*Math.cos(q),wr*Math.sin(q),0],.009,'#283236',5);}
+ for(let ang of [0,Math.PI,1.5*Math.PI])wheel.tube([0,0,0],[(wr-.008)*Math.cos(ang),(wr-.008)*Math.sin(ang),0],.009,'#606d70',5);
+ wheel.box(0,0,0,.092,.046,.018,'#263438');wheel.box(0,0,.01,.024,.005,.003,'#a0b5b7');
+ const rim=mesh(wheel.geo(),material('trim'),'cockpit steering');rim.frustumCulled=false;pivot.add(rim);
+ for(let [q,k] of [[b,'trim'],[a,'trim'],[gl,'glass']]){let m=mesh(q.geo(),material(k),'cockpit');m.frustumCulled=false;g.add(m);}
  return g;
 }
