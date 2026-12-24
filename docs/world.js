@@ -3,6 +3,7 @@
    Metres, Y up, -Z ahead. See assets/environment/ATTRIBUTION.txt. */
 import { VergeDetail } from './verge-detail.js';
 import * as THREE from './vendor/three.module.js';
+import {createCoastalWater,readyWater} from './coastal-water.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { roadX, roadY, roadSlope, roadGrade } from './road.js';
 const L=192, WATER=-11.6, PI=Math.PI, TAU=2*PI, clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), mix=(a,b,t)=>a+(b-a)*t;
@@ -139,30 +140,6 @@ let slope=Math.abs(ground(o+.65,z)-ground(o-.65,z))/1.3;let grazing=blend(sc.oli
 const white=[1,1,1];
 function planeAtlas(slot,planes=3){const b=new Batch(), col=slot%4,row=Math.floor(slot/4),u0=(col+.003)/4,u1=(col+.997)/4,v0=1-(row+.998)/2,v1=1-(row+.003)/2;for(let j=0;j<planes;j++){let a=j*PI/planes,c=Math.cos(a)/2,s=Math.sin(a)/2,i=b.v([-c,0,-s],white,[u0,v0]);b.v([c,0,s],white,[u1,v0]);b.v([c,1,s],white,[u1,v1]);b.v([-c,1,-s],white,[u0,v1]);b.q(i,i+1,i+2,i+3);}return b.geo();}
 function stoneGeometry(detail=1){const g=new THREE.IcosahedronGeometry(1,detail),p=g.attributes.position,vals=[];const palette=blend(sc.shale,sc.stone,.52);for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i),v=noise(x*4+z,y*3,145);p.setXYZ(i,x*(.86+.27*v),y*(.85+.25*v),z*(.86+.27*v));vals.push(...mult(palette,.70+.36*v+.10*y));}g.setAttribute('color',new THREE.Float32BufferAttribute(vals,3));g.computeVertexNormals();return g;}
-function waterMaterial(){
-return new THREE.ShaderMaterial({depthWrite:true,uniforms:{uTime:{value:0},uSun:{value:new THREE.Vector3(-.65,.67,-.36).normalize()},uSky:{value:new THREE.Color(0xa0b8be)},uDay:{value:1}},vertexShader:`
-varying vec3 wp;
-void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}
-`,fragmentShader:`
-varying vec3 wp; uniform float uTime;uniform vec3 uSun;uniform vec3 uSky;uniform float uDay;
-float hash2(vec2 p){p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
-float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+1.),f.x),f.y);}
-void main(){
- vec3 V=normalize(cameraPosition-wp);vec2 p=wp.xz;float t=uTime,distanceXZ=length(cameraPosition.xz-p),farFade=1.-smoothstep(70.,520.,distanceXZ);
- float swell=sin(p.x*.16+p.y*.035+t*.72+1.4*n2(p*.06));
- float crest=sin(p.x*.41-p.y*.14+t*1.16+1.7*n2(p*.11));
- float ripple=sin(p.x*1.92+p.y*.86+t*1.9+4.*n2(p*.36))*farFade;
- vec3 N=normalize(vec3(.055*swell+.055*crest+.035*ripple,1.,.028*swell-.038*crest+.023*ripple));
- float fr=pow(1.-max(dot(V,N),0.),3.);
- vec3 deep=mix(vec3(.028,.144,.143),vec3(.049,.226,.197),.4+.4*n2(p*.033));
- vec3 surf=mix(deep*(.31+.69*uDay),uSky*.72,fr*.81);
- float glint=pow(max(0.,dot(normalize(V+uSun),N)),108.); surf+=vec3(1.,.77,.47)*glint*.83*uDay;
- float fog=1.-exp(-distanceXZ*.00175); surf=mix(surf,uSky*.88,fog*.77);
- gl_FragColor=vec4(surf,1.);
- #include <tonemapping_fragment>
- #include <colorspace_fragment>
-}
-`});}
 // Approximate indirect sky bounce, horizontal low-beam spread and the
 // directional return of retroreflective paint in the existing road draw.
 // This is bounded perceptual road fill, not another scene light, altered
@@ -701,20 +678,6 @@ function harbour(b,zc,id){
  }
  boat(x-21.3,z-5.7,tint(0x708b86));boat(x-32.6,z+7.3,tint(0xa8684d));boat(x-32.6,z-3.4,tint(0xd8d0b5));
 }
-function foamMaterial(){return new THREE.ShaderMaterial({side:THREE.DoubleSide,transparent:true,depthWrite:false,uniforms:{uTime:{value:0},uDay:{value:1}},vertexShader:`
-varying vec2 fUV; varying vec3 fW;
-void main(){fUV=uv;fW=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(fW,1.);}
-`,fragmentShader:`
-uniform float uTime;uniform float uDay;varying vec2 fUV;varying vec3 fW;
-void main(){float t=uTime, x=fUV.x, z=fW.z;
-float turn=.32+.16*sin(z*.13+t*.29)+.08*sin(z*.6+t*.45);
-float stripe=exp(-abs(x-turn)*14.)+.37*exp(-abs(x-turn-.31)*17.);
-float grit=.57+.42*sin(z*.63+t*.58+sin(z*1.6+2.2*x));
-float alpha=stripe*grit*(1.-smoothstep(90.,330.,length(cameraPosition-fW)))*.72;
-gl_FragColor=vec4(vec3(.69,.79,.69)*(.5+.5*uDay),alpha);
-#include <tonemapping_fragment>
-#include <colorspace_fragment>
-}`});}
 const seaSign=tint(0x467e78);
 function terrainOffsets(z,mobile,cut=null){
  const edge=cliffEdge(z),be=beachWidth(z);
@@ -908,7 +871,7 @@ export class World{
  this._roadWetUniforms={uRoadWetness:{value:0},uRoadRain:{value:0},uRoadMist:{value:0},uRoadCloud:{value:0},uRoadTime:{value:0},
    uRoadSkyHorizon:{value:new THREE.Color(0xd0e6ee)},uRoadSkyZenith:{value:new THREE.Color(0x4d90c3)},uRoadSkySun:{value:new THREE.Color(0xfff3dc)},uRoadSunDir:{value:new THREE.Vector3(-.65,.67,-.36).normalize()}};
  this._roadRetroUniforms={uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0}};
- this.foamMat=foamMaterial();this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this.landMatLow=new THREE.MeshLambertMaterial({vertexColors:true});this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.propMatHigh=masonryMaterial(this._masonryUniforms,this._photoUniforms,this._houseUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});
+ const coastWater=createCoastalWater(this._roadWetUniforms);this.foamMat=coastWater.surf;this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this.landMatLow=new THREE.MeshLambertMaterial({vertexColors:true});this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.propMatHigh=masonryMaterial(this._masonryUniforms,this._photoUniforms,this._houseUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});
  this.foliageMat=new THREE.MeshBasicMaterial({map:this.foliageMap,side:THREE.DoubleSide,alphaTest:.43,color:this.foliageMap?0xffffff:0x55684a});this.foliageMat.forceSinglePass=true;
  this.foliage=[];this.foliageHigh=[];this.foliageLow=[];for(let s=0;s<8;s++){const hi=planeAtlas(s),lo=s<5?planeAtlas(s,2):null;this.foliageHigh.push(hi);this.foliageLow.push(lo);const im=new THREE.InstancedMesh(quality==='low'&&lo?lo:hi,this.foliageMat,s<5?400:1250);im.count=0;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.frustumCulled=false;this.root.add(im);this.foliage.push(im);}
  this.rockHigh=stoneGeometry();this.rockLow=stoneGeometry(0);this.rocks=new THREE.InstancedMesh(quality==='low'?this.rockLow:this.rockHigh,this.propMat,450);this.rocks.count=0;this.rocks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.rocks.frustumCulled=false;this.root.add(this.rocks);
@@ -920,7 +883,7 @@ export class World{
  this.waterGeoLow=new THREE.PlaneGeometry(2740,3200,10,8);this.waterGeoLow.rotateX(-PI/2);this.waterGeoLow.translate(-1140,0,0);
  const wp=this.waterGeoLow.attributes.position,cols=[],deep=tint(0x216f7c),shore=tint(0x529da2);for(let i=0;i<wp.count;i++){const x=wp.getX(i),a=Math.exp(-(((x+12)/410)**2));cols.push(...blend(deep,shore,a));}
  this.waterGeoLow.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
- this.waterMat=waterMaterial();this.waterMatLow=new THREE.MeshBasicMaterial({vertexColors:true,color:0xffffff});
+ this.waterMat=coastWater.water;this.waterMatLow=new THREE.MeshBasicMaterial({vertexColors:true,color:0xffffff});
  this.water=new THREE.Mesh(quality==='low'?this.waterGeoLow:wg,quality==='low'?this.waterMatLow:this.waterMat);this.water.position.y=WATER;this.water.name='Pacific swell';this.root.add(this.water);
  this._crags=new CoastalCrags(this,{roadX,rightCut,h2});this.obj=new THREE.Object3D();this.col=new THREE.Color();this.elapsed=0;this.zone=Infinity;this.sun=null;this._configureQuality();this.update(0,0,.57);this._loadRoadPhoto();this._loadFoliagePhoto();if(this.quality==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadMasonryPhoto();this._loadCliffPhotos();this._loadHousePhotos();this._loadHero();}
  }
@@ -1069,7 +1032,7 @@ export class World{
  const mobile=this.quality==='low';if(this.heroes){this.heroes.visible=!mobile;if(mobile)this.heroes.count=0;}if(mobile)this._clearMassif();if(mobile)for(const tile of this.tiles.values())for(const mesh of tile.group.children){mesh.castShadow=false;if(mesh.material===this.propMatHigh)mesh.material=this.propMat;if(mesh.material===this.landMat){mesh.material=this.landMatLow;mesh.receiveShadow=false;}}
  const nextRoad=mobile?this.roadMatLow:this.roadMatHigh;if(nextRoad!==this.roadMat){const oldRoad=this.roadMat;for(const tile of this.tiles.values())for(const mesh of tile.group.children)if(mesh.material===oldRoad){mesh.material=nextRoad;mesh.receiveShadow=!mobile;}this.roadMat=nextRoad;}
  for(let s=0;s<this.foliage.length;s++){const m=this.foliage[s];m.geometry=mobile&&this.foliageLow[s]?this.foliageLow[s]:this.foliageHigh[s];m.visible=!mobile||s<5;m.castShadow=!mobile&&s<5;}
- this.rocks.geometry=mobile?this.rockLow:this.rockHigh;this.water.geometry=mobile?this.waterGeoLow:this.waterGeo;this.water.material=mobile?this.waterMatLow:this.waterMat;
+ this.rocks.geometry=mobile?this.rockLow:this.rockHigh;readyWater(this.waterMat,!mobile);this.water.renderOrder=mobile?0:40;this.water.geometry=mobile?this.waterGeoLow:this.waterGeo;this.water.material=mobile?this.waterMatLow:this.waterMat;
  for(const t of [this.roadMap,this.foliageMap,this.signMap])if(t&&t.anisotropy!==(mobile?1:4)){t.anisotropy=mobile?1:4;t.needsUpdate=true;}
  }
  _clearMassif(){
