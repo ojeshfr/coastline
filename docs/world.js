@@ -162,10 +162,63 @@ void main(){
  #include <colorspace_fragment>
 }
 `});}
+// Approximate indirect sky bounce, horizontal low-beam spread and the
+// directional return of retroreflective paint in the existing road draw.
+// This is bounded perceptual road fill, not another scene light, altered
+// geometry or physically measured photometry. Daytime is untouched.
+const ROAD_RETRO_GLSL=`
+uniform vec3 uRoadLampPosition,uRoadLampDirection;
+uniform float uRoadRetroStrength;
+float roadRetroLine(float x,float c,float w){
+ return 1.-smoothstep(w*.5,w*.5+min(.12,max(fwidth(x),.012)),abs(x-c));
+}
+vec3 roadRetroRadiance(vec3 p,vec2 uv,vec3 paintColor){
+ if(uRoadRetroStrength<=.001)return vec3(0.);
+ // The horizon stays dark while a little cool reflected skylight retains
+ // asphalt texture, particularly where wet pavement would otherwise go black.
+ vec3 skyBounce=paintColor*vec3(.13,.16,.19)*uRoadRetroStrength;
+ // UV lateral positions agree with the existing asphalt atlas. Luminance
+ // gates dash gaps and prevents dirty asphalt from glowing between lines.
+ float o=(uv.x-.5)*15.;
+ float stripe=max(max(roadRetroLine(o,-7.02,.13),roadRetroLine(o,7.02,.13)),
+                 max(max(roadRetroLine(o,-.13,.12),roadRetroLine(o,.13,.12)),
+                     max(roadRetroLine(o,-3.5,.115),roadRetroLine(o,3.5,.115))));
+ float paint=stripe*smoothstep(.16,.42,dot(paintColor,vec3(.2126,.7152,.0722)));
+ vec3 fromLamp=p-uRoadLampPosition;
+ float d=max(length(fromLamp),.001);
+ if(d>105.)return skyBounce;
+ vec3 lampRay=fromLamp/d;
+ float cone=smoothstep(.91,.978,dot(lampRay,uRoadLampDirection));
+ if(cone<.002)return skyBounce;
+ vec3 viewer=cameraPosition-p;
+ float viewMatch=smoothstep(.90,.996,dot(-lampRay,viewer/max(length(viewer),.001)));
+ float distanceFade=smoothstep(2.,6.,d)*(1.-smoothstep(72.,105.,d))/(1.+pow(d/31.,2.));
+ // Broad, softly fading reflected spill reaches beyond the near hotspot;
+ // keeping it road-only avoids flooding the cliff and roadside foliage.
+ float spread=smoothstep(4.,13.,d)*(1.-smoothstep(60.,100.,d))/(1.+pow(d/35.,2.));
+ return skyBounce+paintColor*uRoadRetroStrength*cone*(.38*spread+.46*paint*distanceFade*viewMatch);
+}
+`;
+function addRoadRetro(s,uniforms,world,uv){
+ Object.assign(s.uniforms,uniforms);
+ s.fragmentShader=ROAD_RETRO_GLSL+s.fragmentShader;
+ s.fragmentShader=s.fragmentShader.replace('#include <emissivemap_fragment>',
+  '#include <emissivemap_fragment>\n #ifdef USE_MAP\n totalEmissiveRadiance+=roadRetroRadiance('+world+','+uv+',diffuseColor.rgb);\n #endif');
+}
+function lowRoadMaterial(roadMap,uniforms){
+ const mat=new THREE.MeshLambertMaterial({map:roadMap,color:roadMap?0xe4e4df:0x535657});
+ mat.onBeforeCompile=s=>{
+  s.vertexShader='varying vec3 vRetroWorld; varying vec2 vRetroUv;\n'+s.vertexShader;
+  s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vRetroWorld=(modelMatrix*vec4(transformed,1.)).xyz;vRetroUv=uv;');
+  s.fragmentShader='varying vec3 vRetroWorld; varying vec2 vRetroUv;\n'+s.fragmentShader;
+  addRoadRetro(s,uniforms,'vRetroWorld','vRetroUv');
+ };
+ mat.customProgramCacheKey=()=>'coast-lambert-retro-1';return mat;
+}
 // Desktop-only original wet asphalt. Existing photo/paint and measured
 // normal atlas remain unchanged; use GGX dielectric clear coat, no geometry
 // offset, metallic asphalt or falsely claimed object reflection.
-function wetRoadMaterial(roadMap,uniforms){
+function wetRoadMaterial(roadMap,uniforms,retroUniforms){
  const mat=new THREE.MeshPhysicalMaterial({map:roadMap,color:roadMap?0xe4e4df:0x535657,roughness:.91,metalness:0,ior:1.46,specularIntensity:.65,clearcoat:1,clearcoatRoughness:.38});
  mat.onBeforeCompile=s=>{
   Object.assign(s.uniforms,uniforms);
@@ -260,8 +313,9 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
   #endif
   #include <opaque_fragment>
   `);
+  addRoadRetro(s,retroUniforms,'vWetWorld','vWetUv');
  };
- mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-1';return mat;
+ mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-2-retro';return mat;
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});
@@ -851,7 +905,8 @@ export class World{
  this.roadMap=asphalt();this.foliageMap=floraAtlas();this.signMap=signTexture();
  this._roadWetUniforms={uRoadWetness:{value:0},uRoadRain:{value:0},uRoadMist:{value:0},uRoadCloud:{value:0},uRoadTime:{value:0},
    uRoadSkyHorizon:{value:new THREE.Color(0xd0e6ee)},uRoadSkyZenith:{value:new THREE.Color(0x4d90c3)},uRoadSkySun:{value:new THREE.Color(0xfff3dc)},uRoadSunDir:{value:new THREE.Vector3(-.65,.67,-.36).normalize()}};
- this.foamMat=foamMaterial();this.roadMatLow=new THREE.MeshLambertMaterial({map:this.roadMap,color:this.roadMap?0xe4e4df:0x535657});this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this.landMatLow=new THREE.MeshLambertMaterial({vertexColors:true});this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.propMatHigh=masonryMaterial(this._masonryUniforms,this._photoUniforms,this._houseUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});
+ this._roadRetroUniforms={uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0}};
+ this.foamMat=foamMaterial();this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this.landMatLow=new THREE.MeshLambertMaterial({vertexColors:true});this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.propMatHigh=masonryMaterial(this._masonryUniforms,this._photoUniforms,this._houseUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});
  this.foliageMat=new THREE.MeshBasicMaterial({map:this.foliageMap,side:THREE.DoubleSide,alphaTest:.43,color:this.foliageMap?0xffffff:0x55684a});this.foliageMat.forceSinglePass=true;
  this.foliage=[];this.foliageHigh=[];this.foliageLow=[];for(let s=0;s<8;s++){const hi=planeAtlas(s),lo=s<5?planeAtlas(s,2):null;this.foliageHigh.push(hi);this.foliageLow.push(lo);const im=new THREE.InstancedMesh(quality==='low'&&lo?lo:hi,this.foliageMat,s<5?400:1250);im.count=0;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.frustumCulled=false;this.root.add(im);this.foliage.push(im);}
  this.rockHigh=stoneGeometry();this.rockLow=stoneGeometry(0);this.rocks=new THREE.InstancedMesh(quality==='low'?this.rockLow:this.rockHigh,this.propMat,450);this.rocks.count=0;this.rocks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.rocks.frustumCulled=false;this.root.add(this.rocks);
@@ -1035,8 +1090,20 @@ export class World{
   else if(fog?.color){u.uMassifHorizon.value.copy(fog.color);u.uMassifZenith.value.copy(fog.color);}
   if(fog?.isFog){u.uMassifNear.value=fog.near;u.uMassifFar.value=fog.far;}
  }
+ // Same actual world-space lamp and target as the renderer. No per-frame
+ // allocation, no new light, and no change to road geometry/physics.
+ setHeadlight(position,target){
+  const u=this._roadRetroUniforms;
+  if(!position?.isVector3||!target?.isVector3||
+     !Number.isFinite(position.x+position.y+position.z+target.x+target.y+target.z)||
+     position.distanceToSquared(target)<.001)return false;
+  u.uRoadLampPosition.value.copy(position);
+  u.uRoadLampDirection.value.copy(target).sub(position).normalize();
+  return true;
+ }
  // Optional weather contract; deterministic owner-supplied state, no fetch.
  setWeather(state={}){
+  if(Number.isFinite(state.roadRetroStrength))this._roadRetroUniforms.uRoadRetroStrength.value=clamp(state.roadRetroStrength,0,1);
   for(const key of ['wetness','rain','mist','cloudCover'])if(Number.isFinite(state[key]))this._weather[key]=clamp(state[key],0,1);
   if(this._massifUniforms)this._massifUniforms.uMassifMist.value=this._weather.mist;
   const road=this._roadWetUniforms;

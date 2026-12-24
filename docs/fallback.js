@@ -55,11 +55,11 @@ export class CanvasWorld {
     const sun=Math.sin((phase-.25)*Math.PI*2), day=clamp((sun+.14)/.38,0,1), warm=clamp(1-Math.abs(sun)/.5,0,1)*day;
     this.day=day;this.warm=warm;this.sunY=sun;this.palette={};this.skyH=RGB([33,51,71],RGB([211,232,239],[248,199,154],warm*.88),day);
     this.top=RGB([9,20,42],RGB([74,140,184],[87,113,153],warm*.73),day);
-    this.fogScale=1;this.rain=0;
+    this.fogScale=1;this.rain=0;this.roadNight=0;
     if(weather?.colors?.horizon?.length===3&&weather?.colors?.zenith?.length===3){
       this.skyH=linearToRGB(weather.colors.horizon);this.top=linearToRGB(weather.colors.zenith);
       this.day=clamp(weather.day*(1-.24*weather.mist-.12*weather.rain),0,1);this.warm=clamp(weather.warm,0,1);
-      this.sunY=weather.sunDir?.[1]??sun;this.fogScale=1+1.5*clamp(weather.mist,0,1);this.rain=clamp(weather.rain,0,1);
+      this.sunY=weather.sunDir?.[1]??sun;this.fogScale=1+1.5*clamp(weather.mist,0,1);this.rain=clamp(weather.rain,0,1);this.roadNight=clamp(Number.isFinite(weather.roadRetroStrength)?weather.roadRetroStrength:0,0,1);
     }
     this.fogColor=this.skyH;this.fogCache=new Map();
   }
@@ -70,6 +70,17 @@ export class CanvasWorld {
     let s=dark.map((n,i)=>clamp(n*(1+v)+(i===0?11:i===1?2:-7)*this.warm,0,255));
     c=color(RGB(s,this.fogColor,clamp((q*36-42)*this.fogScale/1250,0,.88)));
     this.fogCache.set(k,c);return c;
+  }
+  // Approximate the same world-space cone on the existing depth bands. No
+  // extra Canvas draw calls; daytime returns the original tint byte for byte.
+  roadTint(hex,depth,z,offset,variation=0,marking=false){
+    if(this.roadNight<=.001)return this.tint(hex,depth,variation);
+    const x=roadX(z)+offset,dx=x-this.roadLampX,dz=z-this.roadLampZ,d=Math.hypot(dx,dz);
+    if(d<.01||d>105)return this.tint(hex,depth,variation);
+    const smooth=(a,b,v)=>{const k=clamp((v-a)/(b-a),0,1);return k*k*(3-2*k);};
+    const cone=smooth(.91,.978,(dx*this.roadLampDX+dz*this.roadLampDZ)/d);
+    const beam=cone*smooth(2,6,d)*(1-smooth(72,105,d))/(1+(d/31)**2)*this.roadNight;
+    return this.tint(hex,depth,variation+(marking?1.06:.48)*beam);
   }
   project(x,y,z){
     const dx=x-this.camX,dz=z-this.camZ,dy=y-this.camY,forward=-dx*this.sin-dz*this.cos,rx=dx*this.cos-dz*this.sin;
@@ -167,13 +178,14 @@ export class CanvasWorld {
     quad(g,f(clA+2.9,hA),f(clA+5,hA+1.2),n(clB+5,hB+1.2),n(clB+2.9,hB),this.tint('#76824e',dep,v));
     fill(7.5,0,8.9,0,this.tint('#aaa486',dep,v));
     // The asphalt has a soft faint irregular grain, not harsh checkerboard bands.
-    fill(-7.5,0,7.5,0,this.tint('#5f6564',dep,Math.sin(zt*.95)*.008+v*.16));
+    const bandZ=(zt+zn)*.5;
+    fill(-7.5,0,7.5,0,this.roadTint('#5f6564',dep,bandZ,this.roadLaneOffset,Math.sin(zt*.95)*.008+v*.16));
     if(dep<180){
-      fill(-7.45,.006,-6.95,.006,this.tint('#777c78',dep,v*.25));
-      fill(6.95,.006,7.45,.006,this.tint('#777c78',dep,v*.25));
+      fill(-7.45,.006,-6.95,.006,this.roadTint('#777c78',dep,bandZ,-7.2,v*.25));
+      fill(6.95,.006,7.45,.006,this.roadTint('#777c78',dep,bandZ,7.2,v*.25));
     }
-    for(let off of [-7.03,7.03])fill(off-.06,.015,off+.06,.015,this.tint('#f1eee2',dep));
-    for(let off of [-.11,.11])fill(off-.047,.015,off+.047,.015,this.tint('#edcd73',dep));
+    for(let off of [-7.03,7.03])fill(off-.06,.015,off+.06,.015,this.roadTint('#f1eee2',dep,bandZ,off,0,true));
+    for(let off of [-.11,.11])fill(off-.047,.015,off+.047,.015,this.roadTint('#edcd73',dep,bandZ,off,0,true));
     if(dep>260)for(let off of [-3.5,3.5])fill(off-.038,.016,off+.038,.016,this.tint('#b8b7ad',dep));else this.markings(zt,zn,dep);
     // Sea guardrail with a dark back and silver lip.
     fill(-8.37,.64,-8.21,.64,this.tint('#c0c5bf',dep));
@@ -186,7 +198,7 @@ export class CanvasWorld {
     // stride matches the shared world atlas (one stripe every 12 m).
     const g=this.ctx,start=Math.floor(farZ/12)*12;
     for(let z=start;z<nearZ;z+=12){const a=Math.max(z,farZ),b=Math.min(z+3,nearZ);if(b-a<.001)continue;
-      for(let off of [-3.5,3.5])quad(g,this.track(a,off-.064,.021),this.track(a,off+.064,.021),this.track(b,off+.064,.021),this.track(b,off-.064,.021),this.tint('#f2eee4',dep));
+      for(let off of [-3.5,3.5])quad(g,this.track(a,off-.064,.021),this.track(a,off+.064,.021),this.track(b,off+.064,.021),this.track(b,off-.064,.021),this.roadTint('#f2eee4',dep,(a+b)*.5,off,0,true));
     }
   }
   tree(x,y,z,kind,big){
@@ -323,6 +335,7 @@ export class CanvasWorld {
     this.cosPitch=Math.cos(pitch);this.sinPitch=Math.sin(pitch);
     this.f=h/(2*Math.tan(view.fov*Math.PI/360));this.horizon=h*.5+this.f*Math.tan(pitch);
     this.time=(globalThis.performance?.now?.()||Date.now())*.001;this.theme(Number.isFinite(phase)?phase:.58,weather);
+    this.roadLampDX=-Math.sin(heading);this.roadLampDZ=-Math.cos(heading);this.roadLampX=sim.x+this.roadLampDX*2;this.roadLampZ=sim.z+this.roadLampDZ*2;this.roadLaneOffset=clamp(sim.x-roadX(sim.z),-7.25,7.25);
     this.drawSky();
     const seg=this.distances.map(d=>({z:this.camZ-d/Math.max(.7,this.cos),d}));
     let props=[],propFirst=Math.ceil((this.camZ-315)/5.3),last=Math.floor((this.camZ-2.8)/5.3);

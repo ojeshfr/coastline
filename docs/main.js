@@ -62,7 +62,7 @@ function lighting(visualDelta=0){
  ambient.color.setRGB(...state.colors.ambient);ambient.groundColor.setRGB(...state.colors.ground);ambient.intensity=state.ambientIntensity;
  sun.color.setRGB(...state.colors.sun);sun.intensity=state.sunIntensity;keyLightDir.fromArray(state.keyDir);
  sun.target.position.set(Math.round(sim.x*5)/5,roadY(sim.z-8),Math.round((sim.z-8)*5)/5);sun.position.copy(sun.target.position).addScaledVector(keyLightDir,78);sun.target.updateMatrixWorld();
- scene.environmentIntensity=state.environmentIntensity;headlight.intensity=state.headlightIntensity;
+ scene.environmentIntensity=state.environmentIntensity;headlight.intensity=state.headlightIntensity;headlight.distance=state.headlightRange;
 }
 function presentDriftFX(){driftFX?.present({quality:!mobile&&!softwareGL?quality:'low',reducedMotion:motionPreference.matches,cockpit:cameraMode==='cockpit',enabled:overlay!=='garage',weather:weatherState});}
 function weatherRain(){if(rainField&&camera)updateRainField(rainField,camera.position,weatherState,{quality,timeSeconds:sim.simSeconds,enabled:overlay!=='garage',reducedMotion:motionPreference.matches});}
@@ -167,7 +167,7 @@ function updateCamera(dt){
  }else{
   cameraRig.update(camera,sim,{dt,mode:cameraMode,carHeight:vehicle.userData.height||1.25,carWidth:vehicle.userData.width,carLength:vehicle.userData.length,chaseStyle,driftAware:driftCameraMode==='on',first,reducedMotion:motionPreference.matches||cinematicMode==='off',aspect:camera.aspect,intensity:1});first=false;
  }
- sky.position.copy(camera.position);headlight.position.copy(p).addScaledVector(fwd,2);headlight.position.y=roadY(headlight.position.z)+.55;headTarget.position.copy(p).addScaledVector(fwd,24);headTarget.position.y=roadY(headTarget.position.z)+.04;headTarget.updateMatrixWorld();
+ sky.position.copy(camera.position);headlight.position.copy(p).addScaledVector(fwd,2);headlight.position.y=roadY(headlight.position.z)+.55;headTarget.position.copy(p).addScaledVector(fwd,24);headTarget.position.y=roadY(headTarget.position.z)+.04;headTarget.updateMatrixWorld();world.setHeadlight?.(headlight.position,headTarget.position);
 }
 function syncPresentation(){
  hudPresenter?.update({cameraMode,physicalInstruments:!!fallback||!!cockpitHostStatus(cockpit)?.functional,handlingMode:steeringMode,handbrakeAvailable:!!controls?.setHandbrakeEnabled,driftActive:sim.drifting===true,sim,roadX,roadMetric});

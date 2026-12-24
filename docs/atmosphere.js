@@ -90,14 +90,21 @@ export function sampleAtmosphere(phase=.58,elapsedSeconds=0,mode='changing',weat
  const keyDir=[keyH*Math.cos(keyAngle),keyY,keyH*Math.sin(keyAngle)];
  const sunVisible=smooth(-.025,.025,elevation);
  const transmission=1-grey*.86;
- const sunIntensity=lerp(.09,2.68,smooth(-.035,.22,elevation))*transmission;
- const ambientIntensity=lerp(.59,1.58,day)*(1-.18*grey);
- const environmentIntensity=lerp(.11,.51,day)*(1-.31*grey);
- const headlightIntensity=760*Math.max(1-day,weather.rain*.42);
+ // Preserve the daytime/golden grading and the dark sky itself. Ease in a
+ // modest moon/sky bounce and longer low-beam throw only after late twilight.
+ const nightAid=smooth(.55,.98,1-day);
+ const sunIntensity=(lerp(.09,2.68,smooth(-.035,.22,elevation))+.025*nightAid)*transmission;
+ const ambientIntensity=lerp(.59,1.58,day)*(1-.18*grey)+.19*nightAid*(1-.25*grey);
+ const environmentIntensity=lerp(.11,.51,day)*(1-.31*grey)+.035*nightAid*(1-.45*grey);
+ // Keep the same one warm dipped spotlight and its distance attenuation.
+ // Additional rain visibility is concentrated in its road-facing cone.
+ const headlightIntensity=760*Math.max(1-day,weather.rain*.42)+nightAid*(620+120*weather.rain);
+ const headlightRange=90+18*nightAid;
+ const roadRetroStrength=nightAid*(1-.17*weather.wetness);
  const fogNearFactor=1-.65*weather.mist, fogFarFactor=1-.68*weather.mist;
  const label=day<.25?'Night':elevation<.05?'Twilight':warm>.65?(p<.5?'Sunrise':'Golden hour'):'Daylight';
  const weatherLabel=weather.rain>.28?'Rain':weather.cloudCover>.72?'Overcast':weather.cloudCover>.28?'Partly cloudy':'Clear';
- return {...weather,colors,phase:p,day,warm,night:1-day,sunDir,moonDir,keyDir,sunVisible,sunIntensity,ambientIntensity,environmentIntensity,headlightIntensity,fogNearFactor,fogFarFactor,label,weatherLabel};
+ return {...weather,colors,phase:p,day,warm,night:1-day,sunDir,moonDir,keyDir,sunVisible,sunIntensity,ambientIntensity,environmentIntensity,headlightIntensity,headlightRange,roadRetroStrength,fogNearFactor,fogFarFactor,label,weatherLabel};
 }
 
 // A periodic value-noise atlas packs three independent, fractally layered fields.
