@@ -10,7 +10,7 @@
  */
 import * as THREE from './vendor/three.module.js';
 import { roadX, roadSlope, roadY, roadGrade, roadMetric, roadPitch, roadRoll } from './road.js';
-import { createCar, CAR_TYPES, updateCarVisual } from './cars.js';
+import { createCar, CAR_TYPES, updateCarVisual, setTrafficVisualDistance } from './cars.js';
 import {describeSweptImpact} from './collision-response.js';
 
 const LANES = [-5.25, -1.75, 1.75, 5.25];
@@ -316,6 +316,7 @@ export class Traffic {
     a.yaw=dt>0?a.yaw+cap(angle(desiredYaw-a.yaw)*(1-Math.exp(-12*dt)),-.90*dt,.90*dt):desiredYaw;
     a.pitch=roadPitch(a.z,a.yaw);a.roll=roadRoll(a.z,a.yaw);
     a.model.rotation.set(a.pitch,a.yaw,a.roll,'YXZ');
+    setTrafficVisualDistance(a.model,abs(a.z-this._z));
     const wheels=a.model.userData.wheels;
     if(wheels && dt>0 && abs(a.z-this._z)<88) {
       a.wheel=(a.wheel+a.v*dt/0.34)%TWO_PI;

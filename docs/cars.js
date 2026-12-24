@@ -152,12 +152,82 @@ function make(id,lod){
  if(!lod){result.wheel=tyre.geo();let left=new Batch();left.append(tyre,[0,0,0],-1);result.wheelL=left.geo();}
  return result;
 }
+// At 125 m a ~2 m car is about 15 display pixels wide at landscape 1080p.
+// Preserve the existing five silhouettes, paints and original brake lamps,
+// but don't draw individual grille bars or wheel spokes at sub-pixel scale.
+// All geometry is generated locally once per type; no model/texture requests.
+const trafficLods=new WeakMap();
+function distantTrafficGeometry(id){
+ const d=DATA[id],P=new Batch(),D=new Batch(),w=d.w/2,h=d.l/2,tall=id==='suv'||id==='van';
+ const slices=[-h,-.82*h,d.front-d.r*.9,d.front,d.front+d.r*.9,d.glassF,
+   0,d.glassR,d.rear-d.r*.9,d.rear,d.rear+d.r*.9,.87*h,h].sort((a,b)=>a-b);
+ // A bevelled six-edge side profile follows the same fender and shoulder curves as the main model.
+ const ring=(z,s)=>{
+  const q=profile(d,z),a=q.w,over=Math.min(Math.abs(z-d.front),Math.abs(z-d.rear));
+  // A modest wheel arch gives a dark arch seam while avoiding a hollow side at distance.
+  const base=Math.max(d.base,over<d.r?d.r+Math.sqrt(Math.max(0,d.r*d.r-over*over))*.77:d.base);
+  return [[0,d.base,z],[s*a*.82,d.base,z],[s*a*.963,base,z],[s*a,q.s,z],[s*a*.89,q.s+.05,z],[0,q.s+.084,z]];
+ };
+ for(const side of [-1,1]){
+  const rows=slices.map(z=>ring(z,side));
+  for(let j=1;j<rows.length;j++)for(let k=0;k<5;k++){
+   const a=rows[j-1],b=rows[j];P.q(a[k],b[k],b[k+1],a[k+1],k<2?'#bebbb0':'#ffffff',k===0?[0,-1,0]:k>=3?[side*.25,1,0]:[side,0,0]);
+  }
+  for(const [z,i] of [[-h,0],[h,rows.length-1]]){const a=rows[i];for(let k=0;k<5;k++)P.tri([0,(d.base+a[3][1])*.5,z],a[k],a[k+1],'#ffffff',[0,0,Math.sign(z)]);}
+ }
+ const bottom=d.belt+.09,top=d.roof+.02,bw=w*(tall?.91:.87),rw=bw*(id==='apex'?.71:tall?.90:.80);
+ const xf=d.glassF,xr=d.glassR,uf=d.roofF,ur=d.roofR;
+ const lowF=[[-bw,bottom,xf],[bw,bottom,xf]],lowR=[[-bw,bottom,xr],[bw,bottom,xr]];
+ const upF=[[-rw,top,uf],[rw,top,uf]],upR=[[-rw,top,ur],[rw,top,ur]];
+ D.q(lowF[0],lowF[1],upF[1],upF[0],'#425965',[0,.6,-1]);D.q(lowR[0],lowR[1],upR[1],upR[0],'#465f6d',[0,.6,1]);
+ P.q(upF[0],upF[1],upR[1],upR[0],'#ffffff',[0,1,0]);
+ for(let i=0;i<2;i++){
+  const side=i*2-1,n=[side,0,0],inter=(front,rear,t)=>[mix(front[0],rear[0],t),mix(front[1],rear[1],t),mix(front[2],rear[2],t)];
+  for(const [a,b,col] of [[0,.065,'paint'],[.065,.48,'glass'],[.48,.515,'trim'],[.515,.92,id==='van'?'paint':'glass'],[.92,1,'paint']]){
+   const batch=col==='paint'?P:D;batch.q(inter(lowF[i],lowR[i],a),inter(lowF[i],lowR[i],b),inter(upF[i],upR[i],b),inter(upF[i],upR[i],a),col==='paint'?'#ffffff':col==='trim'?INK:'#324b58',n);
+  }
+  // Preserve the real mirror span. Interior mirror-face detail would be <1 pixel even when returning to near LOD.
+  const mz=xf+.064,my=bottom+.09;
+  P.box(side*(w+.091),my,mz,.15,.085,.147,'#ffffff');
+  for(const z of [d.front,d.rear]){
+   const x=w-d.r*.335-d.track,axial=d.r*.335,outer=side*(x+axial),inner=side*(x-axial),r=d.r,cy=r,steps=8;
+   const pt=(x,r,k)=>[x,cy+r*Math.sin(2*Math.PI*k/steps),z+r*Math.cos(2*Math.PI*k/steps)];
+   for(let j=0;j<steps;j++){
+    D.q(pt(inner,r,j),pt(outer,r,j),pt(outer,r,j+1),pt(inner,r,j+1),'#252b2c',[0,Math.sin(2*Math.PI*(j+.5)/steps),Math.cos(2*Math.PI*(j+.5)/steps)]);
+    D.q(pt(outer,r,j),pt(outer,r,j+1),pt(outer,r*.60,j+1),pt(outer,r*.60,j),'#292e30',n);
+    D.tri([outer,cy,z],pt(outer,r*.60,j),pt(outer,r*.60,j+1),'#788389',n);
+   }
+  }
+  const q=profile(d,-h),y=q.s-.005,a=q.w*(tall?.63:.54),b=q.w*.91;
+  D.q([side*a,y-.018,-h-.025],[side*b,y-.004,-h-.025],[side*b,y+.035,-h-.025],[side*a,y+.017,-h-.025],'#d7eeef',[0,0,-1]);
+ }
+ const fascia=profile(d,-h),yy=mix(d.base,fascia.s,.45);
+ D.q([-w*.50,yy-.07,-h-.012],[w*.50,yy-.07,-h-.012],[w*.50,yy+.07,-h-.012],[-w*.50,yy+.07,-h-.012],INK,[0,0,-1]);
+ // Preserve the rear bright registration and dark lower bumper: both remain visible at subcompact screen sizes.
+ const aft=profile(d,h),backY=mix(d.base,aft.s,.49),backZ=h+.029;
+ D.q([-.185,backY-.0545,backZ],[.185,backY-.0545,backZ],[.185,backY+.0545,backZ],[-.185,backY+.0545,backZ],'#d6d4b8',[0,0,1]);
+ D.q([-aft.w*.86,d.base-.005,h+.009],[aft.w*.86,d.base-.005,h+.009],[aft.w*.86,d.base+.095,h+.009],[-aft.w*.86,d.base+.095,h+.009],INK,[0,0,1]);
+ return {paint:P.geo(),trim:D.geo()};
+}
+// Hysteresis prevents geometry churn around the boundary. The exact same mesh,
+// material and tail-lamp objects survive every transition, including active braking.
+export function setTrafficVisualDistance(car,metres){
+ const state=trafficLods.get(car);if(!state||!Number.isFinite(metres))return false;
+ const far=state.far?metres>95:metres>=125;
+ if(far===state.far)return false;
+ const key=state.id+'F';if(far&&!G.has(key))G.set(key,distantTrafficGeometry(state.id));
+ const geom=far?G.get(key):state.near;
+ state.paint.geometry=geom.paint;state.trim.geometry=geom.trim;state.far=far;
+ return true;
+}
+
 export function createCar(typeId='gt',tint,opts={}){
  const id=DATA[typeId]?typeId:'gt',traffic=!!opts?.traffic,key=id+(traffic?'L':'H');if(!G.has(key))G.set(key,make(id,traffic));let spec=G.get(key),o=new THREE.Group();
  const preset=CAR_TYPES.find(x=>x.id===id),paint=tint??preset?.color??'#c8c8ba';
  o.name=preset?.name??'Coastal delivery van';o.userData.typeId=id;o.userData.wheels=[];
  o.userData.width=DATA[id].w;o.userData.length=DATA[id].l;o.userData.height=DATA[id].h;
  for(let [k,m] of [['paint',material('paint',paint)],['glass',material('glass')],['trim',material('trim')],['bulbs',material('light')],['tails',material('tail')]]){if(!spec[k])continue;let item=mesh(spec[k],m,k);item.castShadow=k==='paint'||(!traffic&&k==='trim');item.receiveShadow=k==='paint';o.add(item);if(k==='tails')o.userData.tailLights=item;}
+ if(traffic)trafficLods.set(o,{id,near:spec,paint:o.getObjectByName('paint'),trim:o.getObjectByName('trim'),far:false});
  if(!traffic)for(let [x,y,z] of spec.locs){let w=mesh(x<0?spec.wheelL:spec.wheel,material('trim'),'alloy wheel');let pivot=new THREE.Group();pivot.position.set(x,y,z);pivot.add(w);o.add(pivot);o.userData.wheels.push(w);}
  return o;
 }
