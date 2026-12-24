@@ -1,6 +1,6 @@
 // Coastline — deterministic arcade-sim dynamics, SI units throughout. The
 // renderer cannot alter steering, speed, road limits or the simulation clock.
-import {roadX,roadSlope} from './road.js';
+import {roadX,roadSlope,roadY,roadGrade,roadPitch,roadRoll} from './road.js';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,k)=>a+(b-a)*k;
 const ease=(rate,dt)=>1-Math.exp(-rate*dt);
@@ -56,31 +56,58 @@ export function gearForSpeed(car,v){
  const r=speed/maxFor(car);return r<.22?1:r<.37?2:r<.51?3:r<.65?4:r<.80?5:6;
 }
 
-// Solve the actual forward horizontal displacement for a requested lateral
-// road offset. Analytic local tangent supplies a good starting root, then two
-// bounded Newton corrections use the same roadX derivative as the scenery.
-// This is important: lane steering and curved-road tracking must not add
-// distance on top of the displayed speed (e.g. 100 km/h = 27.777... m/s).
+/** The road is level across its width; pitch and roll align the car's local
+ * Y axis with the tilted surface even when it is turning across the grade.
+ * Call this at initial/reset poses as well as after simulation movement. Euler
+ * order for vehicle children and contact shadows is YXZ. */
+export function syncRoadPose(sim){
+ const z=finite(sim.z),heading=finite(sim.heading,Math.atan(roadSlope(z)));
+ sim.y=roadY(z);sim.roadGrade=roadGrade(z);
+ sim.roadPitch=roadPitch(z,heading);sim.roadRoll=roadRoll(z,heading);
+ return sim;
+}
+
+// Solve true three-dimensional displacement for a requested lane offset.
+// Both scenery derivatives enter the tangent estimate and exact chord root.
+// Curves, grades and lateral movement share the same physical metres budget
+// (e.g. 100 km/h = 27.777... m/s even on a hill). Engine/braking calibration
+// remains level-based: this gentle terrain pass does not simulate gravity.
+
 function advanceAlongRoad(x,z,offset,travel){
  if(travel<1e-9)return z;
- const q=roadX(z)+offset-x,s=roadSlope(z),den=1+s*s;
+ const q=roadX(z)+offset-x,s=roadSlope(z),g=roadGrade(z),y=roadY(z),den=1+s*s+g*g;
  const disc=Math.max(0,den*travel*travel-q*q);
  let next=z+Math.min(0,(-s*q-Math.sqrt(disc))/den);
  for(let i=0;i<2;i++){
-  const dx=roadX(next)+offset-x,dz=next-z;
-  const deriv=2*(dx*roadSlope(next)+dz);
-  if(Math.abs(deriv)>1e-9)next=clamp(next-(dx*dx+dz*dz-travel*travel)/deriv,z-travel,z);
+  const dx=roadX(next)+offset-x,dz=next-z,dy=roadY(next)-y;
+  const deriv=2*(dx*roadSlope(next)+dz+dy*roadGrade(next));
+  if(Math.abs(deriv)>1e-9)next=clamp(next-(dx*dx+dy*dy+dz*dz-travel*travel)/deriv,z-travel,z);
  }
  return next;
 }
 
+// In manual mode the requested heading fixes the horizontal direction. Solve
+// its horizontal travel length given the vertical component along the road,
+// rather than treating velocity as horizontal before tacking on elevation.
+function manualRun(z,cosHeading,travel){
+ if(travel<1e-9)return 0;
+ const y=roadY(z),g=roadGrade(z);
+ let run=travel/Math.hypot(1,g*cosHeading);
+ for(let i=0;i<2;i++){
+  const next=z-cosHeading*run,dy=roadY(next)-y;
+  const deriv=2*(run-dy*roadGrade(next)*cosHeading);
+  if(Math.abs(deriv)>1e-9)run=clamp(run-(run*run+dy*dy-travel*travel)/deriv,0,travel);
+ }
+ return run;
+}
+
 export function stepSteering(sim,car,input,dt,mode='assisted'){
- dt=clamp(finite(dt),0,MAX_STEP);if(dt===0)return;
+ dt=clamp(finite(dt),0,MAX_STEP);if(dt===0){syncRoadPose(sim);return;}
  const limit=maxFor(car),profile=profileFor(car),handling=clamp(finite(car?.handling,1),.5,1.5);
  const gas=clamp(finite(input?.gas),0,1),brake=clamp(finite(input?.brake),0,1);
  const oldSpeed=clamp(finite(sim.speed),0,limit);
  const oldZ=finite(sim.z),oldX=finite(sim.x,roadX(oldZ)+finite(sim.offset));
- const oldOff=oldX-roadX(oldZ),slope=roadSlope(oldZ),tangent=Math.atan(slope);
+ const oldOff=oldX-roadX(oldZ),oldY=roadY(oldZ),slope=roadSlope(oldZ),tangent=Math.atan(slope);
  const oldHeading=finite(sim.heading,tangent);
  sim.x=oldX;sim.z=oldZ;sim.heading=oldHeading;
  sim.steer=mix(clamp(finite(sim.steer),-1,1),clamp(finite(input?.steer),-1,1),ease(7,dt));
@@ -100,9 +127,10 @@ export function stepSteering(sim,car,input,dt,mode='assisted'){
   // guard prevent U-turns or crossing the cliff barrier at arcade speeds.
   const yawRate=(.28+.62*(1-clamp(sim.speed/limit,0,1)))*handling*Math.min(1,sim.speed/3);
   sim.heading=clamp(oldHeading-sim.steer*yawRate*dt,tangent-.60,tangent+.60);
-  const midHeading=(oldHeading+sim.heading)*.5;
-  sim.x=oldX-Math.sin(midHeading)*travel;
-  sim.z=oldZ-Math.cos(midHeading)*travel;
+  const midHeading=(oldHeading+sim.heading)*.5,cosHeading=Math.cos(midHeading);
+  const run=manualRun(oldZ,cosHeading,travel);
+  sim.x=oldX-Math.sin(midHeading)*run;
+  sim.z=oldZ-cosHeading*run;
   let off=sim.x-roadX(sim.z);
   if(Math.abs(off)>ROAD_EDGE){
    shoulder=true;off=clamp(off,-ROAD_EDGE,ROAD_EDGE);
@@ -122,11 +150,16 @@ export function stepSteering(sim,car,input,dt,mode='assisted'){
   if(Math.abs(off)>ROAD_EDGE){shoulder=true;off=clamp(off,-ROAD_EDGE,ROAD_EDGE);}
   sim.z=advanceAlongRoad(oldX,oldZ,off,travel);sim.x=roadX(sim.z)+off;
   sim.offset=off;sim.lateralSpeed=shoulder?0:(off-oldOff)/dt;
-  const heading=Math.atan(roadSlope(sim.z))-Math.atan2(sim.lateralSpeed,Math.max(6,sim.speed));
+  // This is the actual horizontal tangent of the solved motion. Smoothing
+  // keeps automatic steering response continuous through bends and hill crests.
+  const roadHeading=Math.atan(roadSlope(sim.z));
+  const actualHeading=travel>1e-7?Math.atan2(oldX-sim.x,oldZ-sim.z):roadHeading;
+  const heading=mix(roadHeading,actualHeading,clamp(sim.speed/6,0,1));
   sim.heading=mix(oldHeading,heading,ease(7,dt));
  }
  // Shoulder friction/contact shares the same finite speed scale, never a
  // reverse impulse. Position and trip distance describe actual world metres.
  if(shoulder){sim.speed=Math.max(0,sim.speed-9*dt);sim.shake=Math.max(sim.shake,.11);}
- sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(sim.x-oldX,sim.z-oldZ);
+ syncRoadPose(sim);
+ sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(sim.x-oldX,sim.y-oldY,sim.z-oldZ);
 }

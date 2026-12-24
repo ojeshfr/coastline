@@ -1,6 +1,7 @@
 /**
  * Coast Drive — deterministic, pooled highway traffic.
- * Positions are metres. z decreases in the player's direction; speeds are m/s.
+ * Positions are metres on the full 3-D route. z decreases in the player's
+ * direction; speeds are true ground m/s, not horizontal-only speed.
  * Car-following uses the IDM free-road and closing-distance terms. Target lanes
  * reserve both lanes while a car signals and moves across, with a MOBIL-inspired
  * rear guard. Desired cruises differ by class; values are fictional highway
@@ -8,7 +9,7 @@
  * Background: https://traffic-simulation.de/info/info_MOBIL
  */
 import * as THREE from './vendor/three.module.js';
-import { roadX, roadSlope, roadY } from './road.js';
+import { roadX, roadSlope, roadY, roadGrade, roadMetric, roadPitch, roadRoll } from './road.js';
 import { createCar, CAR_TYPES, updateCarVisual } from './cars.js';
 
 const LANES = [-5.25, -1.75, 1.75, 5.25];
@@ -33,18 +34,18 @@ const occupied = (a,lane) => a.lane===lane || (a.target!==a.lane && a.target===l
 const clock = t => t*t*t*(10+t*(-15+6*t)); // Zero velocity and acceleration at lane endpoints.
 const angle = t => ((t+Math.PI)%TWO_PI+TWO_PI)%TWO_PI-Math.PI;
 // The shared roadway is defined in SI coordinates. Solve forward progression
-// from the full displacement budget, including lateral lane movement, instead
-// of adding side motion to the advertised/desired longitudinal speed.
+// from the full 3-D displacement budget, including both grade and lateral
+// lane movement, rather than adding either to the intended ground speed.
 function forwardZ(a,lateral,travel) {
   if(travel<1e-9)return a.z;
-  const z=a.z,s=roadSlope(z),den=1+s*s,q=lateral-a.lateral;
+  const z=a.z,s=roadSlope(z),g=roadGrade(z),y=roadY(z),den=1+s*s+g*g,q=lateral-a.lateral;
   const rad=Math.sqrt(max(0,den*travel*travel-q*q));
   const lo=z+min(0,a.dir*travel),hi=z+max(0,a.dir*travel);
   let next=cap(z+(-s*q+a.dir*rad)/den,lo,hi);
   for(let i=0;i<2;i++){
-    const dx=roadX(next)+lateral-a.x,dz=next-z;
-    const deriv=2*(dx*roadSlope(next)+dz);
-    if(abs(deriv)>1e-9)next=cap(next-(dx*dx+dz*dz-travel*travel)/deriv,lo,hi);
+    const dx=roadX(next)+lateral-a.x,dz=next-z,dy=roadY(next)-y;
+    const deriv=2*(dx*roadSlope(next)+dz+dy*roadGrade(next));
+    if(abs(deriv)>1e-9)next=cap(next-(dx*dx+dy*dy+dz*dz-travel*travel)/deriv,lo,hi);
   }
   return next;
 }
@@ -109,38 +110,44 @@ export class Traffic {
     this._seed=0x3458aba1; this._count=0; this._ready=false; this._z=0;
     this._prevX=0; this._prevZ=0; this._playerValid=false; this._lastImpact=-10; this._time=0;
     this._result={collision:false,nearby:0,nearMisses:0};
-    this._ghost={x:0,z:0,speed:0,heading:0,roadSpeed:0,predOffset:0};
+    this._ghost={x:0,y:0,z:0,speed:0,heading:0,roadSpeed:0,predOffset:0};
     this._shadows=contactShadows(scene);
     this._shadowMatrix=this._shadows?new THREE.Matrix4():null;
     this._shadowScale=this._shadows?new THREE.Vector3():null;
+    this._shadowPos=this._shadows?new THREE.Vector3():null;
     this._indicators=indicators(scene);
     this._indicatorMatrix=this._indicators?new THREE.Matrix4():null;
+    this._indicatorPoint=this._indicators?new THREE.Vector3():null;
     this.setQuality(quality);
     this.reset(0);
   }
   _syncShadows() {
     const mesh=this._shadows;if(!mesh)return;
-    const matrix=this._shadowMatrix,scale=this._shadowScale;
+    const matrix=this._shadowMatrix,scale=this._shadowScale,pos=this._shadowPos;
     let n=0;
     for(let i=0;i<this._count;i++){
       const a=this.actors[i];if(!a.active)continue;
       scale.set(a.width*1.8,1,a.length*1.38);
-      matrix.makeRotationY(a.model.rotation.y).scale(scale);
-      matrix.setPosition(a.x,a.model.position.y+.020,a.z);
+      // Inherit the car's exact yaw/pitch/roll. A flat ground patch would
+      // vanish into the incline at one end and hover over the other.
+      pos.set(a.x,a.model.position.y+.020,a.z);
+      matrix.compose(pos,a.model.quaternion,scale);
       mesh.setMatrixAt(n++,matrix);
     }
     mesh.count=n;mesh.instanceMatrix.needsUpdate=true;
   }
   _syncIndicators() {
     const mesh=this._indicators;if(!mesh)return;
-    const m=this._indicatorMatrix;let n=0;
+    const m=this._indicatorMatrix,point=this._indicatorPoint;let n=0;
     for(let i=0;i<this._count;i++){
       const a=this.actors[i];if(!a.active||!a.signalOn||!a.signalSide||abs(a.z-this._z)>145)continue;
-      const yaw=a.model.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
-      const lx=a.signalSide*a.width*.335,py=a.model.position.y;
+      const lx=a.signalSide*a.width*.335,quat=a.model.quaternion;
       for(let end=-1;end<=1;end+=2){
         const lz=end*(a.length*.5+.046),ly=end<0?a.profile[8]-.049:a.profile[9]-.062;
-        m.makeRotationY(yaw);m.setPosition(a.x+lx*c+lz*s,py+ly,a.z-lx*s+lz*c);
+        // Fully local to the fascia, not a yaw-only billboard: lamps stay on
+        // the model when it pitches uphill or rolls across the slope.
+        point.set(lx,ly,lz).applyQuaternion(quat).add(a.model.position);
+        m.makeRotationFromQuaternion(quat);m.setPosition(point);
         mesh.setMatrixAt(n++,m);
       }
     }
@@ -162,8 +169,8 @@ export class Traffic {
     let model=createCar(type,color,{traffic:true});
     const kind=String(def.category||'')+' '+type;
     let a={i,model,mesh:model,profile:CLASS[type]||CLASS.sedan,active:false,dir:i%2===0?-1:1,lane:0,target:0,
-      z:0,x:0,v:0,desired:24,headway:1.3,maxAccel:2,acc:0,relax:3,
-      laneTime:0,laneDuration:3.4,lateral:0,latV:0,roadV:0,yaw:0,brain:0,drive:0,
+      z:0,x:0,y:0,v:0,desired:24,headway:1.3,maxAccel:2,acc:0,relax:3,
+      laneTime:0,laneDuration:3.4,lateral:0,latV:0,roadV:0,yaw:0,pitch:0,roll:0,brain:0,drive:0,
       signalLead:0,signalClock:0,signalSide:0,signalOn:false,
       length:model.userData.length||(/truck|lorry|van|bus/i.test(kind)?5.6:4.55),
       width:model.userData.width||1.85,vis:{speed:0,steer:0,dt:0,brake:false},brakeState:null,touch:false,touched:false,
@@ -225,7 +232,7 @@ export class Traffic {
     a.v=a.desired*this._range(.84,1);a.headway=this._range(profile[4],profile[5]);
     a.maxAccel=this._range(profile[6],profile[7]);a.acc=0;a.relax=this._range(3.8,8);
     a.lateral=LANES[lane]+a.wander*Math.sin(WANDER_RATE*this._time+a.phase);
-    a.z=z;a.x=roadX(z)+a.lateral;a.roadV=a.v/Math.hypot(1,roadSlope(z));
+    a.z=z;a.x=roadX(z)+a.lateral;a.roadV=a.v/roadMetric(z);
     a.brain=this._range(0,0.25);a.drive=0;a.touch=false;a.touched=false;
     a.counted=false;a.haveRelative=false;a.active=true;a.model.visible=true;
     this._render(a,0);
@@ -234,7 +241,7 @@ export class Traffic {
   // not just the player's nominal traffic direction.
   _sense(a,lane,p,poff) {
     let front=9999,frontV=a.desired,rear=9999,rearV=0;
-    const metric=Math.hypot(1,roadSlope(a.z));
+    const metric=roadMetric(a.z);
     for(let j=0;j<this._count;j++){
       const b=this.actors[j];
       if(b===a||!b.active||b.dir!==a.dir||!occupied(b,lane))continue;
@@ -292,14 +299,15 @@ export class Traffic {
   }
   _render(a,dt) {
     const slope=roadSlope(a.z), y=roadY(a.z);
-    a.x=roadX(a.z)+a.lateral;
+    a.x=roadX(a.z)+a.lateral;a.y=y;
     const incline=slope+(a.roadV>.10?cap(a.latV/(a.dir*a.roadV),-.45,.45):0);
     const desiredYaw=Math.atan(incline)+(a.dir>0?Math.PI:0);
     a.model.position.set(a.x,y+.01,a.z);
     // Match the real road/offset tangent, with bounded angular rate. In
     // particular, low-speed lane shifts can no longer cause a one-frame snap.
     a.yaw=dt>0?a.yaw+cap(angle(desiredYaw-a.yaw)*(1-Math.exp(-12*dt)),-.90*dt,.90*dt):desiredYaw;
-    a.model.rotation.y=a.yaw;
+    a.pitch=roadPitch(a.z,a.yaw);a.roll=roadRoll(a.z,a.yaw);
+    a.model.rotation.set(a.pitch,a.yaw,a.roll,'YXZ');
     const wheels=a.model.userData.wheels;
     if(wheels && dt>0 && abs(a.z-this._z)<88) {
       a.wheel=(a.wheel+a.v*dt/0.34)%TWO_PI;
@@ -316,10 +324,14 @@ export class Traffic {
     dt=Number.isFinite(dt)?cap(dt,0,0.1):0;
     this._time+=dt;this._z=player.z;
     const p=this._ghost;
-    p.x=player.x;p.z=player.z;p.speed=Number.isFinite(player.speed)?max(0,player.speed):0;
-    const poff=p.x-roadX(p.z),grade=roadSlope(p.z),norm=1/Math.hypot(1,grade);
-    const tangent=Math.atan(grade);p.heading=Number.isFinite(player.heading)?player.heading:tangent;
-    p.roadSpeed=p.speed*max(0,Math.cos(p.heading-tangent));
+    p.x=player.x;p.z=player.z;p.y=roadY(p.z);p.speed=Number.isFinite(player.speed)?max(0,player.speed):0;
+    const poff=p.x-roadX(p.z),slope=roadSlope(p.z),grade=roadGrade(p.z);
+    const norm=1/roadMetric(p.z),upNorm=1/Math.hypot(1,grade);
+    const tangent=Math.atan(slope);p.heading=Number.isFinite(player.heading)?player.heading:tangent;
+    const sy=Math.sin(p.heading),cy=Math.cos(p.heading),headingNorm=1/Math.hypot(1,grade*cy);
+    // Dot product between player surface-aligned forward and the shared road
+    // tangent. This correctly projects diagonal steering even on an incline.
+    p.roadSpeed=p.speed*cap((slope*sy+(1+grade*grade)*cy)*norm*headingNorm,0,1);
     const prevOffset=this._prevX-roadX(this._prevZ);
     const crossing=Number.isFinite(player.lateralSpeed)?player.lateralSpeed:
       (dt>0&&this._playerValid?(poff-prevOffset)/dt:0);
@@ -340,7 +352,7 @@ export class Traffic {
       const release=a.acc< -2.5?9.0:2.8;
       a.acc=a.drive< -4?a.drive:a.acc+cap(a.drive-a.acc,-dt*6.5,dt*release);
       const oldV=a.v;a.v=cap(a.v+a.acc*dt,0,a.desired*1.07);
-      const metric=Math.hypot(1,roadSlope(a.z));
+      const metric=roadMetric(a.z);
       let travel=(a.v+oldV)*.5*dt,zLimit=Infinity;
       // Last-resort bumper guard preserves longitudinal clearance even when a
       // leader's position has changed or braking suddenly becomes necessary.
@@ -379,8 +391,11 @@ export class Traffic {
         a.lane=a.target;a.signalLead=0;a.signalClock=0;a.signalSide=0;a.signalOn=false;
       }
       this._render(a,dt);
-      const dx=a.x-p.x,zc=a.z-p.z;
-      const side=(dx-grade*zc)*norm, along=(zc+grade*dx)*norm;
+      const dx=a.x-p.x,zc=a.z-p.z,dy=a.y-p.y;
+      // Surface-level cross-track and along-track distances in an orthonormal
+      // 3-D road frame. Swept collision extents remain real vehicle metres.
+      const side=((1+grade*grade)*dx-grade*slope*dy-slope*zc)*norm*upNorm;
+      const along=(zc+slope*dx+grade*dy)*norm;
       if(abs(along)<65)out.nearby++;
       if(a.haveRelative&&this._playerValid){
         const w=(a.width+1.83)*0.5-0.14,h=(a.length+4.48)*0.5-0.25;

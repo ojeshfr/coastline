@@ -1,10 +1,12 @@
 /* Coastline's camera-projected Canvas scenery. Pure local geometry/sprites;
  * the simulation and traffic are shared with the WebGL version, not duplicated. */
-import {roadX,roadSlope} from './road.js';
+import {roadX,roadSlope,roadY,roadGrade} from './road.js';
 import {gearForSpeed} from './driving.js';
 import {CAR_TYPES} from './cars.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t;
+const SEA_LEVEL=-11.6, NEAR=.32;
+const smoothstep=(lo,hi,n)=>{const t=clamp((n-lo)/(hi-lo),0,1);return t*t*(3-2*t);};
 const hash=n=>{let x=Math.sin(n*140.936+727.19)*43758.5453123;return x-Math.floor(x);};
 const mod=(a,b)=>((a%b)+b)%b;
 const CARS={gt:{color:'#b74e31',w:1.91,h:1.27},apex:{color:'#e6a72d',w:2,h:1.12},sedan:{color:'#537d8d',w:1.83,h:1.46},suv:{color:'#718059',w:1.94,h:1.77},van:{color:'#d8dad4',w:1.96,h:2.12}};
@@ -19,7 +21,12 @@ function path(ctx,points,fill,stroke=null,line=1) {
 function ellipse(ctx,x,y,rx,ry,fill){if(!(rx>0&&ry>0))return;ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill();}
 function gradient(ctx,x0,y0,x1,y1,stops){let g=ctx.createLinearGradient(x0,y0,x1,y1);for(const [p,c] of stops)g.addColorStop(p,c);return g;}
 const P=p=>[p.x,p.y];
-const quad=(ctx,a,b,c,d,col)=>path(ctx,[P(a),P(b),P(c),P(d)],col,col,.45);
+// Clip road polygons in camera coordinates, before perspective division. This
+// prevents the nearest sloped bands stretching across the screen when a curve
+// or crest approaches the camera's near plane.
+function nearClip(a,b){const t=(NEAR-a.d)/(b.d-a.d);const rx=mix(a.rx,b.rx,t),uy=mix(a.uy,b.uy,t);return {x:a.cx+a.f*rx/NEAR,y:a.cy-a.f*uy/NEAR,d:NEAR,rx,uy,cx:a.cx,cy:a.cy,f:a.f};}
+function quad(ctx,a,b,c,d,col){const points=[a,b,c,d];if(points.every(p=>p.d>=NEAR)){path(ctx,points.map(P),col,col,.45);return;}const clipped=[];for(let i=0;i<points.length;i++){const u=points[i],v=points[(i+1)%points.length],inside=u.d>=NEAR,next=v.d>=NEAR;if(inside)clipped.push(u);if(inside!==next)clipped.push(nearClip(u,v));}if(clipped.length>=3)path(ctx,clipped.map(P),col,col,.45);}
+
 
 export class CanvasWorld {
   constructor(canvas){
@@ -54,10 +61,17 @@ export class CanvasWorld {
     this.fogCache.set(k,c);return c;
   }
   project(x,y,z){
-    const dx=x-this.camX,dz=z-this.camZ,dep=Math.max(.32,-dx*this.sin-dz*this.cos),sx=this.f*(dx*this.cos-dz*this.sin)/dep;
-    return {x:this.w*.5+sx,y:this.horizon+this.f*(this.camY-y)/dep,s:this.f/dep,d:dep};
+    const dx=x-this.camX,dz=z-this.camZ,dy=y-this.camY,forward=-dx*this.sin-dz*this.cos,rx=dx*this.cos-dz*this.sin;
+    // True perspective with a grade-aware camera pitch. Preserve the signed
+    // camera-space depth for clipping/culling, never pretend a behind-camera
+    // vertex is an object in front of the windshield.
+    const cosP=this.cosPitch,sinP=this.sinPitch,dep=forward*cosP+dy*sinP,uy=dy*cosP-forward*sinP,s=this.f/Math.max(NEAR,dep),cx=this.w*.5,cy=this.h*.5;
+    return {x:cx+s*rx,y:cy-s*uy,s,d:dep,rx,uy,cx,cy,f:this.f};
   }
-  track(z,offset,y=0){return this.project(roadX(z)+offset,y,z);}
+  // Road and all road-relative props share the actual analytic elevation.
+  track(z,offset,y=0){return this.project(roadX(z)+offset,roadY(z)+y,z);}
+  sea(z,offset){return this.project(roadX(z)+offset,SEA_LEVEL,z);}
+  shore(z,offset,amount){return this.project(roadX(z)+offset,mix(SEA_LEVEL,roadY(z),amount),z);}
   coast(z){return -14.5-6.8*(.5+.5*Math.sin(z*.016))+2.8*Math.sin(z*.046)+2.1*Math.cos(z*.071);}
   cliff(z){return 22.5+5.8*Math.sin(z*.018)+4.6*Math.cos(z*.007)+2.5*Math.sin(z*.058)+1.3*Math.sin(z*.096);}
   cliffHeight(z){return 16.7+9*Math.sin(z*.015+.4)+5.0*Math.cos(z*.037)+1.9*Math.sin(z*.13);}
@@ -90,21 +104,20 @@ export class CanvasWorld {
         let a=clamp(1-x/(w*.63),0,1),hill=(.3+.7*Math.abs(Math.sin(x*.0067+k*2+phase)))*a;
         pts.push([x,base-hill*hy*(.16-k*.028)-Math.sin(x*.018+k+phase)*hy*.021*a]);}
       pts.push([w*.63,hy+2]);path(g,pts,this.tint(['#607f80','#7d9b98','#94afa9'][k],k*150+230));}
-    // Ocean surface glints; bounded count and moving world-space phases.
-    const band=h-hy;g.lineCap='round';
-    for(let j=1;j<49;j++){
-      let depth=2.2+Math.pow(j/48,2.35)*band,y=hy+depth,scale=depth/band;
-      g.strokeStyle='rgba(207,245,239,'+(this.day*(.063+.24*scale)).toFixed(3)+')';g.lineWidth=.65+scale*1.2;
-      g.beginPath();
-      for(let i=0;i<8;i++){let x=mod(hash(i*88+j*1.7)*w*1.2+this.camZ*scale*.13+Math.sin(this.time*.9+j)*4,w*1.2)-w*.1;
-        let len=(8+hash(j*19+i)*68)*(scale+.12);g.moveTo(x,y);g.lineTo(x+len,y+.45*scale);}
-      g.stroke();
+    // Ocean glints lie on a fixed world-space sea plane. Elevating the road
+    // increases actual eye height over water; the sea never follows roadY.
+    g.lineCap='round';
+    for(let j=Math.ceil((this.camZ-1550)/34);j<=Math.floor((this.camZ-22)/34);j++){
+      const z=j*34+hash(j*7.3)*12,base=roadX(z)+this.coast(z)-10;
+      for(let i=0;i<8;i++){const x=base-8-i*63-hash(j*13+i*9)*44,len=3+hash(j*19+i*3)*12;
+        const a=this.project(x,SEA_LEVEL+.018,z),b=this.project(x+len,SEA_LEVEL+.018,z);if(a.d<NEAR||b.d<NEAR||a.y<hy-.4||a.y>h+10||Math.max(a.x,b.x)<-10||Math.min(a.x,b.x)>w+10)continue;
+        const depthFade=clamp(a.s/7,.16,1);g.strokeStyle='rgba(207,245,239,'+(this.day*(.04+.18*depthFade)).toFixed(3)+')';g.lineWidth=clamp(a.s*.095,.55,1.5);g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke();}
     }
     // Irregular wave-cut stacks stand offshore and help anchor the horizon.
     for(let i=Math.ceil((this.camZ-850)/142);i<=Math.floor((this.camZ-65)/142);i++){
       if(hash(i*3.7)<.33)continue;
       const z=i*142+hash(i*8)*34,x=roadX(z)+this.coast(z)-29-hash(i*12)*25,hgt=4.8+hash(i*22)*8,wid=5+hash(i*11)*6;
-      const b=this.project(x,-7.2,z),t=this.project(x,hgt-7.2,z);if(b.x< -wid*b.s||b.x>this.w+wid*b.s)continue;
+      const b=this.project(x,SEA_LEVEL,z),t=this.project(x,SEA_LEVEL+hgt,z);if(b.d<NEAR||t.d<NEAR||b.x< -wid*b.s||b.x>this.w+wid*b.s)continue;
       const sx=wid*b.s,sy=b.y-t.y,depth=b.d;
       ellipse(g,b.x,b.y,sx*.99,Math.max(.8,b.s*.32),this.tint('#bad8cf',depth));
       path(g,[[b.x-sx*.76,b.y],[b.x-sx*.52,t.y+sy*.19],[b.x-sx*.17,t.y+sy*.02],[b.x+sx*.18,t.y+sy*.075],[b.x+sx*.35,t.y+sy*.34],[b.x+sx*.72,b.y]],this.tint('#6e7b70',depth));
@@ -117,12 +130,12 @@ export class CanvasWorld {
     const coastA=this.coast(zt),coastB=this.coast(zn),clA=this.cliff(zt),clB=this.cliff(zn),hA=this.cliffHeight(zt),hB=this.cliffHeight(zn);
     const fill=(xa,ya,xb,yb,col)=>quad(g,f(xa,ya),f(xb,yb),n(xb,yb),n(xa,ya),col);
     // A shoreline lip and exposed strata, traced continuously along the road.
-    const loA=f(coastA-3.5,-7.2),loB=n(coastB-3.5,-7.2),
-      waterA=f(coastA-5.3,-7.2),waterB=n(coastB-5.3,-7.2);
+    const loA=this.sea(zt,coastA-3.5),loB=this.sea(zn,coastB-3.5),
+      waterA=this.sea(zt,coastA-5.3),waterB=this.sea(zn,coastB-5.3);
     quad(g,waterA,loA,loB,waterB,this.tint('#a0d5ca',dep,v));
     quad(g,loA,f(coastA,0),n(coastB,0),loB,this.tint('#978e76',dep,v));
-    if(near){quad(g,loA,f(coastA-1.1,-2.6),n(coastB-1.1,-2.6),loB,this.tint('#6a6b62',dep,v*.9));
-      quad(g,f(coastA-1.1,-2.6),f(coastA-.2,-.8),n(coastB-.2,-.8),n(coastB-1.1,-2.6),this.tint('#b1a189',dep,v));}
+    if(near){const sa=this.shore(zt,coastA-1.1,.64),sb=this.shore(zn,coastB-1.1,.64),ta=this.shore(zt,coastA-.2,.89),tb=this.shore(zn,coastB-.2,.89);quad(g,loA,sa,sb,loB,this.tint('#6a6b62',dep,v*.9));
+      quad(g,sa,ta,tb,sb,this.tint('#b1a189',dep,v));}
     quad(g,f(coastA,0),f(-8.0,0),n(-8.0,0),n(coastB,0),this.tint('#82916b',dep,v));
     fill(-9.25,0,-7.5,0,this.tint('#b4af90',dep,v));
     // Earth above and beside the road. Layered sandstone bluff catches the light.
@@ -150,21 +163,23 @@ export class CanvasWorld {
     }
     for(let off of [-7.03,7.03])fill(off-.06,.015,off+.06,.015,this.tint('#f1eee2',dep));
     for(let off of [-.11,.11])fill(off-.047,.015,off+.047,.015,this.tint('#edcd73',dep));
-    if(dep>260)for(let off of [-3.5,3.5])fill(off-.038,.016,off+.038,.016,this.tint('#b8b7ad',dep));
+    if(dep>260)for(let off of [-3.5,3.5])fill(off-.038,.016,off+.038,.016,this.tint('#b8b7ad',dep));else this.markings(zt,zn,dep);
     // Sea guardrail with a dark back and silver lip.
     fill(-8.37,.64,-8.21,.64,this.tint('#c0c5bf',dep));
     quad(g,f(-8.31,.45),f(-8.31,.74),n(-8.31,.74),n(-8.31,.45),this.tint('#8a9795',dep));
     quad(g,f(-8.34,.674),f(-8.34,.737),n(-8.34,.737),n(-8.34,.674),this.tint('#d7ddd4',dep));
   }
-  markings(){
-    const g=this.ctx,start=Math.ceil((this.camZ-258)/12)*12,last=this.camZ-1.9;
-    for(let z=start;z<last;z+=12){
-      const za=Math.min(z+5.1,last),dep=this.camZ-z;
-      for(let off of [-3.5,3.5])quad(g,this.track(z,off-.064,.021),this.track(z,off+.064,.021),this.track(za,off+.064,.021),this.track(za,off-.064,.021),this.tint('#f2eee4',dep));
+  markings(farZ,nearZ,dep){
+    // Integrate near lane dashes into each depth band so a nearer hill can
+    // occlude the paint beyond the crest. Three metres of paint / twelve-metre
+    // stride matches the shared world atlas (one stripe every 12 m).
+    const g=this.ctx,start=Math.floor(farZ/12)*12;
+    for(let z=start;z<nearZ;z+=12){const a=Math.max(z,farZ),b=Math.min(z+3,nearZ);if(b-a<.001)continue;
+      for(let off of [-3.5,3.5])quad(g,this.track(a,off-.064,.021),this.track(a,off+.064,.021),this.track(b,off+.064,.021),this.track(b,off-.064,.021),this.tint('#f2eee4',dep));
     }
   }
   tree(x,y,z,kind,big){
-    const c=this.ctx,p=this.project(x,y,z);if(p.d<1.6||p.x<-100||p.x>this.w+100||p.y>this.h+60)return;
+    const c=this.ctx,p=this.project(x,roadY(z)+y,z);if(p.d<1.6||p.x<-100||p.x>this.w+100||p.y>this.h+60)return;
     const s=p.s,hi=big*s;if(hi<3)return;const wid=kind===0?hi*.26:hi*.59,light=this.tint('#4e683f',p.d),dark=this.tint('#304d38',p.d);
     ellipse(c,p.x+wid*.20,p.y,Math.max(1,wid*.68),Math.max(.8,hi*.045),'rgba(35,47,38,.19)');
     c.fillStyle=this.tint('#665744',p.d);c.fillRect(p.x-Math.max(.7,hi*.024),p.y-hi*.48,Math.max(1.1,hi*.048),hi*.48);
@@ -210,7 +225,7 @@ export class CanvasWorld {
     }
   }
   car(x,z,type,paint,front=false,isPlayer=false,brake=false,signalSide=0){
-    const g=this.ctx,p=this.project(x,0,z),spec=CARS[type]||CARS.gt,scale=p.s,ww=spec.w*scale,hh=spec.h*scale;
+    const g=this.ctx,p=this.project(x,roadY(z),z),spec=CARS[type]||CARS.gt,scale=p.s,ww=spec.w*scale,hh=spec.h*scale;
     if(p.d<1.9||ww<1.5||p.x<-ww||p.x>this.w+ww||p.y>this.h+hh*.4)return;
     const h=hh/ww, tall=type==='suv'||type==='van', apex=type==='apex';
     const paintRGB=parse(paint),lit=color(paintRGB.map(n=>Math.round(clamp(n*(.73+.27*this.day)+21,0,255)))),dark=color(paintRGB.map(n=>Math.round(n*(.43+.20*this.day))));
@@ -264,32 +279,45 @@ export class CanvasWorld {
     for(let a of [.56,Math.PI-.56,Math.PI/2])path(g,[[Math.cos(a-.08)*wr*.86,Math.sin(a-.08)*wr*.86],[Math.cos(a+.08)*wr*.86,Math.sin(a+.08)*wr*.86],[0,wr*.22],[-wr*.15,-wr*.07]],'#414a48');
     ellipse(g,0,0,wr*.36,wr*.30,'#222b2d');ellipse(g,0,-wr*.02,wr*.09,wr*.09,'#9db5ac');g.restore();
   }
-  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt'}={}){
-    if(!sim||!Number.isFinite(sim.z))return;
+  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on'}={}){
+    if(!sim||!Number.isFinite(sim.z)||!Number.isFinite(sim.x))return;
     const g=this.ctx,w=this.w,h=this.h,cockpit=cameraMode==='cockpit';
-    const heading=Number.isFinite(sim.heading)?sim.heading:Math.atan(roadSlope(sim.z));
+    const heading=Number.isFinite(sim.heading)?sim.heading:Math.atan(roadSlope(sim.z)),speed=clamp(Number.isFinite(sim.speed)?sim.speed:0,0,125),carHeight=CARS[selected]?.h||1.27;
     this.sin=Math.sin(heading);this.cos=Math.cos(heading);
-    const back=cockpit?-.22:7.4+(sim.speed||0)*.018;
-    this.camX=sim.x+this.sin*back+(cockpit?-.22*this.cos:0);
-    this.camZ=sim.z+this.cos*back;
-    this.camY=cockpit?Math.max(1.1,(CARS[selected]?.h||1.27)*.85):3.36+(sim.speed||0)*.009;
-    this.horizon=h*(cockpit?.48:.385);this.f=h*(w<h?.80:.94);
-    this.time=(globalThis.performance?.now?.()||Date.now())*.001;this.theme(phase);
+    const aspect=clamp(w/h,.32,4),portrait=clamp((1.23-aspect)/.68,0,1),narrow=clamp((.42-aspect)/.10,0,1),motion=reducedMotion||cinematicMode==='off'?0:1,expansion=smoothstep(50/3.6,300/3.6,speed);
+    const back=cockpit?-.12:7.05+.62*portrait+Math.max(0,carHeight-1.25)*.30+motion*(.62*expansion+1.4*narrow);
+    const eyeHeight=cockpit?Math.max(1.08,carHeight*.83):2.63+.44*carHeight+motion*(-.43-.055*expansion);
+    const eyeShift=cockpit?-.29:0;
+    this.camX=sim.x+this.sin*back+eyeShift*this.cos;
+    this.camZ=sim.z+this.cos*back-eyeShift*this.sin;
+    // Small road-normal shift places the cockpit eye physically above the
+    // sloped cabin; chase simply tracks the ground under the camera.
+    if(cockpit)this.camZ-=eyeHeight*roadGrade(sim.z)/Math.hypot(1,roadGrade(sim.z));
+    this.camY=roadY(this.camZ)+eyeHeight;
+    const ahead=cockpit?34:13.5+motion*expansion*5.5,lookZ=(cockpit?this.camZ:sim.z)-this.cos*ahead;
+    const lookY=cockpit?this.camY+roadY(lookZ)-roadY(this.camZ)-.1:roadY(lookZ)+.86+.18*carHeight-motion*.1;
+    const run=cockpit?ahead:Math.max(1,ahead+back),pitch=Math.atan2(lookY-this.camY,run);
+    // The world has a real tilted road, not a tilted HUD. Vertical projection
+    // follows its grade while the horizon stays level in roll. FOV is the
+    // same moderate speed lens policy as the 3D camera.
+    this.cosPitch=Math.cos(pitch);this.sinPitch=Math.sin(pitch);
+    const fov=(cockpit?62+10*portrait:55.8+10.2*portrait)+motion*(cockpit?expansion*(1.9-.6*portrait):expansion*(7.1-2.6*portrait)+3.5*narrow);
+    this.f=h/(2*Math.tan(fov*Math.PI/360));this.horizon=h*.5+this.f*Math.tan(pitch);
+    this.time=(globalThis.performance?.now?.()||Date.now())*.001;this.theme(Number.isFinite(phase)?phase:.58);
     this.drawSky();
     const seg=this.distances.map(d=>({z:this.camZ-d/Math.max(.7,this.cos),d}));
-    for(let i=seg.length-1;i>0;i--)this.band(seg[i],seg[i-1]);
-    this.markings();
     let props=[],first=Math.ceil((this.camZ-315)/5.3),last=Math.floor((this.camZ-2.8)/5.3);
     for(let i=first;i<=last;i++)props.push({z:i*5.3,i});
-    // Roadside scenery and actual simulation actor positions sort together.
     for(const actor of trafficActors){if(actor.active!==false&&Number.isFinite(actor.z)&&Number.isFinite(actor.x)&&actor.z<this.camZ-1.6&&actor.z>this.camZ-780)props.push({z:actor.z,actor});}
     if(!cockpit)props.push({z:sim.z,player:true});
     props.sort((a,b)=>a.z-b.z);
-    for(const p of props){
-      if(p.player){this.car(sim.x,sim.z,selected,(CARS[selected]||CARS.gt).color,false,true);continue;}
-      if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir>0,false,a.brakeState,a.signalOn?a.signalSide:0);continue;}
-      this.prop(p.z,p.i);
-    }
+    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,(CARS[selected]||CARS.gt).color,false,true);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
+    // Terrain, lane paint and props are depth-ordered together. A nearer
+    // sloped road band naturally obscures lower parts of a distant car or tree
+    // beyond a crest instead of drawing the billboard through solid terrain.
+    let pi=0;while(pi<props.length&&props[pi].z<seg[seg.length-1].z)pi++;
+    for(let i=seg.length-1;i>0;i--){this.band(seg[i],seg[i-1]);while(pi<props.length&&props[pi].z<=seg[i-1].z)drawProp(props[pi++]);}
+    while(pi<props.length)drawProp(props[pi++]);
     if(cockpit)this.cockpit(sim,selected);
     // A restrained photographic vignette adds depth without concealing UI.
     let vignette=g.createRadialGradient(w*.51,h*.48,h*.26,w*.50,h*.49,Math.hypot(w,h)*.65);vignette.addColorStop(0,'rgba(12,27,29,0)');vignette.addColorStop(.69,'rgba(12,27,29,0)');vignette.addColorStop(1,'rgba(11,25,27,.14)');g.fillStyle=vignette;g.fillRect(0,0,w,h);

@@ -15,7 +15,7 @@
  *   automatically. Update camera aspect/view offset in the caller's resize.
  */
 import * as THREE from './vendor/three.module.js';
-import {roadY,roadSlope} from './road.js';
+import {roadY,roadSlope,roadPitch,roadRoll} from './road.js';
 
 const TAU=Math.PI*2, DEG=Math.PI/180;
 const cap=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
@@ -45,6 +45,7 @@ export class CameraRig {
     this._yaw=new Spring();this._side=new Spring();this._distance=new Spring();
     this._height=new Spring();this._fov=new Spring();this._roll=new Spring();
     this._pitch=new Spring();this._look=new THREE.Vector3();
+    this._seat=new THREE.Vector3();this._seatRotation=new THREE.Euler(0,0,0,'YXZ');
     this.reset();
   }
   reset(){
@@ -133,28 +134,35 @@ export class CameraRig {
     const shX=impact*Math.sin(this._clock*43.7)*(cockpit?.022:.094);
     const shY=impact*Math.cos(this._clock*36.1)*(cockpit?.016:.082);
     const shRoll=impact*Math.sin(this._clock*38.6)*(cockpit?.16:.53)*DEG;
-    const a=Math.sin(heading),b=Math.cos(heading);
+    let terrainRoll=0;
     if(cockpit){
-      // Anchor seating to the actual vehicle heading, not the lagged chase
-      // yaw. The cockpit model is attached to the camera by the caller.
-      camera.position.set(x-.12*a+(-.29+side+shX)*b,y+height+bob+shY,
-        z-.12*b-(-.29+side+shX)*a);
-      this._look.set(camera.position.x-34*Math.sin(yaw),camera.position.y-.10+pitch,
-        camera.position.z-34*Math.cos(yaw));
+      // Seat transform matches the vehicle's road-plane YXZ yaw/pitch/roll.
+      // Eye height is relative to the actual sloped road, not the global plane.
+      // The cabin remains unchanged in camera-local coordinates.
+      this._seatRotation.set(roadPitch(z,heading),heading,roadRoll(z,heading),'YXZ');
+      this._seat.set(-.29+side+shX,height+bob+shY,-.12).applyEuler(this._seatRotation);
+      camera.position.set(x+this._seat.x,y+this._seat.y,z+this._seat.z);
+      const lookX=camera.position.x-34*Math.sin(yaw),lookZ=camera.position.z-34*Math.cos(yaw);
+      // Look along the actual grade ahead, keeping the eye-to-road height
+      // consistent through crests. The analytic secant is smooth, with no
+      // artificial acceleration or motion lag; reduced motion still follows hills.
+      const dy=roadY(lookZ)-roadY(camera.position.z);
+      this._look.set(lookX,camera.position.y+dy-.10+pitch,lookZ);
+      terrainRoll=roadRoll(z,yaw);
     }else{
-      const sy=Math.sin(yaw),cy=Math.cos(yaw);
-      camera.position.set(x+range*sy+(side+shX)*cy,y+height+bob+shY,
-        z+range*cy-(side+shX)*sy);
+      const sy=Math.sin(yaw),cy=Math.cos(yaw),camX=x+range*sy+(side+shX)*cy,camZ=z+range*cy-(side+shX)*sy;
+      // Anchor the chase camera to the actual surface below its own location,
+      // so crest and grade changes can't lower it through the road mesh.
+      camera.position.set(camX,roadY(camZ)+height+bob+shY,camZ);
       const ahead=13.5+motion*expansion*5.5;
-      // A restrained tangent preview anticipates the next bend; blended rather
-      // than locked to the lane, so manual steering still feels connected.
-      const preview=cap(angle(Math.atan(roadSlope(z-ahead))-heading),-.32,.32);
+      const preview=cap(angle(Math.atan(roadSlope(z-Math.cos(heading)*ahead))-heading),-.32,.32);
       const lookHeading=heading+.28*angle(yaw-heading)+motion*expansion*.12*preview;
-      this._look.set(x-Math.sin(lookHeading)*ahead,y+.86+.18*carHeight-motion*.10+pitch,
-        z-Math.cos(lookHeading)*ahead);
+      const lookX=x-Math.sin(lookHeading)*ahead,lookZ=z-Math.cos(lookHeading)*ahead;
+      this._look.set(lookX,roadY(lookZ)+.86+.18*carHeight-motion*.10+pitch,lookZ);
+      // Level chase horizon; the elevation itself conveys the hill.
     }
     camera.up?.set(0,1,0);camera.lookAt(this._look);
-    if(roll+shRoll!==0)camera.rotateZ?.(roll+shRoll);
+    if(terrainRoll+roll+shRoll!==0)camera.rotateZ?.(terrainRoll+roll+shRoll);
     const safeFov=cap(fov,50,79);
     if(cut||(motion===0?camera.fov!==safeFov:Math.abs(finite(camera.fov)-safeFov)>.018)){
       camera.fov=safeFov;camera.updateProjectionMatrix?.();
