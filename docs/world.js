@@ -2,6 +2,7 @@
    surface maps. No GIS tiles, runtime CDN hosts or external fetches.
    Metres, Y up, -Z ahead. See assets/environment/ATTRIBUTION.txt. */
 import { VergeDetail } from './verge-detail.js';
+import { coastRegion, regionalTerraceHeight,regionalTerrainColor,regionalTree,terraceBreaks } from './coast-regions.js';
 import {createWayfindingAtlas,regionEntry,regionAtlasUV} from './wayfinding.js';
 import { CottageHero, planCottageSite, appendCottageFooting, arrangeCottageIndices } from './cottage-hero.js';
 import * as THREE from './vendor/three.module.js';
@@ -93,11 +94,13 @@ function rightCut(z){
  const height=11.0+15.5*noise(z*.0046,21,903)+2.4*Math.sin(z*.009+1.2)+2.5*(noise(z*.037,3,1231)-.5);
  const scenic=1-.96*scenicWeight(z,'village',42,77)-.99*bridgeWeight(z);
  const activity=.42+.58*sm(.17,.74,.64*noise(z*.0034,19,904)+.36*noise(z*.0112,18,910));
- const weight=clamp(activity*scenic,0,1);
+ const biome=coastRegion(z),village=scenicWeight(z,'village',42,77);
+ const geology=mix((.60+.40*biome.exposure)*(1-.62*sm(.52,.86,biome.woodland)),1,Math.max(sm(.05,.82,village),sm(.01,.12,bridgeWeight(z))));
+ const weight=clamp(activity*scenic*geology,0,1);
  return {toe,height,weight};
 }
 function terrainHeight(o,z,mobile,cut=null){
- const old=ground(o,z);if(mobile||o<8.4||o>65)return old;
+ const base=ground(o,z),old=mobile?base:regionalTerraceHeight(o,z,base,roadY(z),scenicWeight(z,'village',43,75),bridgeWeight(z));if(mobile||o<8.4||o>65)return old;
  const m=cut||rightCut(z),t=o-m.toe,w=m.weight*sm(8.4,10.1,o)*(1-sm(8.5,39,t));
  if(w<.001)return old;
  // Successive rock beds rise steeply, with short shelves supporting moss
@@ -123,7 +126,7 @@ function cliffTag(o,z,cut){
 }
 const highCutStone=tint(0x988c79),highCutMoss=tint(0x66764d),highShoulder=tint(0x657a44),chalkStone=tint(0xb9b2a0);
 function terrainAppearance(o,z,y,mobile,cut,tag){
- const base=landColor(o,z,y);if(mobile||o<7.5||o>43)return base;
+ const old=landColor(o,z,y),base=mobile?old:regionalTerrainColor(o,z,y,old,noise,scenicWeight(z,'village',43,75));if(mobile||o<7.5||o>43)return base;
  const t=o-cut.toe,wet=.25+.44*noise(z*.033,o*.11,909),bed=.5+.5*Math.sin((y-roadY(z))*.74+z*.017);
  const chalk=sm(.37,.73,noise(z*.047,bed*2.2,1241)*.81+bed*.19),rock=blend(blend(highCutStone,chalkStone,chalk*.85),highCutMoss,clamp(tag[1]*.37+.13*bed,0,.62));
  const shoulder=blend(base,highShoulder,cut.weight*.56*sm(8.15,9.5,o)*(1-sm(-.4,1.0,t)));
@@ -823,7 +826,7 @@ function terrainOffsets(z,mobile,cut=null){
  // Inner 8cm overlap keeps a watertight shoulder against the 6m road grid.
  return [-edge-47,-edge-19-be,-edge-9-be,-edge-5.6,-edge-4.4,-edge-3.0,-edge-1.55,-edge,-(edge+8.3)/2,-8.3,-7.42,
   7.42,8.3,mix(8.3,t,.5),t-.30,t+.20,t+.62,t+1.05,t+1.55,t+2.05,t+2.58,t+3.16,t+3.76,t+4.46,t+5.25,t+6.6,t+8.8,t+11.8,t+15.8,t+21.8,
-  41,54,70,94,125,166,216,288,380,505,680,910,1250,1870];
+  41,42.5,45.0,49,52.6,55.0,59.8,63.6,66.3,70,75.7,78.5,83,88,94,125,166,216,288,380,505,680,910,1250,1870];
 }
 function drawTerrain(tile,z0,mobile=false){
  const land=tile.ground,road=tile.road,count=mobile?16:96;
@@ -938,7 +941,8 @@ if(!mobile&&tile.feature!=='arch'&&tile.feature!=='viaduct'&&(id===-1||(((-id%9)
  seaStack(props,xx-10.8,zz+14,4.6,6.8,6.4+2*h2(id,631,4),id*19+9);
 }
 
-function plant(slot,o,z,width,height,rot){const pigment=.85+.15*pr();if((mobile&&slot>=5)||reservedScenery(o,z))return;
+function plant(slot,o,z,width,height,rot,cultivated=false){const pigment=.85+.15*pr();if((mobile&&slot>=5)||reservedScenery(o,z))return;
+ if(!mobile&&!cultivated&&o>38&&o<85&&scenicWeight(z,'village',43,75)>.28)return;
  // A billboard's offset changes with both its X and Z extent on bends.
  // Bound the entire crossed card in BOTH tiers: no vehicle-lane foliage.
  const clear=(Math.abs(o)-7.82)*2/1.10;if(clear<width){if(clear<width*.54)return;const scale=clear/width;width*=scale;height*=scale;}
@@ -959,7 +963,18 @@ for(let i=0;i<80;i++){let z=z0+pr()*L;const coastal=mobile?.17:.13+.055*noise(z*
  if(left&&pr()<(mobile?.48:.64)){slot=5;height=1.1+3.0*pr();}
  if(!mobile&&left&&slot<5)height*=.76+.16*h2(id,i,33);
  if(!left&&off<19&&ground(off,z)-roadY(z)>4&&pr()<.6)continue;
+ if(!mobile){const a=regionalTree(slot,left,off,z,height,h2(id,i,4362));if(!a)continue;slot=a.slot;off=a.off;height=a.height;}
  plant(slot,off,z,height*(slot<3?1.09:slot===5?1.55:.64),height,pr()*TAU);
+}
+// Deliberately cultivated rounded tree crowns on the actual three
+// elevated benches, with walkable gaps and non-identical row spacing.
+if(!mobile&&tile.feature==='village'){
+ for(let row=0;row<3;row++)for(let j=0;j<8;j++){
+  const z=zc-29+j*8.2+row*1.3+(h2(id,j+row*11,4430)-.5)*1.1;
+  const o=terraceBreaks(z)[row]+3.6+(h2(id,j+row*13,4431)-.5)*1.30;
+  const h=3.15+1.25*h2(id,j+row*13,4432);
+  plant(Math.floor(h2(id,j+row*13,4433)*3),o,z,h*1.27,h,h2(id,j+row*13,4434)*TAU,true);
+ }
 }
 for(let i=0;i<172;i++){let z=z0+pr()*L;const left=pr()<.49,e=cliffEdge(z);let o=left?-mix(8.78,Math.max(9,e-.4),pr()):8.8+Math.pow(pr(),1.5)*27;const slot=pr()<.27?5:pr()<.65?6:7,sz=slot===5?.42+pr()*1.4:.3+pr()*.66;
  if(!mobile&&i%3===0){const group=Math.floor(i/3)%5,center=z0+L*(group+.5)/5;z=clamp(center+(h2(id,i,662)-.5)*18,z0+.8,z1-.8);if(!left)o=clamp(9.7+20*h2(id,group,663)+(h2(id,i,665)-.5)*3.4,9.65,34);else o=-mix(9.6,Math.max(10,cliffEdge(z)-.65),h2(id,group,664));}
