@@ -1,0 +1,70 @@
+import fs from 'node:fs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Script,createContext} from 'node:vm';
+import {chooseRoadPostFX} from './docs/road-postfx.js';
+import {RenderPerformanceInspector,formatRenderPerformance} from './docs/render-perf.js';
+const src=fs.readFileSync(new URL('./docs/main.js',import.meta.url),'utf8');
+const vars=src.slice(src.indexOf('const PRIVATE_POSTFX_QA_BUILD='),src.indexOf("let weatherMode='changing'"));
+const wrapper=src.slice(src.indexOf('function scenicPlanarReserved(){'),src.indexOf('function boot(){'));
+function create({enabled=false,query='',planar=false,overrides={}}={}){
+ const events=[];
+ class Fx{
+  constructor(renderer,o){this.stats={mode:'off'};this.samples=o.samples;this.failed=false;events.push(['fx-construct',o.samples]);}
+  render(scene,cam,o){
+   const mode=chooseRoadPostFX(o);events.push(['fx-render',mode,o.snapshot,o.strength]);this.stats={mode};if(this.failNext){this.failed=true;this.stats.mode='off';}return this.stats;
+  }
+  dispose(){events.push(['fx-dispose']);}
+  contextLost(){events.push(['fx-loss']);}
+ }
+ const ctx=createContext({URLSearchParams,location:{search:query},RoadPostFX:Fx,renderer:{render(){events.push(['direct']);}},scene:{},camera:{},scenicPlanar:{
+ update(cam,o){events.push(['planar-capture',o.otherPass]);}
+ },scenicPlanarEnabled:planar,quality:'high',mobile:false,softwareGL:false,cameraMode:'chase',overlay:null,document:{hidden:false},motionPreference:{matches:false},weatherState:{night:.85},frameSampleCount:12,fps:60,sim:{speed:18},sky:{},rainField:{},driftFX:null,shadow:{},...overrides});
+ new Script(vars.replace('PRIVATE_POSTFX_QA_BUILD=false','PRIVATE_POSTFX_QA_BUILD='+enabled)+'\n'+wrapper).runInContext(ctx);
+ const run=(s='renderWithScenicPlanar(10)')=>new Script(s).runInContext(ctx);
+ return {events,ctx,run};
+}
+test('1 false public gate ignores all query parameters, no post instance or settings',()=>{
+ const e=create({query:'?postfx=ao&fxSamples=2&fxStrength=0'});e.run();assert.deepEqual(e.events,[['direct']]);assert.equal(e.run('roadPostFX'),null);assert.equal(e.run('postFxRequest'),'off');
+ assert(!src.match(/savePrefs\(\)[\s\S]{0,800}postfx/));assert(!fs.readFileSync(new URL('./docs/index.html',import.meta.url),'utf8').includes('postfxSelect'));
+});
+test('2 private opts exact one mode, AA and zero strength with no persisted prefs',()=>{
+ const e=create({enabled:true,query:'?postfx=ao&fxSamples=2&fxStrength=0'});e.run();e.run();assert.deepEqual(e.events,[['fx-construct',2],['fx-render','ao',false,0],['fx-render','ao',false,0]]);
+ assert.equal(e.run('roadFxSignature()'),'ao:ao:2');assert.equal(e.run('postFxRequest'),'ao');
+ const b=create({enabled:true,query:'?postfx=foobar&fxSamples=100'});b.run();assert.deepEqual(b.events,[['direct']]);
+});
+test('3 selected planar precedence before first capture, after post selection, and pause/capture',()=>{
+ let e=create({enabled:true,query:'?postfx=glow',planar:true});e.run();assert.deepEqual(e.events,[['planar-capture',false],['direct']]);assert.equal(e.run('roadPostFX'),null);
+ e=create({enabled:true,query:'?postfx=ao'});e.run();e.ctx.scenicPlanarEnabled=true;e.run();assert.deepEqual(e.events,[['fx-construct',0],['fx-render','ao',false,undefined],['fx-dispose'],['planar-capture',false],['direct']]);
+ e.ctx.overlay='pause';e.events.length=0;e.run('renderWithScenicPlanar(10,{allowPlanarCapture:false,snapshot:true})');assert.deepEqual(e.events,[['direct']]);assert.equal(e.run('roadPostFX'),null);
+ e.ctx.overlay=null;e.ctx.scenicPlanarEnabled=false;e.events.length=0;e.run();assert.deepEqual(e.events,[['fx-construct',0],['fx-render','ao',false,undefined]]);
+});
+test('4 selected post no planar capture at boot/snapshot, all policy denials pass through actual class policy',()=>{
+ const e=create({enabled:true,query:'?postfx=glow'});e.run('renderWithScenicPlanar(10,{allowPlanarCapture:false})');assert.equal(e.events[1][1],'glow');e.events.length=0;e.ctx.overlay='pause';e.run('renderWithScenicPlanar(10,{allowPlanarCapture:false,snapshot:true})');assert.deepEqual(e.events,[['fx-render','glow',true,undefined]]);
+ for(const patch of [{quality:'low'},{mobile:true},{softwareGL:true},{cameraMode:'cockpit'},{overlay:'garage'},{overlay:'settings'},{document:{hidden:true}},{motionPreference:{matches:true}},{weatherState:{night:.1}}]){
+  const q=create({enabled:true,query:'?postfx=glow',overrides:patch});q.run();assert.equal(q.events[1][1],'off');assert(!q.events.some(a=>a[0]==='planar-capture'));
+ }
+});
+test('5 failure latched across release, no resubmission; lifecycle hooks explicitly present',()=>{
+ const e=create({enabled:true,query:'?postfx=ao'});e.run();e.run('roadPostFX.failNext=true');e.run();assert.equal(e.run('roadPostFXFailed'),true);e.run('releaseRoadFX()');e.events.length=0;e.run();assert.deepEqual(e.events,[['direct']]);
+ assert.match(src,/if\(pausedByHidden\)releaseRoadFX\(\)/);assert.match(src,/pagehide',event=>\{releaseRoadFX\(\)/);assert.match(src,/roadPostFX\?\.contextLost\(\)/);
+ assert.match(src,/if\(quality!=='high'\)\{scenicPlanar\?\.disable\('low quality'\);releaseRoadFX\(\)/);
+ assert.match(src,/if\(cameraMode!=='chase'\)\{scenicPlanar\?\.disable\('cockpit'\);releaseRoadFX\(\)/);
+ assert.match(src,/if\(name!=='pause'\)releaseRoadFX\(\)/);
+ assert.match(src,/renderWithScenicPlanar\(performance\.now\(\),\{allowPlanarCapture:false,snapshot:true\}\)/);
+ assert.match(src,/renderWithScenicPlanar\(performance\.now\(\),\{allowPlanarCapture:false\}\)/);
+ assert.match(src,/if\(measure\)\{if\(roadFxSignature\(\)!==fxSegmentBefore\)perfInspector.suspend\('postfx-transition'\)/);
+});
+test('6 actual inspector segment split on mode/select and includes all submitted draws',()=>{
+ let now=0;
+ const info={autoReset:true,render:{calls:0,triangles:0},memory:{geometries:8,textures:4},reset(){this.render.calls=0;this.render.triangles=0;}};
+ const renderer={info,getContext(){return {isContextLost(){return false},getExtension(){return null}}},shadowMap:{enabled:true,autoUpdate:false,needsUpdate:false}};
+ const p=new RenderPerformanceInspector({now:()=>now});p.setEnabled(true);
+ const frame=(i,postFx,planarSelected,draws)=>{now=i*17;assert(p.beginFrame(now,{renderer,quality:'high',width:1920,height:1080,postFx,planarSelected}));p.measureRender(renderer,()=>{assert.equal(info.autoReset,false);info.render.calls+=draws;info.render.triangles+=1200+draws*2;now+=3;});assert.equal(info.autoReset,true);p.finishFrame();};
+ for(let i=0;i<36;i++)frame(i,'off:off:0',false,40);
+ assert(p.getSnapshot().frame.n>=20);assert.equal(p.getSnapshot().lastRender.calls,40);
+ frame(36,'ao:ao:2',false,42);assert.equal(p.getSnapshot().frame.n,0);assert.equal(p.getSnapshot().cpu.n,1);assert.equal(p.getSnapshot().lastRender.calls,42);assert.match(formatRenderPerformance(p.getSnapshot()),/Post FX requested:actual:samples ao:ao:2/);
+ for(let i=37;i<73;i++)frame(i,'ao:ao:2',false,42);
+ frame(73,'ao:off:2',true,80);assert.equal(p.getSnapshot().frame.n,0);assert.equal(p.getSnapshot().cpu.n,1);assert.equal(p.getSnapshot().lastRender.calls,80);assert.match(formatRenderPerformance(p.getSnapshot()),/Scenic planar selected \(exclusive\)/);
+ p.suspend('postfx-transition');assert.equal(p.getSnapshot().state,'postfx-transition');
+});
