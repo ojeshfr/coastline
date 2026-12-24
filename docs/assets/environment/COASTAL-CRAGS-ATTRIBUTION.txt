@@ -1,0 +1,28 @@
+Coastline — Coastal Crags (high-quality environment, V12)
+Source: Poly Haven CC0 1.0, https://polyhaven.com/license. Source scans are provided under this license, including derivatives and redistribution. The source website branding/UI is not included.
+CC0 legal text: https://creativecommons.org/publicdomain/zero/1.0/
+
+rock_face_01 — Dario Barresi
+https://polyhaven.com/a/rock_face_01
+Source manifest: https://api.polyhaven.com/files/rock_face_01
+  rock_face_01_1k.gltf: 2793 bytes; verified MD5 b4855bc7e841a17a94332561a9b301c0; https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/rock_face_01/rock_face_01_1k.gltf
+  textures/rock_face_01_arm_1k.jpg: 693610 bytes; verified MD5 5799e7f5546350576b87bf67c34fb49f; https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rock_face_01/rock_face_01_arm_1k.jpg
+  textures/rock_face_01_nor_gl_1k.jpg: 1023400 bytes; verified MD5 46e01f5c3b8ac4463aeef2b4c61d1cd4; https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rock_face_01/rock_face_01_nor_gl_1k.jpg
+  textures/rock_face_01_diff_1k.jpg: 853749 bytes; verified MD5 98ee9f024a6383d7e6cab44ed41e1f15; https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rock_face_01/rock_face_01_diff_1k.jpg
+  rock_face_01.bin: 476436 bytes; verified MD5 06caed23e725af568b64f8cbee210c1c; https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/rock_face_01/rock_face_01.bin
+
+rock_face_02 — Dario Barresi (All); Rico Cilliers (Processing)
+https://polyhaven.com/a/rock_face_02
+Source manifest: https://api.polyhaven.com/files/rock_face_02
+  rock_face_02_1k.gltf: 2794 bytes; verified MD5 f4c7eefa474143b14312409cad4fb4b8; https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/rock_face_02/rock_face_02_1k.gltf
+  textures/rock_face_02_nor_gl_1k.jpg: 1082942 bytes; verified MD5 af2e17bb469b499dc14765dc13ad30ae; https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rock_face_02/rock_face_02_nor_gl_1k.jpg
+  textures/rock_face_02_arm_1k.jpg: 820389 bytes; verified MD5 9e59b31d77e404500effa446e790f8fb; https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rock_face_02/rock_face_02_arm_1k.jpg
+  rock_face_02.bin: 702068 bytes; verified MD5 add01c9b573fdddd688acb6378c78c3b; https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/rock_face_02/rock_face_02.bin
+  textures/rock_face_02_diff_1k.jpg: 920193 bytes; verified MD5 8f3731e5c8e4e5c7f5de983353cf3ee3; https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rock_face_02/rock_face_02_diff_1k.jpg
+
+Derivatives: headless Blender 4.3.2 collapse decimation; retain visible/oblique scan faces, normalize two donor geometries, packed indexed mesh with artist-independent contour feather, original source UV colour/tangent normal atlases and orthographic true-surface bedrock crop. Packed original AO/roughness source was verified but is not redistributed. Runtime assets are local, without tracking, external requests or license-restricted models.
+
+coastal-crags-beds.webp: 170962 bytes; SHA256 e2d8cfcf8f6372566c6f0424217fc21bf19c93165ac053ed11489d2aac4e6a68
+coastal-crags-color.webp: 520150 bytes; SHA256 69089a898a430cea9b9c1a21a61d4f4ecbbd215845fa777010dc6d75033ff4d9
+coastal-crags-normal.webp: 616196 bytes; SHA256 5b8cc117a4c502ce34b2abd6587510fb0610dcd15e319f271378edd4b076836d
+coastal-crags.bin: 70554 bytes; SHA256 8ba7cf3ef173651a6a462f1700ff2322ae903d9595487620e1508eb591aea158
