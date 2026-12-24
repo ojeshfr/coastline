@@ -5,7 +5,7 @@
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import {createCockpitInstruments,updateCockpitInstruments,updateCockpitSteering,setCockpitInstrumentQuality} from './cockpit-instruments.js';
-const ASSETS=Object.freeze({high:'./assets/cockpit/coastline-cockpit-v6.glb',low:'./assets/cockpit/coastline-cockpit-v6-low.glb'});
+const ASSETS=Object.freeze({high:'./assets/cockpit/coastline-cockpit-high-v11.glb',low:'./assets/cockpit/coastline-cockpit-v6-low.glb'});
 const LEVELS=new Set(Object.keys(ASSETS)),SIZE_LIMIT=8*1024*1024;
 export const COCKPIT_ASSET_PATHS=ASSETS;
 const own=(state,level)=>state.instances.get(level)||null;

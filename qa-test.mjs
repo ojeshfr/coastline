@@ -39,7 +39,7 @@ const knownHashes={
  'suv-hd.glb':'790f4b97e3721c5b016b8a42bd48dff13362e98a76933f5067f807a0fdc0456a'
 };
 const actualFetch=globalThis.fetch,localFetchCounts=new Map(),downloadGates=new Map(),cockpitFetchCounts=new Map();
-const cockpitNames=['coastline-cockpit-v6.glb','coastline-cockpit-v6-low.glb'];
+const cockpitNames=['coastline-cockpit-high-v11.glb','coastline-cockpit-v6-low.glb'];
 const cockpitCounter=()=>[...cockpitFetchCounts.values()].reduce((n,v)=>n+v,0);
 const oldBitmap=globalThis.createImageBitmap,oldSelf=globalThis.self;
 let embeddedBitmapHeaders=0;
@@ -332,7 +332,7 @@ await test('Original cockpit GLBs: actual parser, local embedded texture, calibr
  globalThis.self=globalThis;globalThis.createImageBitmap=async blob=>{const b=Buffer.from(await blob.arrayBuffer());assert.equal(b.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.equal(b.toString('ascii',12,16),'IHDR');const width=b.readUInt32BE(16),height=b.readUInt32BE(20);assert.deepEqual([width,height],[256,256]);embeddedBitmapHeaders++;return {width,height,close(){}};};
  const levels=['high','low'],sources=new Map();let total=0,clear=0,rays=0;const pStats=[];
  for(let idx=0;idx<levels.length;idx++){
-  const level=levels[idx],name=cockpitNames[idx],b=fs.readFileSync(path.join(dist,'assets','cockpit',name)),hash=createHash('sha256').update(b).digest('hex');assert.equal(hash,['3caf7fcefd653134adfb43dd28dae622916afee676a51c81eee4632c59ea4798','8be6bcceb94b3807f69f626bd981a258b1bc34e10b5919ba37ac6fa722366db5'][idx],'final cockpit asset hash changed');ok(credits.includes(hash)&&credits.includes(name),'cockpit exact bytes missing verified provenance');ok(b.length<(level==='high'?1250000:850000),'cockpit bytes over budget');total+=b.length;
+  const level=levels[idx],name=cockpitNames[idx],b=fs.readFileSync(path.join(dist,'assets','cockpit',name)),hash=createHash('sha256').update(b).digest('hex');assert.equal(hash,['11e2666c9610b38607a766a55367d11cd45842494e9d334ad0ff23d8bc1f6c2b','8be6bcceb94b3807f69f626bd981a258b1bc34e10b5919ba37ac6fa722366db5'][idx],'final cockpit asset hash changed');ok(credits.includes(hash)&&credits.includes(name),'cockpit exact bytes missing verified provenance');ok(b.length<(level==='high'?1250000:850000),'cockpit bytes over budget');total+=b.length;
   const array=b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),doc=api.validateEmbeddedCockpitGlb(array);assert.equal(doc.images.length,1);assert.equal(doc.images[0].mimeType,'image/png');ok(![...doc.images,...doc.buffers].some(r=>r.uri),'external cockpit dependency');
   const parsed=await new GLTFLoader().parseAsync(array,'');const {root,mount,pivot}=api.validateCockpitScene(parsed);sources.set(level,root);
   const stats=sceneStats(root);ok(stats.triangles>10000&&stats.triangles<(level==='high'?34000:23000)&&stats.draws<=(level==='high'?18:15),'cockpit topology budget');
