@@ -24,6 +24,8 @@ import {presentGaragePreview} from './garage-preview.js';
 import {renderPixelRatio} from './render-resolution.js';
 import {RenderPerformanceInspector,formatRenderPerformance} from './render-perf.js';
 import {DriftEffects} from './drift-effects.js';
+import {StableShadowTarget} from './shadow-stabilization.js';
+const stableShadowTarget=new StableShadowTarget(),shadowDesired=new THREE.Vector3();
 import {CarAudio,LocalRadio} from './car-audio.js';
 import {bindAudioControls} from './audio-ui.js';
 import {createCockpitHost,setCockpitHostActive,cancelCockpitHost,updateCockpitHost,cockpitHostStatus} from './cockpit-loader.js';
@@ -71,7 +73,10 @@ function lighting(visualDelta=0){
  scene.fog.near=(quality==='low'?125:150)*state.fogNearFactor;scene.fog.far=(quality==='low'?560:1050)*state.fogFarFactor;
  ambient.color.setRGB(...state.colors.ambient);ambient.groundColor.setRGB(...state.colors.ground);ambient.intensity=state.ambientIntensity;
  sun.color.setRGB(...state.colors.sun);sun.intensity=state.sunIntensity;keyLightDir.fromArray(state.keyDir);
- sun.target.position.set(Math.round(sim.x*5)/5,roadY(sim.z-8),Math.round((sim.z-8)*5)/5);sun.position.copy(sun.target.position).addScaledVector(keyLightDir,78);sun.target.updateMatrixWorld();
+ shadowDesired.set(sim.x,roadY(sim.z-8),sim.z-8);
+ const stableShadow=quality==='high'&&!softwareGL&&!mobile&&renderer.shadowMap?.enabled&&overlay!=='garage'&&stableShadowTarget.snap(sun.target.position,shadowDesired,keyLightDir,sun.shadow);
+ if(!stableShadow)sun.target.position.set(Math.round(sim.x*5)/5,roadY(sim.z-8),Math.round((sim.z-8)*5)/5);
+ sun.position.copy(sun.target.position).addScaledVector(keyLightDir,78);sun.target.updateMatrixWorld();
  scene.environmentIntensity=state.environmentIntensity;
  exteriorReflections.update(vehicle,state,quality==='high'&&!softwareGL&&!mobile&&vehicle?.visible);headlight.intensity=state.headlightIntensity;headlight.distance=state.headlightRange;
 }
