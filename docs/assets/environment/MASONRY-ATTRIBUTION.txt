@@ -1,0 +1,19 @@
+COASTLINE MASONRY TEXTURE
+Stone Wall — Charlotte Baglioni (photography), Dario Barresi (processing).
+Original CC0 asset, Poly Haven:
+https://polyhaven.com/a/stone_wall
+https://polyhaven.com/license
+CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+Official manifest: https://api.polyhaven.com/files/stone_wall
+Source 1K diffuse:
+https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/stone_wall/stone_wall_diff_1k.jpg
+Verified size 836975 bytes; MD5 451e4c5e2309af341fcdc1f1d637b1d6.
+Real tile width 2 metres.
+
+Local derivative stone_wall_512.webp: 512×512 RGB, Lanczos resize, WebP
+quality 82, 51,276 bytes.
+SHA256 dba9095a14fe0a92c01c3ccb94c46ed405e8ab3be0628941005a5d0e4177b71c
+Original game retaining geometry and world-aligned UVs; texture only. High
+quality asynchronously uses the local photograph on selected masonry faces,
+while low quality keeps compact vertex-color props. No external runtime API,
+model geometry, or proprietary game content.
