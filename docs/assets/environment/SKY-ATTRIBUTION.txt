@@ -1,0 +1,5 @@
+Kloppenheim 05 (Pure Sky) — Greg Zaal + Jarod Guest, Poly Haven
+Source: https://polyhaven.com/a/kloppenheim_05_puresky
+License: CC0 1.0 Universal https://polyhaven.com/license
+Original 1K HDR offline copy, SHA-256 9da5a7f9c799fa6e41cac8fbc4fb7aa2d4556e2f00ce9943abe0fd83b6d4caf5.
+Used for high-quality vehicle reflections only; dynamic atmosphere remains original procedural.

@@ -7,12 +7,13 @@ import {Controls} from './controls.js';
 import {CanvasWorld} from './fallback.js';
 import {stepSteering} from './driving.js';
 import {requestDetailedCar,setDetailedCarVisible,updateDetailedCar,disposeDetailedCar} from './realcars.js';
+import {ReflectionEnvironment} from './lighting-real.js';
 
 const $=id=>document.getElementById(id), clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(a,b,t)=>a+(b-a)*t, ease=(rate,dt)=>1-Math.exp(-rate*dt);
 let canvas=$('game'); const loading=$('loading');
 let fallback=null,softwareGL=false,resolutionScale=1;const cockpitCache=new Map();
 const sim={x:roadX(0)+5.25,z:0,heading:Math.atan(roadSlope(0)),speed:0,offset:5.25,lateralSpeed:0,distance:0,nearMisses:0,impacts:0,steer:0,shake:0,nearby:0};
-let renderer,scene,camera,world,traffic,controls,vehicle,cockpit,sky,shadow,sun,ambient,headlight,headTarget;
+let renderer,scene,camera,world,traffic,controls,vehicle,cockpit,sky,shadow,sun,ambient,headlight,headTarget,reflections;let shadowFrame=0;
 let selected='gt',cameraMode='chase',overlay=null,phase=.58,shadowMode='high',quality='high',qualityMode='auto',trafficMode='normal',timeMode='live',steeringMode='assisted',acc=0,last=0,fps=60,dtAvg=1/60,statsClock=0,qualityClock=0,toastTimer=0,pausedByHidden=false,focusReturn=null;
 let fixed=1/60,lastRaf=0,first=true,lastQualityChange=-Infinity,lastRender=-Infinity;
 let mobile=matchMedia('(pointer:coarse)').matches;
@@ -60,8 +61,8 @@ function lighting(){
  const dir=sky.material.uniforms.sunDir.value;dir.set(-Math.cos(ang)*.85,Math.max(.025,h),-.54).normalize();
  sky.material.uniforms.zenith.value.copy(cTmp[0]);sky.material.uniforms.horizon.value.copy(cTmp[1]);sky.material.uniforms.sunColor.value.copy(cTmp[2]);sky.material.uniforms.cloudColor.value.copy(cTmp[3]);sky.material.uniforms.night.value=1-day;
  scene.fog.color.copy(cTmp[1]);ambient.color.copy(cTmp[4]);ambient.groundColor.copy(cTmp[5]);ambient.intensity=mix(.38,1.65,day);
- sun.color.copy(cTmp[2]);sun.intensity=mix(.16,2.65,day);sun.position.set(dir.x*100,dir.y*100,dir.z*100);
- scene.environmentIntensity=mix(.18,.66,day);headlight.intensity=(1-day)*34;
+ sun.color.copy(cTmp[2]);sun.intensity=mix(.16,2.65,day);sun.target.position.set(Math.round(sim.x*5)/5,0,Math.round((sim.z-8)*5)/5);sun.position.copy(sun.target.position).addScaledVector(dir,78);sun.target.updateMatrixWorld();
+ scene.environmentIntensity=mix(.12,reflections?.target&&quality==='high'?.51:.66,day);headlight.intensity=(1-day)*34;
  if(timeMode==='live')$('timeOfDay').textContent=day<.25?'Night':warm>.7?(phase<.5?'Sunrise':'Sunset'):day<.75?'Twilight':'Daylight';
 }
 function shadowMesh(){
@@ -81,7 +82,7 @@ function buildVehicle(){
 function trafficQuality(){return quality==='low'?(trafficMode==='light'?'sparse':trafficMode==='busy'?'low-busy':'low-normal'):(trafficMode==='light'?'low':trafficMode==='busy'?'high':'medium')}
 function setQuality(q){
  quality=q==='low'?'low':'high';const cap=quality==='low'?(mobile?.90:.94):mobile?1.25:1.65;
- if(renderer){renderer.setPixelRatio(Math.min(devicePixelRatio||1,cap)*resolutionScale);sky.material.uniforms.detail.value=quality==='high'?1:0;}resize();
+ if(renderer){renderer.setPixelRatio(Math.min(devicePixelRatio||1,cap)*resolutionScale);sky.material.uniforms.detail.value=quality==='high'?1:0;const high=quality==='high'&&!softwareGL;reflections?.setHigh(high);if(renderer.shadowMap){renderer.shadowMap.enabled=high;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=high;sun.castShadow=high;}}resize();
  world?.setQuality?.(quality);traffic?.setQuality(trafficQuality());
  scene.fog.near=quality==='low'?125:150;scene.fog.far=quality==='low'?560:1050;refreshDetailed();
 }
@@ -153,7 +154,7 @@ function loop(now){
   if(!overlay){acc=Math.min(acc+dt,.12);let steps=0;while(acc>=fixed&&steps++<8){tick(fixed);acc-=fixed;}}else acc=0;
   world.update(sim.z,overlay?0:dt,phase);
   if(timeMode==='live'||statsClock===0)lighting();
-  if(fallback){fallback.render(sim,{trafficActors:traffic.actors,phase,cameraMode,selected});first=false;}else{const visual={speed:overlay?0:sim.speed,steer:sim.steer,dt,brake:controls.sample().brake>.2};updateCarVisual(vehicle,visual);updateDetailedCar(vehicle,visual);updateCamera(dt);renderer.render(scene,camera);}
+  if(fallback){fallback.render(sim,{trafficActors:traffic.actors,phase,cameraMode,selected});first=false;}else{const visual={speed:overlay?0:sim.speed,steer:sim.steer,dt,brake:controls.sample().brake>.2};updateCarVisual(vehicle,visual);updateDetailedCar(vehicle,visual);updateCamera(dt);if(renderer.shadowMap?.enabled&&(shadowFrame++%3===0||overlay==='garage'))renderer.shadowMap.needsUpdate=true;renderer.render(scene,camera);}
   if(!overlay){dtAvg=mix(dtAvg,realDt,.035);fps=1/dtAvg;}
   statsClock+=dt;qualityClock+=realDt;
   if(statsClock>.16){updateHud();statsClock=0;}
@@ -165,9 +166,9 @@ function boot(){
  try{if(qualityMode==='compat')throw new Error('Compatibility selected');renderer=new THREE.WebGLRenderer({canvas,antialias:!mobile,alpha:false,powerPreference:'high-performance'});}catch(e){console.warn('WebGL unavailable; using compatibility rendering',e);const next=canvas.cloneNode(true);canvas.replaceWith(next);canvas=next;fallback=new CanvasWorld(canvas);document.querySelector('.identity-copy span').textContent='Coastal highway · compatibility mode';}
  if(renderer){try{const gl=renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');softwareGL=!!ext&&/swiftshader|llvmpipe|software|basic render/i.test(String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)));}catch{}if(softwareGL)resolutionScale=.55;renderer.setClearColor('#b9d9ed');renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.13;renderer.outputColorSpace=THREE.SRGBColorSpace;}
  camera=new THREE.PerspectiveCamera(57,1,.07,3800);scene.add(camera);if(!fallback){sky=skyMesh();scene.add(sky);
- ambient=new THREE.HemisphereLight('#c4ddf6','#acab8e',1.5);sun=new THREE.DirectionalLight('#fff1dc',2.6);scene.add(ambient,sun);
+ ambient=new THREE.HemisphereLight('#c4ddf6','#acab8e',1.5);sun=new THREE.DirectionalLight('#fff1dc',2.6);scene.add(ambient,sun,sun.target);if(renderer.shadowMap){renderer.shadowMap.type=THREE.PCFSoftShadowMap;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-22,right:22,top:30,bottom:-23,near:.5,far:135});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00035;sun.shadow.normalBias=.035;}
  headlight=new THREE.SpotLight('#ffefd4',0,75,.45,.55,1.4);headTarget=new THREE.Object3D();scene.add(headlight,headTarget);headlight.target=headTarget;
- try{environmentMap()}catch(e){console.warn('Reflection map unavailable',e);}
+ try{environmentMap()}catch(e){console.warn('Reflection map unavailable',e);}reflections=new ReflectionEnvironment(renderer,scene);
  shadow=shadowMesh();scene.add(shadow);}
  quality=qualityMode==='high'?'high':qualityMode==='low'?'low':(mobile||softwareGL)?'low':'high';
  world=fallback?{update(){},setQuality(){}}:new World(scene,quality);traffic=new Traffic(scene,trafficQuality());controls=new Controls(document);buildVehicle();setupUi();setQuality(quality);world.update(sim.z,0,phase);updateHud();if(fallback){fallback.render(sim,{trafficActors:traffic.actors,phase,cameraMode,selected});}else{updateCamera(1);renderer.render(scene,camera);}loading.hidden=true;
