@@ -2,10 +2,10 @@
 A browser-native coastal free-driving game: authentic perspective 3D geometry via Three.js, smooth arcade handling, dynamic day/night, NPC lane following and safe lane changes, four selectable cars, cockpit/chase views, distance and close-pass stats.
 
 ## Run
-Serve docs on a static HTTP server. No build step, network dependency or server-side data store. The bundled Three.js library is MIT-licensed; see docs/vendor/THREE-LICENSE.txt. The procedural road, AI traffic, vehicle fallback meshes and interface are original local code. High-detail imported cars are CC0 models by 3DAssets.dev; asphalt, rock and ground textures are CC0 by Poly Haven. Exact provenance and SHA-256 or original source checksums are shipped in docs/assets/cars/ATTRIBUTION.txt and docs/assets/environment/ATTRIBUTION.txt. All assets are local, with no runtime hotlinks.
+Serve docs on a static HTTP server. No build step, network dependency or server-side data store. The bundled Three.js library is MIT-licensed; see docs/vendor/THREE-LICENSE.txt. The procedural road, AI traffic, vehicle fallback meshes and interface are original local code. High-detail cars include original Coastline models, licensed CC0 3DAssets.dev alternatives, and the credited CC BY 4.0 Car Concept derivative; asphalt, rock and ground textures are CC0 by Poly Haven. Exact provenance and SHA-256 or original source checksums are shipped in docs/assets/cars/ATTRIBUTION.txt and docs/assets/environment/ATTRIBUTION.txt. All assets are local, with no runtime hotlinks.
 
 ## Controls
-- Laptop: W/A/S/D or arrows, Space brake, C camera, R reset, Escape pause.
+- Laptop: W/A/S/D or arrows, Space brake (or handbrake in Sport/Drift), C close/wide/cockpit, R reset, Escape pause.
 - Phone: left/right steering, gas and brake touch buttons; optional tilt in Pause > Drive settings, with permission and calibration.
 - Garage: choose from four vehicles.
 - Settings: adaptive/high/performance 3D or compatibility 2D graphics, cinematic speed effects, light/normal/busy traffic, dynamic or fixed lighting.
@@ -23,7 +23,7 @@ Desktop defaults to a 1080p internal render target, fitted within a 1920×1080 o
 This release uses local CC0 photographic foliage cutouts and a real high-only asphalt normal atlas; low-quality rendering retains its cheap material path. Driving distances are integrated in world metres from m/s, not from a visual scroll multiplier. The fictional garage classes have individually calibrated launch/brake behavior; the chase camera's optical flow reflects physical speed rather than exaggerated zoom. All model, foliage and road texture provenance is included in docs/assets.
 
 ## Cockpit, countryside and traffic
-The driver-eye view uses original, locally bundled high- and low-detail cockpit meshes with a slim windshield frame, steering wheel, dashboard trim, console and decorative mirrors. Each fictional car has a distinct instrument face and trim. Speed is based on simulation metres per second; gear and RPM are visual estimates, not an independent mechanical gearbox. The steering wheel follows steering input. The cabin loads only when cockpit view is active, with an immediate procedural fallback and safe quality switching. The compatibility renderer has its own lightweight cockpit and does not fetch the 3D cabin.
+The driver-eye view uses original, locally bundled high- and low-detail cockpit meshes with a slim windshield frame, steering wheel, dashboard trim, console and decorative mirrors. Each fictional car has a distinct instrument face and trim. Speed is based on simulation metres per second; gear and RPM come from the game’s simulated automatic powertrain, not a certified mechanical model. The steering wheel follows steering input. The cabin loads only when cockpit view is active, with an immediate procedural fallback and safe quality switching. The compatibility renderer has its own lightweight cockpit and does not fetch the 3D cabin.
 
 High-detail coastal districts now include photographed CC0 masonry along cliff-cut roadside walls and more varied native-style vegetation and rocks. Traffic classes have distinct cruise profiles, visible turn indicators and smoother, checked lane changes. Night driving uses improved forward lighting. See QA.md for regression results and real-browser verification limits.
 
@@ -39,3 +39,14 @@ The automatic powertrain now uses fictional six-/seven-speed ratios, wheel-coupl
 Choose Sport / Drift in Steering for grip-limited vehicle dynamics, throttle-driven rear slip on the performance cars and a real handbrake (Space or the touch handbrake). Countersteer and release throttle to recover; steering is not locked to the centerline. Assisted and Manual remain available. The automatic transmission and true spatial speed remain shared. The hill-aware camera cycles Close chase, Wide chase and Cockpit with C, and drift-aware chase can be disabled in Settings.
 
 Weather changes continuously across clear, partly cloudy, overcast, rain and clearing conditions, or can be selected independently of time of day. Procedural cloud layers, coherent sunlight, horizon haze, bounded rain, and weather-related fog change together. The four HUD modes keep physical cockpit gauges visible, and the desktop route strip depicts the actual local highway geometry. The 2D compatibility path supports both chase styles and weather tint/limited rain without requiring 3D assets. Run `node qa-test.mjs`, `node qa-hero.mjs`, and `node qa-v9-added.mjs` to check the combined release.
+
+## V10 desktop detail and driving feedback
+High quality uses a water-coated asphalt material, locally irregular puddle masks, grade-aware drainage, and actual weather wetness. This is environment-reflected PBR water coat, not a screen-space mirror of roadside objects. Dry drifts leave short-lived tire scrub marks and smoke; wet surfaces emit spray instead. These use actual rear-wheel state and a bounded two-draw pool, not score or speed exaggeration.
+
+The original Alta Trail SUV has refined lamps and panel seams; the original Vela R exterior has a lower sports-car silhouette, detailed lamps, vents, body seams and wheels. The exact model bytes are validated before use in High or the garage, with previous model and procedural fallbacks. Low and traffic retain their cheaper representations.
+
+On wide desktop chase view, the RPM sweep and redline follow the automatic powertrain. In Display settings, the optional local Performance inspector reports active-frame cadence and latency, CPU callback/submit time and GPU timing only when the browser provides the required extension. It sends nothing. Pause/Resume and pointer camera controls return focus to the road so Space works for driving; keyboard menu activation remains accessible.
+
+Settings > Sound & local radio accepts audio files you are authorized to play. The native local playlist stays in memory and is not uploaded or saved. No songs, streams, or recorded engine effects are packaged in V10; effect controls remain disabled until suitably licensed recordings are actually available.
+
+Additional QA: `node qa-hero.mjs`, `node qa-v9-added.mjs`, `node qa-render-perf.mjs`, `node qa-audio.mjs`, `node qa-chase-instrument.mjs`. GPU-specific and owner-device audio playback still require browser testing.

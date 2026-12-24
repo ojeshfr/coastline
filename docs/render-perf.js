@@ -172,7 +172,7 @@ const cleanMeta = m => ({
 const freezeSnapshot = obj => {for(const value of Object.values(obj))if(value&&typeof value==='object'&&!Object.isFrozen(value))freezeSnapshot(value);return Object.freeze(obj);};
 const signature = m => [m.renderer,m.software,m.quality,m.qualityMode,m.resolutionMode,m.width,m.height,m.resolutionScale,m.camera,m.traffic,m.timeMode,m.weather,m.car,m.chaseStyle,m.steering,m.cinematic,m.hudMode,m.shadowEnabled].join('|');
 
-/** 
+/**
  * Caller contract:
  * - Off by default; do not create metadata object or draw closure when off.
  * - beginFrame() only for active drive frames that will actually render.
