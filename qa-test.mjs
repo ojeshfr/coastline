@@ -25,7 +25,7 @@ await test('HTML entry point, no duplicate element IDs, viewport, all touch and 
 await test('All local script/CSS module imports resolve and parse, runtime bundle size',()=>{
  const html=source('index.html'),scripts=[...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map(m=>m[1]).filter(s=>s.startsWith('.')||s.startsWith('/'));
  const todo=scripts.map(s=>path.resolve(docs,s));const seen=new Set();let total=0,compressed=0;
- while(todo.length){let file=todo.pop();if(seen.has(file))continue;seen.add(file);ok(file.startsWith(docs+'/'),file+' outside docs');ok(fs.existsSync(file),file+' missing');let text=fs.readFileSync(file,'utf8');total+=Buffer.byteLength(text);compressed+=gzipSync(text).length;if(!/\.js$/.test(file))continue;
+ while(todo.length){let file=todo.pop();if(seen.has(file))continue;seen.add(file);const rel=path.relative(docs,file);ok(rel!==''&&!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep),file+' outside docs');ok(fs.existsSync(file),file+' missing');let text=fs.readFileSync(file,'utf8');total+=Buffer.byteLength(text);compressed+=gzipSync(text).length;if(!/\.js$/.test(file))continue;
  execFileSync(process.execPath,['--check',file],{stdio:'pipe'});
  for(const m of text.matchAll(/(?:^|\n|;)\s*(?:import\s+(?:[^;'"]+?\sfrom\s*)?|export\s*\{[^;]+?\}\s*from\s*)["']([^"']+)["']/g)){if(m[1].startsWith('.'))todo.push(local(file,m[1]));else if(!m[1].startsWith('data:'))throw Error('Nonlocal module '+m[1]+' in '+file)}
  }
