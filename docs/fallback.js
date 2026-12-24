@@ -207,7 +207,7 @@ export class CanvasWorld {
       }
     }
   }
-  car(x,z,type,paint,front=false,isPlayer=false,brake=false){
+  car(x,z,type,paint,front=false,isPlayer=false,brake=false,signalSide=0){
     const g=this.ctx,p=this.project(x,0,z),spec=CARS[type]||CARS.gt,scale=p.s,ww=spec.w*scale,hh=spec.h*scale;
     if(p.d<1.9||ww<1.5||p.x<-ww||p.x>this.w+ww||p.y>this.h+hh*.4)return;
     const h=hh/ww, tall=type==='suv'||type==='van', apex=type==='apex';
@@ -228,6 +228,7 @@ export class CanvasWorld {
     const lamp=front?'#fff4d5':brake?'#ff4e39':'#d64634';if(ww>6){
       let L=[[-.44,-h*.39],[-.17,-h*.39],[-.19,-h*.29],[-.43,-h*.27]],R=L.map(([x,y])=>[-x,y]);poly(L,lamp);poly(R,lamp);
       r(-.406,-h*.36,.225,h*.024,front?'#ffffff':'#ffaaa1');r(.181,-h*.36,.225,h*.024,front?'#ffffff':'#ffaaa1');
+      if(signalSide===-1||signalSide===1){const side=front?-signalSide:signalSide,px=side<0?-.445:.30;r(px,-h*.385,.145,h*.07,'#ffad38');if(ww>24)r(px+.025,-h*.366,.095,h*.022,'#ffe0a0');}
     }
     r(-.40,-h*.19,.8,h*.085,'#222a2b');r(-.122,-h*.36,.244,h*.12,'#dce0d3');r(-.087,-h*.333,.17,h*.044,'#596463');
     if(!front&&type==='apex'){r(-.40,-h*.54,.8,h*.045,'#2e3734');r(-.38,-h*.54,.04,h*.16,'#242b29');r(.34,-h*.54,.04,h*.16,'#242b29');}
@@ -284,7 +285,7 @@ export class CanvasWorld {
     props.sort((a,b)=>a.z-b.z);
     for(const p of props){
       if(p.player){this.car(sim.x,sim.z,selected,(CARS[selected]||CARS.gt).color,false,true);continue;}
-      if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir>0,false,a.brakeState);continue;}
+      if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir>0,false,a.brakeState,a.signalOn?a.signalSide:0);continue;}
       this.prop(p.z,p.i);
     }
     if(cockpit)this.cockpit(sim,selected);
