@@ -1,0 +1,6 @@
+Lighthouse, Tevy library by Ignacio Ruiz Salinas (tevy.dev)
+License: CC0 1.0 Universal. Publisher catalog and license: https://tevy.dev/models/lighthouse ; https://github.com/iruizsalinas/tevy
+Pinned original LOD1 v2: https://tevy.dev/models/lighthouse/v2/lod1.glb
+Original SHA256 c0deb9956b40f76784fe7a641bbb65f186098a4439fcd7384ebfe87d6048ce0a
+Runtime GLB: offline decode of Meshopt and Basis using official Three r180 decoders; geometry retained, embedded textures converted to PNG/JPEG and bounded to 384px. No external request or runtime decoder. SHA256 43e14e37c163728a9587c636043e193464d097ccde0afdb3c2538ea97631d270.
+Game integration uses a bounded hero placement; transmission glass adapted to inexpensive transparent material and lighthouse lamp brightness limited. All source geometry preserved.
