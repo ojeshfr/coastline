@@ -39,7 +39,7 @@ const knownHashes={
  'suv-hd.glb':'790f4b97e3721c5b016b8a42bd48dff13362e98a76933f5067f807a0fdc0456a'
 };
 const actualFetch=globalThis.fetch,localFetchCounts=new Map(),downloadGates=new Map(),cockpitFetchCounts=new Map();
-const cockpitNames=['coastline-cockpit-high-v11.glb','coastline-cockpit-v6-low.glb'];
+const cockpitNames=['coastline-cockpit-high-v14.glb','coastline-cockpit-v6-low.glb'];
 const cockpitCounter=()=>[...cockpitFetchCounts.values()].reduce((n,v)=>n+v,0);
 const oldBitmap=globalThis.createImageBitmap,oldSelf=globalThis.self;
 let embeddedBitmapHeaders=0;
@@ -332,8 +332,8 @@ await test('Original cockpit GLBs: actual parser, local embedded texture, calibr
  globalThis.self=globalThis;globalThis.createImageBitmap=async blob=>{const b=Buffer.from(await blob.arrayBuffer());assert.equal(b.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.equal(b.toString('ascii',12,16),'IHDR');const width=b.readUInt32BE(16),height=b.readUInt32BE(20);assert.deepEqual([width,height],[256,256]);embeddedBitmapHeaders++;return {width,height,close(){}};};
  const levels=['high','low'],sources=new Map();let total=0,clear=0,rays=0;const pStats=[];
  for(let idx=0;idx<levels.length;idx++){
-  const level=levels[idx],name=cockpitNames[idx],b=fs.readFileSync(path.join(dist,'assets','cockpit',name)),hash=createHash('sha256').update(b).digest('hex');assert.equal(hash,['11e2666c9610b38607a766a55367d11cd45842494e9d334ad0ff23d8bc1f6c2b','8be6bcceb94b3807f69f626bd981a258b1bc34e10b5919ba37ac6fa722366db5'][idx],'final cockpit asset hash changed');ok(credits.includes(hash)&&credits.includes(name),'cockpit exact bytes missing verified provenance');ok(b.length<(level==='high'?1250000:850000),'cockpit bytes over budget');total+=b.length;
-  const array=b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),doc=api.validateEmbeddedCockpitGlb(array);assert.equal(doc.images.length,1);assert.equal(doc.images[0].mimeType,'image/png');ok(![...doc.images,...doc.buffers].some(r=>r.uri),'external cockpit dependency');
+  const level=levels[idx],name=cockpitNames[idx],b=fs.readFileSync(path.join(dist,'assets','cockpit',name)),hash=createHash('sha256').update(b).digest('hex');assert.equal(hash,['994fd001b807cb0468dd1ffc332f3249146ec910467b6d0f4a11a2a466091aad','8be6bcceb94b3807f69f626bd981a258b1bc34e10b5919ba37ac6fa722366db5'][idx],'final cockpit asset hash changed');ok(credits.includes(hash)&&credits.includes(name),'cockpit exact bytes missing verified provenance');ok(b.length<(level==='high'?1250000:850000),'cockpit bytes over budget');total+=b.length;
+  const array=b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),doc=api.validateEmbeddedCockpitGlb(array);assert.equal(doc.images.length,level==='high'?2:1);assert.ok(doc.images.every(img=>img.mimeType==='image/png'));ok(![...doc.images,...doc.buffers].some(r=>r.uri),'external cockpit dependency');
   const parsed=await new GLTFLoader().parseAsync(array,'');const {root,mount,pivot}=api.validateCockpitScene(parsed);sources.set(level,root);
   const stats=sceneStats(root);ok(stats.triangles>10000&&stats.triangles<(level==='high'?34000:23000)&&stats.draws<=(level==='high'?18:15),'cockpit topology budget');
   pStats.push(level+' '+b.length+' B / '+stats.triangles+' tris / '+stats.draws+' draws');
@@ -345,11 +345,11 @@ await test('Original cockpit GLBs: actual parser, local embedded texture, calibr
    for(const x of [-.12,-.08,-.04,0,.04,.08,.12])for(const y of [-.05,-.025,0,.025,.05]){const dest=mount.localToWorld(new T.Vector3(x,y,.058));const cast=new T.Raycaster(new T.Vector3(),dest.clone().normalize(),.07,dest.length()-.003);const hits=cast.intersectObject(root,true).filter(h=>h.object.material?.opacity>.65);rays++;if(!hits.length)clear++;else throw Error(level+' cockpit critical readout obstructed at '+x+','+y+' steer '+steer+' by '+hits[0].object.name);}
   }
  }
- assert.equal(embeddedBitmapHeaders,2);ok(sceneStats(sources.get('low')).triangles<sceneStats(sources.get('high')).triangles*.8,'low cabin not sufficiently smaller');ok(total<2100000,'combined cabin download budget');
+ assert.equal(embeddedBitmapHeaders,3);ok(sceneStats(sources.get('low')).triangles<sceneStats(sources.get('high')).triangles*.8,'low cabin not sufficiently smaller');ok(total<2100000,'combined cabin download budget');
  // Validate fail-closed external-uri and malformed metadata without any fetch.
  const bad=Buffer.from(JSON.stringify({asset:{version:'2.0'},buffers:[{uri:'https://invalid.example/remote.bin'}]}));const bytes=Buffer.alloc(20+bad.length);bytes.write('glTF');bytes.writeUInt32LE(2,4);bytes.writeUInt32LE(bytes.length,8);bytes.writeUInt32LE(bad.length,12);bytes.writeUInt32LE(0x4e4f534a,16);bad.copy(bytes,20);assert.throws(()=>api.validateEmbeddedCockpitGlb(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)),/External GLB resources/);
  assert.throws(()=>api.validateCockpitScene(new T.Group()),/one instrument mount/);
- diagnostics.push('Original cabin assets: '+pStats.join('; ')+'; both embedded PNGs 256², no URI. Actual Three.js mesh/anchor/ray checks '+clear+'/'+rays+' critical opening points at five steer values; four viewport projections, no GPU/PBR pixels claimed.');
+ diagnostics.push('Original cabin assets: '+pStats.join('; ')+'; all three embedded PNGs 256² (two High, one Low), no URI. Actual Three.js mesh/anchor/ray checks '+clear+'/'+rays+' critical opening points at five steer values; four viewport projections, no GPU/PBR pixels claimed.');
 });
 await test('Cockpit runtime functional instruments and isolated async hosts: true speed/gear/steer, low LCD budget, cancellation, failure/retry, pooled resources',async()=>{
  const T=await mod('vendor/three.module.js'),I=await mod('cockpit-instruments.js'),C=await mod('cockpit-loader.js'),{CAR_TYPES,createCockpit}=await mod('cars.js'),{gearForSpeed}=await mod('driving.js');

@@ -1,11 +1,14 @@
 Coastline cockpit, original project-created geometry and materials.
-High: coastline-cockpit-high-v11.glb — 1,057,304 bytes, 31,642 triangles, 14 mesh draws.
+High: coastline-cockpit-high-v14.glb — 1,184,428 bytes, 33,742 triangles, 15 mesh draws.
 Low: coastline-cockpit-v6-low.glb — 735,268 bytes, 19,546 triangles, 13 mesh draws.
-Both were created for Coastline in Blender using original procedural geometry and an original embedded 256x256 material detail texture. No commercial vehicle model, proprietary interior, logo, or third-party texture is used. The car classes are fictional. The embedded assets do not make any external resource requests.
+Both were created for Coastline in Blender using original procedural geometry and original embedded 256x256 material detail textures (High two; Low one). No commercial vehicle model, proprietary interior, logo, or third-party texture is used. The car classes are fictional. The embedded assets do not make any external resource requests.
 Functional original instrument designs are mounted at runtime. Speed is simulation-derived; production gear and RPM are supplied by game drivetrain telemetry; the display retains an estimate fallback. Mirror surfaces are decorative, not live rear-view cameras.
-SHA256 high: 11e2666c9610b38607a766a55367d11cd45842494e9d334ad0ff23d8bc1f6c2b
+SHA256 high: 994fd001b807cb0468dd1ffc332f3249146ec910467b6d0f4a11a2a466091aad
 SHA256 low: 8be6bcceb94b3807f69f626bd981a258b1bc34e10b5919ba37ac6fa722366db5
 
 High V11: original scalloped gauge hood, recessed machined air vents, saddle wing and physical steering centre band. No added textures. Compact Low remains byte-identical.
 
 Historical original High V6 cabin retained for reference (not loaded by V11): coastline-cockpit-v6.glb, 1,032,540 bytes, 29,134 triangles, 15 draws, SHA-256 3caf7fcefd653134adfb43dd28dae622916afee676a51c81eee4632c59ea4798. Original Coastline geometry under the same project authorization; no third-party textures or logos.
+
+High V14: original sculpted unbranded horn cushion and forged spokes, wrapped steering grips with deterministic staggered dimple relief normal map, bonded seams, dashboard stitches and door felt lips. All original in Blender, no commercial vehicle model/branding. Existing V11 gauge/steering/mirror anchors and exact Low asset retained.
+Historical High V11 preserved for cached clients/reference: coastline-cockpit-high-v11.glb, 1,057,304 B, 31,642 tris, 14 draws, SHA-256 11e2666c9610b38607a766a55367d11cd45842494e9d334ad0ff23d8bc1f6c2b.
