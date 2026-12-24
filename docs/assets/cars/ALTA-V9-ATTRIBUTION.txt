@@ -1,0 +1,12 @@
+Alta Trail V9 — original Coastline touring SUV exterior
+Original project-created vehicle geometry and material design; no third-party
+mesh, images, textures, commercial automotive branding or game-derived model.
+Derived from our original Alta compact model with original, surface-projected
+panel seams, revised front projector optics and continuous rear signature.
+Existing fictional CL-01 registration is part of the geometry.
+Source authoring script: build_alta_v9.py
+Source script SHA-256: aa3f5ab8320a0a768080950b8fb8ca1d493c1e413abd2b434d8d0936f94d3408
+Original compact dependency SHA-256: 8c63368dd50c25e533383af05246ddef4b5a15b5e6a48c697d95203c79180305
+Asset: alta-original-v9.glb
+SHA-256: ada7d50f8c8bd24ca48abd41f2da2ef5b0971cc666aa5bfcb9cd4a0bfeae8327
+478,404 bytes / 21,565 triangles / 19 primitives / 8 material roles / 0 embedded images.

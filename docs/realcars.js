@@ -10,6 +10,27 @@ const ASSETS = Object.freeze({
 // Only these exact reviewed derivatives may exceed the legacy 20k limit.
 // Adding another car requires its own verified bytes, license, scene and tests;
 // do not raise the generic topology budget. GT-HD remains the legacy fallback.
+const ALTA_COMPACT_V8 = Object.freeze({
+    key: 'suv-alta-original', file: 'alta-original-v7-compact.glb',
+    bytes: 416952,
+    hash: '8c63368dd50c25e533383af05246ddef4b5a15b5e6a48c697d95203c79180305',
+    triangles: 19832, meshes: 19, images: 0, materialCount: 8,
+    // Original car geometry: physical lower body width (below side mirrors).
+    bodyWidth: 1.9441849,
+    bounds: Object.freeze([2.1380000114,1.7273228168,4.7197036743]),
+    requiredMaterials: Object.freeze(['paint','glass','rubber','metal','light','accent','brake','plate']),
+    frontName: 'Alta_light', rearName: 'Alta_accent',
+    fixedBodyMeshes: Object.freeze([]),
+    wheelMaterials: Object.freeze(['brake','metal','rubber']),
+    pivotHost: 'Alta_Original_V7',
+    wheelPivots: Object.freeze({
+      'wheel-front-left': Object.freeze([-.795,.355,1.36]),
+      'wheel-front-right': Object.freeze([.795,.355,1.36]),
+      'wheel-rear-left': Object.freeze([-.795,.355,-1.41]),
+      'wheel-rear-right': Object.freeze([.795,.355,-1.41]),
+    }),
+    extensions: Object.freeze(['KHR_materials_clearcoat']),
+});
 const APPROVED_EXTERIORS = Object.freeze({
   gt: Object.freeze({
     key: 'gt-concept', file: 'car-concept-exterior.glb',
@@ -28,18 +49,14 @@ const APPROVED_EXTERIORS = Object.freeze({
     extensions: Object.freeze(['KHR_materials_clearcoat', 'KHR_materials_emissive_strength']),
   }),
   suv: Object.freeze({
-    key: 'suv-alta-original', file: 'alta-original-v7-compact.glb',
-    bytes: 416952,
-    hash: '8c63368dd50c25e533383af05246ddef4b5a15b5e6a48c697d95203c79180305',
-    triangles: 19832, meshes: 19, images: 0, materialCount: 8,
-    // Original car geometry: physical lower body width (below side mirrors).
-    bodyWidth: 1.9441849,
-    bounds: Object.freeze([2.1380000114,1.7273228168,4.7197036743]),
-    requiredMaterials: Object.freeze(['paint','glass','rubber','metal','light','accent','brake','plate']),
-    frontName: 'Alta_light', rearName: 'Alta_accent',
-    fixedBodyMeshes: Object.freeze([]),
-    wheelMaterials: Object.freeze(['brake','metal','rubber']),
-    extensions: Object.freeze(['KHR_materials_clearcoat']),
+    ...ALTA_COMPACT_V8,
+    key: 'suv-alta-v9', file: 'alta-original-v9.glb',
+    bytes: 478404,
+    hash: 'ada7d50f8c8bd24ca48abd41f2da2ef5b0971cc666aa5bfcb9cd4a0bfeae8327',
+    triangles: 21565,
+    // Preserve the exact reviewed V8 compact as first High/garage fallback.
+    // Its separate SHA and primitive/material/bounds checks still apply.
+    fallback: ALTA_COMPACT_V8,
   }),
 });
 const APPROVED_BUDGET = Object.freeze({maxBytes: 1800000, maxTriangles: 45000, maxMeshes: 25});
@@ -255,8 +272,14 @@ function embeddedGlb(buffer, limit) {
   }
   return doc;
 }
-export function validateHeroExteriorGlb(buffer, id = 'gt') {
-  const approved = APPROVED_EXTERIORS[id];
+function approvedExterior(id,key=null) {
+  const main=APPROVED_EXTERIORS[id];
+  if(key===null || key===main?.key)return main||null;
+  if(key===main?.fallback?.key)return main.fallback;
+  return null;
+}
+export function validateHeroExteriorGlb(buffer, id = 'gt', key = null) {
+  const approved = approvedExterior(id,key);
   if (!approved) throw new Error('Unapproved hero exterior');
   const doc = embeddedGlb(buffer, APPROVED_BUDGET.maxBytes);
   if (buffer.byteLength !== approved.bytes || doc.materials?.length !== approved.materialCount ||
@@ -322,10 +345,12 @@ function validateLoadedHero(scene, approved, wheels, size) {
         w.children.length !== approved.wheelMaterials.length ||
         w.children.some(n=>!n.isMesh) ||
         approved.wheelMaterials.some(role=>!w.children.some(n=>n.material?.name===role)) ||
-        !w.position.toArray().every(Number.isFinite))) {
+        !w.position.toArray().every(Number.isFinite) ||
+        (approved.wheelPivots && w.position.toArray().some((n,i)=>Math.abs(n-approved.wheelPivots[w.name]?.[i])>.001)))) {
     throw new Error('Hero wheel hierarchy invalid');
   }
-  if (host.children.some(n=>!wheels.includes(n) && !n.isMesh) ||
+  if ((approved.pivotHost && host.name!==approved.pivotHost) ||
+      host.children.some(n=>!wheels.includes(n) && !n.isMesh) ||
       size.toArray().some((n,i)=>Math.abs(n-approved.bounds[i])>.08)) {
     throw new Error('Hero body hierarchy/bounds invalid');
   }
@@ -378,9 +403,12 @@ async function boundedAssetBytes(response,limit) {
     reader.releaseLock();
   }
 }
-function source(id, advanced = false) {
-  const approved = advanced ? APPROVED_EXTERIORS[id] : null;
-  if (advanced && !approved) return Promise.reject(new Error('Unapproved hero exterior'));
+function source(id, approved = null) {
+  // Descriptor identity must match the immutable approved manifest. No
+  // caller-supplied path, arbitrary higher limit or alternate URL.
+  if (approved && approvedExterior(id,approved.key)!==approved) {
+    return Promise.reject(new Error('Unapproved hero exterior'));
+  }
   const key = approved?.key || id;
   if (models.has(key)) return models.get(key);
   const url = new URL('./assets/cars/' + (approved?.file || ASSETS[id]), import.meta.url);
@@ -390,7 +418,7 @@ function source(id, advanced = false) {
     if (!response.ok) throw new Error('Local model unavailable: ' + key);
     const bytes = await boundedAssetBytes(response,limit);
     if (approved) {
-      validateHeroExteriorGlb(bytes,id);
+      validateHeroExteriorGlb(bytes,id,approved.key);
       await verifyHeroHash(bytes,approved);
     } else embeddedGlb(bytes,limit);
     const gltf = await loader.parseAsync(bytes, '');
@@ -421,7 +449,7 @@ function source(id, advanced = false) {
         throw new Error('Model exceeds legacy hero budget or is missing wheel pivots: ' + id);
       }
       return {scene:gltf.scene,box,size,triangles,meshes,approved,
-        variant:approved ? 'hero' : 'legacy'};
+        variant:approved ? 'hero' : 'legacy', assetKey:key};
     } catch(error) {
       disposeRejectedScene(gltf.scene);
       throw error;
@@ -563,8 +591,9 @@ function build(group, id, asset) {
     throw new Error('Hero instance rig invalid');
   }
   root.userData.detailVariant = asset.variant;
+  root.userData.detailAssetKey = asset.assetKey;
   root.visible = false;
-  return {root, body, wheels, tailLamps, ownedMaterials, triangles: asset.triangles, meshes: asset.meshes, variant:asset.variant};
+  return {root, body, wheels, tailLamps, ownedMaterials, triangles: asset.triangles, meshes: asset.meshes, variant:asset.variant, assetKey:asset.assetKey};
 }
 
 /**
@@ -593,8 +622,10 @@ export async function requestDetailedCar(group, id, {
   const approved = APPROVED_EXTERIORS[id];
   const advanced = !!(approved && (garage || (quality==='high' && heroQuality==='high')));
   const target = advanced ? 'hero' : 'legacy';
-  const retry = !!(advanced && retryHero && failedAdvanced.has(approved.key));
-  if (retry) {models.delete(approved.key);failedAdvanced.delete(approved.key);}
+  const chain = advanced ? [approved,approved.fallback].filter(Boolean) : [];
+  const failed = retryHero ? chain.filter(a=>failedAdvanced.has(a.key)) : [];
+  const retry = failed.length>0;
+  for (const a of failed) {models.delete(a.key);failedAdvanced.delete(a.key);}
   state.wanted = true;
   if (state.pending?.id === id && state.pending?.target===target && !retry) {
     return state.pending.promise;
@@ -614,10 +645,12 @@ export async function requestDetailedCar(group, id, {
   const parent = group.parent;
   const current = () => requested===state.request && state.wanted &&
     (!parent || group.parent===parent) && group.userData.typeId===id;
-  const mount = async (useHero) => {
-    const asset = await source(id,useHero);
+  const mount = async (descriptor) => {
+    const asset = await source(id,descriptor);
     if (!current()) return false;
-    if (state.id===id && state.detail?.variant===asset.variant) return switchVisual(state);
+    // Two approved variants share the 'hero' classification but have
+    // distinct source keys. A successful preferred retry must replace V8.
+    if (state.id===id && state.detail?.assetKey===asset.assetKey) return switchVisual(state);
     const next = build(group,id,asset);
     detach(group,state);state.detail=next;state.id=id;
     group.add(next.root);
@@ -625,17 +658,20 @@ export async function requestDetailedCar(group, id, {
   };
   const promise = (async () => {
     try {
-      if (advanced) {
-        try { return await mount(true); }
+      const errors=[];
+      for (const descriptor of chain) {
+        if (!current()) return false;
+        try { return await mount(descriptor); }
         catch (error) {
           if (!current()) return false;
-          state.heroError=String(error?.message||error);
-          // Exact original HD model is the first fallback, not an unrelated
-          // or unverified network download. If it also fails, procedural.
+          errors.push(descriptor.key+': '+String(error?.message||error));
+          state.heroError=errors.join('; ');
         }
       }
+      // Exact per-car prior approved variant (Alta V8 only), then unchanged
+      // same-type legacy HD, then procedural. Stale calls never seek fallback.
       if (!current()) return false;
-      return await mount(false);
+      return await mount(null);
     } catch {
       if (current()) {
         detach(group,state);state.wanted=false;state.target=null;
@@ -667,6 +703,7 @@ export function detailedCarStatus(group) {
   const state=cars.get(group),detail=state?.detail;
   return {active:detail?.root.visible?detail.variant:'procedural',
     target:state?.target||null,pending:!!state?.pending,
+    assetKey:detail?.root.visible?detail.assetKey:null,
     triangles:detail?.root.visible?detail.triangles:0,
     meshes:detail?.root.visible?detail.meshes:0,
     heroError:state?.heroError||null};
