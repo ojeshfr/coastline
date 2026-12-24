@@ -9,7 +9,8 @@ const ASSETS = Object.freeze({
 });
 // Only these exact reviewed derivatives may exceed the legacy 20k limit.
 // Adding another car requires its own verified bytes, license, scene and tests;
-// do not raise the generic topology budget. GT-HD remains the legacy fallback.
+// do not raise the generic topology budget. Original same-type HD files
+// remain the legacy fallbacks.
 const ALTA_COMPACT_V8 = Object.freeze({
     key: 'suv-alta-original', file: 'alta-original-v7-compact.glb',
     bytes: 416952,
@@ -47,6 +48,32 @@ const APPROVED_EXTERIORS = Object.freeze({
     wheelMaterials: Object.freeze(['metal', 'rubber', 'tread']),
     textureName: 'tread-normal-unbranded', textureSize: Object.freeze([512,128]),
     extensions: Object.freeze(['KHR_materials_clearcoat', 'KHR_materials_emissive_strength']),
+  }),
+  apex: Object.freeze({
+    key: 'apex-vela-v10', file: 'vela-original-v10.glb',
+    bytes: 765736,
+    hash: '228475ccb860a207c4e704f9fae45fdb9bca9fa746b0eb2ef4c4ce441e038a3a',
+    triangles: 35494, meshes: 20, images: 0, materialCount: 9,
+    // Mirror spans are visual only; fit the measured physical body width.
+    bodyWidth: 2.082061290740967,
+    bounds: Object.freeze([2.180000066757202,1.1600805521011353,4.588073968887329]),
+    requiredMaterials: Object.freeze(['accent','glass','light','metal','paint','plate','rubber','vent','brake']),
+    frontName: 'Vela_light', rearName: 'Vela_accent',
+    fixedBodyMeshes: Object.freeze([]),
+    wheelMaterials: Object.freeze(['brake','metal','rubber']),
+    pivotHost: 'Vela_Original_V10',
+    wheelPivots: Object.freeze({
+      'wheel-front-left': Object.freeze([-.833,.345,1.34]),
+      'wheel-front-right': Object.freeze([.833,.345,1.34]),
+      'wheel-rear-left': Object.freeze([-.848,.345,-1.34]),
+      'wheel-rear-right': Object.freeze([.848,.345,-1.34]),
+    }),
+    staticNodes: Object.freeze({
+      Vela_accent:'accent', Vela_glass:'glass', Vela_light:'light',
+      Vela_metal:'metal', Vela_paint:'paint', Vela_plate:'plate',
+      Vela_rubber:'rubber', Vela_vent:'vent',
+    }),
+    extensions: Object.freeze(['KHR_materials_clearcoat']),
   }),
   suv: Object.freeze({
     ...ALTA_COMPACT_V8,
@@ -353,6 +380,15 @@ function validateLoadedHero(scene, approved, wheels, size) {
       host.children.some(n=>!wheels.includes(n) && !n.isMesh) ||
       size.toArray().some((n,i)=>Math.abs(n-approved.bounds[i])>.08)) {
     throw new Error('Hero body hierarchy/bounds invalid');
+  }
+  if (approved.staticNodes) {
+    const body = host.children.filter(n=>!wheels.includes(n));
+    const names = new Set(body.map(n=>n.name));
+    const expected = Object.entries(approved.staticNodes);
+    if (body.length !== expected.length || names.size !== expected.length ||
+        expected.some(([name,role])=>!body.some(n=>n.name===name && n.material?.name===role))) {
+      throw new Error('Hero body material map invalid');
+    }
   }
   const roles = new Set();
   const normals = new Set();

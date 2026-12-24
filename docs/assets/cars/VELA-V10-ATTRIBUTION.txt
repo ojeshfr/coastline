@@ -1,0 +1,12 @@
+Vela R Apex V10 — original Coastline mid-engine sports coupe exterior
+Original project-created parametric vehicle geometry and material design, with
+surface-projected panel seams, sculpted side intakes and cooling panels, front
+and rear lighting optics, four calibrated wheel pivots and rear diffuser.
+No third-party mesh, images, textures, commercial vehicle branding, or
+game-derived model. Original fictional CL-01 registration geometry.
+Source authoring script: build_vela_v10.py
+Source script SHA-256: fa8893031610f91fdaec920649b0fb19a3fd126709f6b340650eb0d2df10bcc0
+Asset: vela-original-v10.glb
+SHA-256: 228475ccb860a207c4e704f9fae45fdb9bca9fa746b0eb2ef4c4ce441e038a3a
+765,736 bytes / 35,494 triangles / 20 primitives / 9 material roles /
+0 embedded images. Legacy fallback: unchanged original CC0 sports-hd.glb.
