@@ -168,9 +168,11 @@ const cleanMeta = m => ({
   software:!!m.softwareGL,
   renderer:m.renderer?'WebGL':'Compatibility 2D',
   shadowEnabled:!!m.shadowEnabled,
+  postFx:typeof m.postFx==='string'?m.postFx:'off:off:0',
+  planarSelected:!!m.planarSelected,
 });
 const freezeSnapshot = obj => {for(const value of Object.values(obj))if(value&&typeof value==='object'&&!Object.isFrozen(value))freezeSnapshot(value);return Object.freeze(obj);};
-const signature = m => [m.renderer,m.software,m.quality,m.qualityMode,m.resolutionMode,m.width,m.height,m.resolutionScale,m.camera,m.traffic,m.timeMode,m.weather,m.car,m.chaseStyle,m.steering,m.cinematic,m.hudMode,m.shadowEnabled].join('|');
+const signature = m => [m.renderer,m.software,m.quality,m.qualityMode,m.resolutionMode,m.width,m.height,m.resolutionScale,m.camera,m.traffic,m.timeMode,m.weather,m.car,m.chaseStyle,m.steering,m.cinematic,m.hudMode,m.shadowEnabled,m.postFx,m.planarSelected].join('|');
 
 /**
  * Caller contract:
@@ -329,6 +331,8 @@ export function formatRenderPerformance(s){
   const lines=[
     backend+' · '+q+' · '+(m.width??'—')+'×'+(m.height??'—')+(target?' ('+target+')':''),
     ...(scenario?[scenario]:[]),
+    ...(m.postFx&&m.postFx!=='off:off:0'?['Post FX requested:actual:samples '+m.postFx]:[]),
+    ...(m.planarSelected?['Scenic planar selected (exclusive)']:[]),
     s.ready?(s.fps?.toFixed(1)||'—')+' FPS avg · frame p50/p95 '+summary(s.frame,10):'Collecting active drive frames…',
     'JS + render submit p50/p95 '+summary(s.cpu),
     'Render submit only p50/p95 '+summary(s.submit),
