@@ -1,5 +1,5 @@
 /**
- * Coastline V8 candidate: original, lightweight automatic powertrain state.
+ * Coastline V12 candidate: original, lightweight automatic powertrain state.
  * This is NOT a complete engine/gearbox simulation and is not integrated by
  * itself. It gives mechanically related wheel/engine speed and automatic
  * ratio selection, with a small, time-integrated shift torque reduction to
@@ -64,7 +64,7 @@ export class Powertrain {
     this._demand=0;this._lastV=validSpeed(speed);this._gear=this._cruiseGear(this._lastV);
     this._from=this._to=this._gear;this._elapsed=this._duration=0;
     this._cooldown=0;this._shiftCount=0;this._completed=0;this._clock=0;
-    this._torque=1;this._lastReason='reset';return this;
+    this._sport=false;this._liftAge=Infinity;this._lastPedal=0;this._torque=1;this._lastReason='reset';return this;
   }
   // Rejoin a plausible cruise gear if an externally reset/repositioned car
   // starts already moving. No artificial clutch flare or missed history.
@@ -79,7 +79,7 @@ export class Powertrain {
   _cancelShiftForCut(v){
     this._gear=this._cruiseGear(v);this._from=this._to=this._gear;
     this._elapsed=this._duration=0;this._cooldown=.12;
-    this._lastReason='reposition';
+    this._liftAge=Infinity;this._lastPedal=0;this._lastReason='reposition';
   }
   _startShift(gear,reason){
     if(gear===this._gear)return;
@@ -95,10 +95,22 @@ export class Powertrain {
     // with deliberate hysteresis so the next gear stays useful and doesn't
     // immediately downshift back. Brake demand suppresses normal upshifts.
     const demand=Math.pow(this._demand,1.5);
-    const up=mix(p.upLow,p.upHigh,demand),down=mix(p.downLow,p.downHigh,demand)+brake*210;
+    let up=mix(p.upLow,p.upHigh,demand),down=mix(p.downLow,p.downHigh,demand)+brake*210;
+    if(this._sport){
+      // Lift memory is finite. Holding a ratio on corner entry should not
+      // hold the engine against its limiter or indefinitely on a long coast.
+      const fade=1-smooth(cap((this._liftAge-1.25)/2.00,0,1));
+      const reserve=p.redline*(.49+.20*fade);
+      up=Math.max(up,reserve*(1-demand)+p.upHigh*demand);
+      // Footbrake selects a progressively higher minimum engine band; brakes
+      // still deliver exactly the player's original physical braking demand.
+      const brakeBand=smooth(cap((brake-.08)/.70,0,1));
+      down=Math.max(down,p.downLow + p.redline*(.050+.20*brakeBand));
+    }
     const emergency=rpm>p.redline*.975;
     if(this._cooldown>0&&!emergency)return;
-    if(g<n&&rpm>=up&&((brake<.25)||emergency)){
+    const liftHold=this._sport&&this._liftAge<1.25;
+    if(g<n&&rpm>=up&&((brake<.25&&!liftHold)||emergency)){
       const after=lockedEngineRpm(p,g+1,v);
       if(after>down*1.055||emergency)this._startShift(g+1,'upshift');
       return;
@@ -113,12 +125,12 @@ export class Powertrain {
         if(lockedEngineRpm(p,target-1,v)>limit)break;target--;
       }
     }
-    this._startShift(target,this._demand>.58?'kickdown':'downshift');
+    this._startShift(target,this._demand>.58?'kickdown':this._sport&&brake>.3?'brake-downshift':'downshift');
   }
   /** Mark one fixed simulation step; returns gas in [0,driverGas].
    * Never call twice for one driving tick. Brake still goes straight through
    * to the existing dynamics, which applies brake override as before. */
-  beginStep(car,speed,gas,brake,dt){
+  beginStep(car,speed,gas,brake,dt,sport=false){
     const v=validSpeed(speed);gas=cap(finite(gas),0,1);brake=cap(finite(brake),0,1);
     dt=cap(finite(dt),0,MAX_DT);
     if(idFor(car)!==this._id)this.reset(car,v);
@@ -127,6 +139,16 @@ export class Powertrain {
     this._lastV=v;this._clock+=dt;
     // Smooth only gear selection/slip, not user throttle or brake response.
     const demand=gas*(1-brake);
+    const nowSport=sport===true;
+    if(nowSport!==this._sport){this._sport=nowSport;this._liftAge=Infinity;this._lastPedal=demand;}
+    if(nowSport){
+      // Detect a recent, committed pedal lift regardless of whether the
+      // controller release was digital or smoothed over several frames.
+      if(demand>=.65){this._lastPedal=demand;this._liftAge=Infinity;}
+      else if(demand<.26&&this._lastPedal>=.65){this._liftAge=0;this._lastPedal=demand;}
+      else this._liftAge+=dt;
+      if(v<1){this._liftAge=Infinity;this._lastPedal=demand;}
+    }
     this._demand+=(demand-this._demand)*(1-Math.exp(-10*dt));
     this._cooldown=Math.max(0,this._cooldown-dt);
     if(v<.32&&demand<.13){
