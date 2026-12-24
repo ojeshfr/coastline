@@ -17,6 +17,8 @@ const FAR = 530, REAR = 146, TWO_PI = Math.PI * 2, MAX_TRAFFIC=18;
 const PASS = [false,true,true,false];
 // m/s, ordinary highway cruising, slower utility vehicles and more assertive
 // sport drivers. Rightmost (travel-relative) lane stays the default for vans.
+// [cruise min/max, passing-lane bonus, slow-lane probability, headway min/max,
+//  acceleration min/max, front/rear fascia lamp height].
 const CLASS = Object.freeze({
   van:   Object.freeze([19.5,24.8,1.1,.88,1.55,2.10,1.25,1.75,.82,1.04]),
   suv:   Object.freeze([21.0,27.9,1.6,.78,1.40,1.95,1.55,2.12,.83,1.04]),
