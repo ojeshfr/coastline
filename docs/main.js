@@ -7,6 +7,7 @@ import {Controls} from './controls.js';
 import {CanvasWorld} from './fallback.js';
 import {stepSteering,syncRoadPose,resetDriftState} from './driving.js';
 import {HudPresenter} from './hud-v8.js';
+import {ChaseInstrument} from './chase-instrument.js';
 import {Powertrain} from './powertrain.js';
 import {createAtmosphereSky,sampleAtmosphere,applyAtmosphere,WeatherTransition,WEATHER_MODES} from './atmosphere.js';
 import {createRainField,updateRainField} from './rain.js';
@@ -29,7 +30,7 @@ const powertrain=new Powertrain(CAR_TYPES[0],0);
 const drivingAudio=new CarAudio(),radio=new LocalRadio();let audioUi=null;
 let renderer,scene,camera,world,traffic,controls,vehicle,cockpit,sky,shadow,sun,ambient,headlight,headTarget,reflections,rainField,driftFX;
 let weatherMode='changing',weatherTransition=new WeatherTransition(),weatherState=sampleAtmosphere(),keyLightDir=new THREE.Vector3();
-let chaseStyle='close',driftCameraMode='on',hudPresenter=null;let shadowFrame=0;
+let chaseStyle='close',driftCameraMode='on',hudPresenter=null,chaseInstrument=null,tachClock=0;let shadowFrame=0;
 let selected='gt',cameraMode='chase',overlay=null,phase=.58,shadowMode='high',quality='high',qualityMode='auto',trafficMode='normal',timeMode='live',steeringMode='assisted',cinematicMode='on',resolutionMode='auto',acc=0,last=0,fps=60,dtAvg=1/60,statsClock=0,qualityClock=0,toastTimer=0,pausedByHidden=false,focusReturn=null;
 let fixed=1/60,lastRaf=0,first=true,lastQualityChange=-Infinity,lastRender=-Infinity;
 let mobile=matchMedia('(pointer:coarse)').matches;const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');const cameraRig=new CameraRig();
@@ -124,7 +125,7 @@ function captureRoad(){
  }catch(e){console.warn('Snapshot failed',e);toast('Snapshot unavailable in this browser');}
 }
 function setupUi(){
- hudPresenter=new HudPresenter(document,{storage:localStorage});audioUi=bindAudioControls(document,drivingAudio,radio);drivingAudio.setDriving(!document.hidden);const perfSelect=$('performanceInspectorSelect');if(perfSelect){perfSelect.value=performanceInspectorEnabled?'on':'off';perfSelect.onchange=e=>{performanceInspectorEnabled=e.target.value==='on';perfInspector.setEnabled(performanceInspectorEnabled);if(overlay)perfInspector.suspend(overlay);savePrefs();};perfInspector.setEnabled(performanceInspectorEnabled);}controls.setHandbrakeEnabled(steeringMode==='drift');
+ hudPresenter=new HudPresenter(document,{storage:localStorage});chaseInstrument=new ChaseInstrument(document);audioUi=bindAudioControls(document,drivingAudio,radio);drivingAudio.setDriving(!document.hidden);const perfSelect=$('performanceInspectorSelect');if(perfSelect){perfSelect.value=performanceInspectorEnabled?'on':'off';perfSelect.onchange=e=>{performanceInspectorEnabled=e.target.value==='on';perfInspector.setEnabled(performanceInspectorEnabled);if(overlay)perfInspector.suspend(overlay);savePrefs();};perfInspector.setEnabled(performanceInspectorEnabled);}controls.setHandbrakeEnabled(steeringMode==='drift');
  const chaseSelect=$('chaseStyleSelect');if(chaseSelect){chaseSelect.value=chaseStyle;chaseSelect.onchange=e=>{chaseStyle=e.target.value==='wide'?'wide':'close';savePrefs();syncPresentation();};}
  const driftCameraSelect=$('driftCameraSelect');if(driftCameraSelect){driftCameraSelect.value=driftCameraMode;driftCameraSelect.onchange=e=>{driftCameraMode=e.target.value==='off'?'off':'on';savePrefs();};}
  const res=$('resolutionSelect');if(res){res.value=resolutionMode;res.onchange=e=>{resolutionMode=e.target.value;resize();savePrefs();updateHud();toast(resolutionMode==='auto'?'Adaptive resolution':resolutionMode+'p render target');};}
@@ -168,6 +169,7 @@ function updateCamera(dt){
 }
 function syncPresentation(){
  hudPresenter?.update({cameraMode,physicalInstruments:!!fallback||!!cockpitHostStatus(cockpit)?.functional,handlingMode:steeringMode,handbrakeAvailable:!!controls?.setHandbrakeEnabled,driftActive:sim.drifting===true,sim,roadX,roadMetric});
+ chaseInstrument?.update(powertrain.telemetry(sim.speed));
 }
 function updateHud(){const kmh=Math.round(sim.speed*3.6),style=$('driveView')?.style;style?.setProperty?.('--speed-effect',String(clamp((kmh-60)/165,0,1)**1.1));style?.setProperty?.('--speed-meter',String(clamp(kmh/300,0,1)));style?.setProperty?.('--cinematic-enabled',cinematicMode==='on'&&!motionPreference.matches?'1':'0');$('speed').textContent=kmh;$('gear').textContent=powertrain.telemetry(sim.speed).gear;$('distance').textContent=(sim.distance/1000).toFixed(2);$('nearMisses').textContent=sim.nearMisses;$('impacts').textContent=sim.impacts;$('fps').textContent=Math.round(fps);$('trafficCount').textContent=sim.nearby;const info=$('renderInfo');if(info)info.textContent=(fallback?'Renderer: Compatibility 2D':('Renderer: WebGL 3D'+(softwareGL?' · Software':'')+' · '+(resolutionMode==='auto'?Math.round(resolutionScale*100)+'% scale':resolutionMode+'p target')))+' · '+canvas.width+'×'+canvas.height;syncPresentation();}
 function loop(now){
@@ -179,6 +181,7 @@ function loop(now){
   lighting(visualDelta);world.update(sim.z,overlay?0:dt,phase);
   if(fallback){const opts={trafficActors:traffic.actors,phase,cameraMode,selected,reducedMotion:motionPreference.matches,cinematicMode,transmission:powertrain.telemetry(sim.speed),weather:weatherState,chaseStyle,driftAware:driftCameraMode==='on',dt,first};if(measure)perfInspector.measureRender(null,()=>fallback.render(sim,opts));else fallback.render(sim,opts);first=false;}else{const visual={speed:overlay?0:sim.speed,steer:sim.steer,wheelSteer:sim.driftActive?sim.wheelSteer:undefined,dt,brake:controls.sample().brake>.2||sim.handbrake>.1,acceleration:sim.acceleration,lateralAcceleration:sim.lateralAcceleration,suspensionActive:!overlay&&cinematicMode==='on'&&!motionPreference.matches};updateCarVisual(vehicle,visual);updateDetailedCar(vehicle,visual);updateCamera(dt);weatherRain();if(cockpit.visible){const tx=powertrain.telemetry(sim.speed);updateCockpitHost(cockpit,{speed:sim.speed,gear:tx.gear,rpm:tx.rpm,steer:sim.steer,phase,dt:overlay?0:dt,throttle:controls.sample().gas});}if(renderer.shadowMap?.enabled&&(shadowFrame++%3===0||overlay==='garage'))renderer.shadowMap.needsUpdate=true;presentDriftFX();if(measure)perfInspector.measureRender(renderer,()=>renderer.render(scene,camera));else renderer.render(scene,camera);}
   if(drivingAudio.status().enabled)drivingAudio.update({sim,transmission:powertrain.telemetry(sim.speed),input:controls.sample(),weather:weatherState,cameraMode,carId:selected},dt);
+  if(!overlay){tachClock+=dt;if(tachClock>=.05){tachClock=0;chaseInstrument?.update(powertrain.telemetry(sim.speed));}}
   if(measure)perfInspector.finishFrame();
   if(!overlay){dtAvg=mix(dtAvg,realDt,.035);fps=1/dtAvg;}
   statsClock+=dt;qualityClock+=realDt;

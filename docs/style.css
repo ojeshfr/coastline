@@ -228,3 +228,66 @@ body:has(.overlay:not([hidden])) .hud{visibility:hidden}
 .audio-settings .audio-status{display:block;font-size:.72rem;line-height:1.35;color:var(--muted)}
 .audio-settings .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:390px){.audio-settings .audio-transport{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Coastline V10 desktop-only corner HUD refinement.
+   Existing V9 UI and input on mobile/short windows remain unchanged. */
+.tach-gauge{display:none}
+@media (min-width:1280px) and (min-height:650px) and (min-aspect-ratio:3/2) and (hover:hover) and (pointer:fine){
+  /* Unboxed, purposeful instruments. Use a local dark scrim to preserve
+     contrast on a bright moving scene, without a SaaS-like bordered card. */
+  #driveView[data-camera="chase"] .cluster{
+    min-width:0;width:clamp(14rem,15.6vw,16.65rem);padding:.56rem .66rem .48rem;
+    border:0;border-radius:.18rem;box-shadow:none;
+    background:transparent;isolation:isolate;
+    text-shadow:0 1px 2px #000a;
+  }
+  #driveView[data-camera="chase"] .cluster::before{
+    content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+    background:linear-gradient(122deg,#0d181ad9 0%,#0d181ad4 74%,#0d181abf 100%);
+    border-radius:.22rem;
+    /* Fade only inside the plate's padding; no extra scene coverage beyond
+       the tested bounds. Older browsers simply retain the dark scrim. */
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 8px,#000 calc(100% - 8px),transparent),linear-gradient(0deg,transparent,#000 6px,#000 calc(100% - 6px),transparent);
+    -webkit-mask-composite:source-in;
+    mask-image:linear-gradient(90deg,transparent,#000 8px,#000 calc(100% - 8px),transparent),linear-gradient(0deg,transparent,#000 6px,#000 calc(100% - 6px),transparent);
+    mask-composite:intersect;
+  }
+  #driveView[data-camera="chase"] .velocity{gap:.38rem}
+  #driveView[data-camera="chase"] #speed{font-size:clamp(3.3rem,4.7vw,4.75rem);font-weight:680;min-width:2.55ch}
+  #driveView[data-camera="chase"] .gear-wrap{margin-left:auto;padding:.27rem .43rem;background:#121d1dc7;border:1px solid #c9d9d076;border-radius:.16rem;min-height:1.7rem}
+  #driveView[data-camera="chase"] .gear-wrap small{font-size:.61rem}
+  #driveView[data-camera="chase"] .gear-wrap output{font-size:1rem}
+  #driveView[data-camera="chase"] .trip{font-size:.77rem;gap:.6rem;margin-top:.38rem;padding-top:.42rem;border-top:1px solid #d7e4dd32}
+  #driveView[data-camera="chase"] .trip-stat>span{color:#d1dfd6}
+  #driveView[data-camera="chase"][data-show-speed="yes"][data-tach="yes"] .tach-gauge{display:block;margin:.39rem 0 -.03rem}
+  #driveView[data-camera="chase"][data-show-speed="yes"][data-tach="yes"] .speed-rail{display:none}
+  .tach-meta{display:flex;align-items:baseline;gap:.44rem;font-size:.68rem;line-height:1.2;font-weight:630;letter-spacing:.07em;color:#e3eee6;font-variant-numeric:tabular-nums}
+  .tach-meta output{margin-left:auto;font-size:.82rem;font-weight:700;letter-spacing:.02em;color:#f2f7f2}
+  .tach-shift{font-size:.58rem;color:#f8d1a3;letter-spacing:.05em}
+  .tach-graphic{width:100%;height:auto;overflow:visible}
+  .tach-track{stroke:#dce7e0;stroke-opacity:.28;stroke-width:4.4;stroke-linecap:butt}
+  .tach-red-zone{stroke:#ce8464;stroke-width:4.4;stroke-linecap:butt}
+  .tach-sweep{fill:none;stroke:#c3e7d3;stroke-width:4.4;stroke-linecap:butt;transition:stroke-dasharray .10s linear,stroke .08s linear}
+  .tach-gauge[data-tone="shift"] .tach-sweep,.tach-gauge[data-tone="limit"] .tach-sweep{stroke:#ffd4a2}
+  .tach-limit-mark{stroke:#ffd0aa;stroke-width:1.35;stroke-linecap:butt}
+  .tach-tick{stroke:#dbebdf;stroke-width:.9;stroke-opacity:.48}
+  .tach-tick.major{stroke-opacity:.86;stroke-width:1.2}
+  .tach-number{font-size:9.7px;font-weight:650;fill:#e1eee4;stroke:none;paint-order:stroke;font-variant-numeric:tabular-nums}
+  /* Right-side route/conditions are secondary. Retain true sampled road
+     geometry and labels; reduce panel chrome, don't invent waypoints. */
+  .route-preview{border:0;box-shadow:none;background:linear-gradient(123deg,#101b1cce,#101b1cb8);border-radius:.18rem;width:8.25rem;padding:.43rem .43rem .25rem}
+  .route-preview-head>span:last-child{color:#d5e4db}
+  .route-grid{stroke-opacity:.6}
+  .scene-info{border:0;background:#111d1dc2;box-shadow:none;border-radius:.18rem;padding:.36rem .48rem}
+  /* Three existing shortcuts, same 44px target and accessible labels. */
+  .tools button{min-width:2.85rem;min-height:2.85rem;padding:0;border:0;border-radius:.3rem;box-shadow:none;background:#111d1dca}
+  .tools button span{display:none}
+  .tools button svg{width:1.24rem;height:1.24rem}
+  .tools button:hover,.tools button:focus-visible{background:#273934}
+  .tools button[aria-pressed="true"]{background:#263b34;color:#c4edda}
+  /* More scenic pause view: no central card across the hero car. Garage
+     already has an edge-aligned live preview; Settings stays centered. */
+  #pause.compact-overlay{justify-content:flex-start;background:linear-gradient(90deg,#081211e8 0%,#081211be 24%,#0812113d 52%,#08121115 100%)}
+  #pause .compact-panel{width:min(100%,24.5rem);box-shadow:0 .65rem 2rem #0007}
+}
+@media (prefers-reduced-motion:reduce){.tach-sweep{transition:none!important}}

@@ -62,6 +62,16 @@
       <pre id="perfInspector" class="perf-inspector" hidden aria-live="off" aria-label="Local rendering performance"></pre>
       <section class="cluster" aria-label="Instruments">
         <div class="velocity"><output id="speed" aria-label="Speed in kilometres per hour">0</output><span class="speed-unit">km/h</span><span class="gear-wrap"><small>Gear</small><output id="gear" aria-label="Gear">N</output></span></div>
+        <div id="tachGauge" class="tach-gauge" role="meter" aria-label="Engine revolutions per minute" aria-valuemin="0" aria-valuemax="7000" aria-valuenow="0" hidden>
+  <div class="tach-meta" aria-hidden="true"><span>RPM ×1000</span><span id="tachShift" class="tach-shift" hidden></span><output id="tachRPM">–</output></div>
+  <svg class="tach-graphic" viewBox="0 0 256 34" aria-hidden="true" focusable="false">
+    <line class="tach-track" x1="6" y1="10" x2="250" y2="10"/>
+    <line id="tachRedZone" class="tach-red-zone" x1="232" y1="10" x2="250" y2="10"/>
+    <path id="tachSweep" class="tach-sweep" d="M6 10H250" pathLength="1" stroke-dasharray="0 1"/>
+    <line id="tachRedlineMark" class="tach-limit-mark" x1="250" y1="5.5" x2="250" y2="14.5"/>
+    <g id="tachTicks"></g>
+  </svg>
+</div>
         <div class="speed-rail" aria-hidden="true" title="Speed scale, 0–300 km/h"></div>
         <div class="trip"><span class="trip-stat"><span>Trip</span><strong><output id="distance" aria-label="Trip distance">0.0</output> km</strong></span><span class="trip-stat near-stat"><span>Near misses</span><strong><output id="nearMisses" aria-label="Near misses">0</output></strong></span></div>
       </section>
