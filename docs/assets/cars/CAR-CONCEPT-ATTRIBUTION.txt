@@ -1,0 +1,20 @@
+Car Concept (2024)
+Artist: Eric Chadwick
+Copyright holder: Darmstadt Graphics Group GmbH
+Source: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+Model license: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Adapted for Coastline: removed branding and trademark-bearing materials,
+textures, plate and interior; removed hidden components; simplified
+visible geometry; merged draw groups; rebuilt unbranded PBR materials;
+restored neutral wheel steering, separate wheel pivots and named closed
+body panels; uniformly rescaled the exterior; retained the source's
+unbranded tire-tread normal map. The original source license excludes
+logos and associated trademarks. No affiliation with or endorsement by
+the original creators or Khronos Group is implied.
+
+The original Car Concept model and license documentation are available
+from the source link above. Distribute this attribution with the
+adapted asset or as part of the game's visible accessible asset credits.

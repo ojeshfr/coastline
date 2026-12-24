@@ -1,0 +1,11 @@
+Alta Trail — original compact Coastline SUV exterior
+Original project-created vehicle geometry and material design.
+No third-party car mesh, images, textures or commercial automotive branding.
+Authored for this Coastline project; its fictional CL-01 registration is
+embedded in the original geometry (do not add a second plate).
+Source-generation script: build_alta_suv.py (Coastline internal original).
+Asset: alta-original-v7-compact.glb
+SHA-256: 8c63368dd50c25e533383af05246ddef4b5a15b5e6a48c697d95203c79180305
+416,952 bytes; 19,832 triangles; 19 primitives; eight materials; no textures.
+
+Source-generation script SHA-256: 1875b6b4edb8b9606eb4ade34539e2cdce43c121877a2d376fb176698a5f7c69
