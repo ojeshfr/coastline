@@ -15,6 +15,8 @@ import {createAtmosphereSky,sampleAtmosphere,applyAtmosphere,WeatherTransition,W
 import {createRainField,updateRainField} from './rain.js';
 import {requestDetailedCar,setDetailedCarVisible,updateDetailedCar,disposeDetailedCar,detailedCarStatus} from './realcars.js';
 import {ReflectionEnvironment} from './lighting-real.js';
+import {ExteriorReflections} from './exterior-ibl.js';
+const exteriorReflections=new ExteriorReflections();
 import {CameraRig} from './camera-rig.js';
 import {presentGaragePreview} from './garage-preview.js';
 import {renderPixelRatio} from './render-resolution.js';
@@ -68,7 +70,8 @@ function lighting(visualDelta=0){
  ambient.color.setRGB(...state.colors.ambient);ambient.groundColor.setRGB(...state.colors.ground);ambient.intensity=state.ambientIntensity;
  sun.color.setRGB(...state.colors.sun);sun.intensity=state.sunIntensity;keyLightDir.fromArray(state.keyDir);
  sun.target.position.set(Math.round(sim.x*5)/5,roadY(sim.z-8),Math.round((sim.z-8)*5)/5);sun.position.copy(sun.target.position).addScaledVector(keyLightDir,78);sun.target.updateMatrixWorld();
- scene.environmentIntensity=state.environmentIntensity;headlight.intensity=state.headlightIntensity;headlight.distance=state.headlightRange;
+ scene.environmentIntensity=state.environmentIntensity;
+ exteriorReflections.update(vehicle,state,quality==='high'&&!softwareGL&&!mobile&&vehicle?.visible);headlight.intensity=state.headlightIntensity;headlight.distance=state.headlightRange;
 }
 function presentDriftFX(){driftFX?.present({quality:!mobile&&!softwareGL?quality:'low',reducedMotion:motionPreference.matches,cockpit:cameraMode==='cockpit',enabled:overlay!=='garage',weather:weatherState});}
 function weatherRain(){if(rainField&&camera)updateRainField(rainField,camera.position,weatherState,{quality,timeSeconds:sim.simSeconds,enabled:overlay!=='garage',reducedMotion:motionPreference.matches});}
@@ -93,7 +96,7 @@ function refreshCockpit(){
 function buildVehicle(){
  bodyResponse.reset();resetImpactFeedback(sim);
  driftFX?.reset();
- if(vehicle){disposeDetailedCar(vehicle);scene.remove(vehicle);}if(cockpit){cancelCockpitHost(cockpit);camera.remove(cockpit);}
+ if(vehicle){exteriorReflections.reset();disposeDetailedCar(vehicle);scene.remove(vehicle);}if(cockpit){cancelCockpitHost(cockpit);camera.remove(cockpit);}
  const car=CAR_TYPES.find(c=>c.id===selected)||CAR_TYPES[0];powertrain.reset(car,sim.speed);resetDriftState(sim);vehicle=createCar(car.id,car.color);scene.add(vehicle);vehicle.visible=overlay==='garage'||cameraMode==='chase';vehicle.position.set(sim.x,roadY(sim.z),sim.z);if(fallback){cockpit=null;syncGaragePreview();return;}if(!cockpitCache.has(car.id)){const host=createCockpitHost(car.id,{fallback:createCockpit(car.id),allowLowAsset:true});host.name='Cabin / '+car.id;cockpitCache.set(car.id,host);}cockpit=cockpitCache.get(car.id);camera.add(cockpit);refreshDetailed();refreshCockpit();
 }
 function trafficQuality(){return quality==='low'?(trafficMode==='light'?'sparse':trafficMode==='busy'?'low-busy':'low-normal'):(trafficMode==='light'?'low':trafficMode==='busy'?'high':'medium')}
