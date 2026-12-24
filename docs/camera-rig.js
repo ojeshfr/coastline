@@ -5,7 +5,14 @@
  *
  * const rig = new CameraRig();
  * rig.update(camera, sim, {dt, mode:'chase'|'cockpit', carHeight:1.25,
+ *   chaseStyle:'close'|'wide', driftAware:true, carLength:4.62, carWidth:1.91,
  *   first:false, reducedMotion:false, aspect:camera.aspect, intensity:1});
+ * - Style is a follow framing preset, not a speed multiplier. Style changes
+ *   blend continuously; do not pass first/reset for a close/wide switch.
+ * - Default close for desktop-like aspect >=1.45, otherwise wide. Portrait
+ *   uses a conservative wide-derived fit, even when close is selected.
+ * - Optional sim.velocityHeading (radians) guides only chase during actual
+ *   slip; cockpit stays vehicle-aligned and physics is never touched.
  * - `dt` is elapsed seconds. `first` snaps the springs after an intentional cut.
  * - `intensity` 0..1; reducedMotion overrides it to zero (fixed FOV/dolly,
  *   vehicle-aligned heading, no procedural movement or collision shake).
@@ -23,6 +30,7 @@ const finite=(n,fallback=0)=>Number.isFinite(n)?n:fallback;
 const ease=(rate,dt)=>1-Math.exp(-rate*dt);
 const angle=n=>((n+Math.PI)%TAU+TAU)%TAU-Math.PI;
 const smoothstep=(lo,hi,n)=>{const t=cap((n-lo)/(hi-lo),0,1);return t*t*(3-2*t);};
+const mix=(a,b,t)=>a+(b-a)*t;
 const DEFAULTS=Object.freeze({});
 
 // Closed-form critically damped spring. With a held target it gives the same
@@ -44,7 +52,7 @@ export class CameraRig {
   constructor(){
     this._yaw=new Spring();this._side=new Spring();this._distance=new Spring();
     this._height=new Spring();this._fov=new Spring();this._roll=new Spring();
-    this._pitch=new Spring();this._look=new THREE.Vector3();
+    this._pitch=new Spring();this._chaseStyle=new Spring();this._drift=new Spring();this._look=new THREE.Vector3();
     this._seat=new THREE.Vector3();this._seatRotation=new THREE.Euler(0,0,0,'YXZ');
     this.reset();
   }
@@ -62,6 +70,7 @@ export class CameraRig {
     const speed=cap(finite(sim.speed),0,125),steer=cap(finite(sim.steer),-1,1);
     const lateral=cap(finite(sim.lateralSpeed),-14,14);
     const carHeight=cap(finite(options.carHeight,1.25),.75,2.5);
+    const carLength=cap(finite(options.carLength,4.62),3.2,6),carWidth=cap(finite(options.carWidth,1.91),1.2,2.5);
     const aspect=cap(finite(options.aspect,finite(camera.aspect,1.6)),.32,4);
     const portrait=cap((1.23-aspect)/.68,0,1);
     // Unusually narrow windows need more steering margin than normal phones.
@@ -80,6 +89,13 @@ export class CameraRig {
       this._clock+=dt;
     }
     this._mode=mode;this._ready=true;this._x=x;this._z=z;this._speed=speed;this._prevHeading=heading;
+    const selectedStyle=options.chaseStyle==='wide'?'wide':options.chaseStyle==='close'?'close':aspect>=1.45?'close':'wide';
+    const targetClose=!cockpit&&selectedStyle==='close'?smoothstep(.65,1.42,aspect):0;
+    // The style blend itself transitions gently, and the camera's existing
+    // range/height/FOV springs continue tracking without resetting yaw/history.
+    // Reduced motion deliberately snaps the user-selected framing, not the road.
+    const close=cut||motion===0?this._chaseStyle.snap(targetClose):this._chaseStyle.step(targetClose,9,dt);
+
 
     // The road has metre-scale lane paint and the simulation advances in m/s.
     // Do not fake extra optical flow by zooming at ordinary road speeds: keep
@@ -90,30 +106,41 @@ export class CameraRig {
     const travel=cap(speed/50,0,1),velocity=cap(speed/12,0,1);
     const push=cap(this._accel/7,0,1),brake=cap(-this._accel/11,0,1);
     const turn=cap(.53*steer-.47*this._rate/.85,-1,1)*velocity;
-    // Chase yaw is allowed to trail the car enough to reveal lateral drift,
-    // but bounded in radians. Cockpit remains effectively vehicle-aligned.
+    // Use measured body-vs-velocity slip, not a scripted steering flourish.
+    // A bounded fraction of the actual path heading stabilizes the forward road
+    // during drift, while the body remains the main framing target. Bias is zero
+    // at rest, in cockpit, without velocity data, or with reduced motion/off.
+    const slip=Number.isFinite(sim.velocityHeading)?angle(sim.velocityHeading-heading):0;
+    const driftAllowed=!cockpit&&options.driftAware!==false&&motion>0&&(sim.driftActive===true||sim.drifting===true);
+    const driftTarget=driftAllowed?cap(slip*.38,-mix(.19,.135,close),mix(.19,.135,close))*smoothstep(.105,.58,Math.abs(slip))*smoothstep(4,13,speed)*motion*(1-.55*portrait-.12*narrow):0;
+    const driftBias=cut||cockpit||motion===0?this._drift.snap(driftTarget):this._drift.step(driftTarget,6.8,dt);
+    const yawTarget=heading+driftBias;
     let yaw=heading;
     if(!cut&&motion>0){
-      yaw=this._yaw.step(this._yaw.value+angle(heading-this._yaw.value),cockpit?27:11,dt);
-      const limit=(cockpit?.016:.124-.042*portrait-.034*narrow)*motion,lag=angle(yaw-heading);
+      yaw=this._yaw.step(this._yaw.value+angle(yawTarget-this._yaw.value),cockpit?27:11,dt);
+      const baseLag=cockpit?.016:mix(.124,.095,close)-.042*portrait-.034*narrow;
+      const limit=(baseLag+Math.abs(driftBias)*.78)*motion,lag=angle(yaw-heading);
       if(Math.abs(lag)>limit)yaw=this._yaw.snap(heading+cap(lag,-limit,limit));
     }else this._yaw.snap(heading);
 
     const sideTarget=motion*(cockpit?cap(-lateral*.0035,-.030,.030):
-      cap(-lateral*.070,-.55,.55)*(1-.28*portrait-.32*narrow));
-    const rangeTarget=cockpit?0:7.05+.62*portrait+Math.max(0,carHeight-1.25)*.30+
+      cap(-lateral*.070,-.55,.55)*(1-.28*portrait-.32*narrow-.36*close));
+    // Wide retains V7's scenic framing. Close is a physically nearer/lower
+    // camera, not a fake world-speed boost or severe fisheye. The model's
+    // physical dimensions add only a small safety correction in close mode.
+    const shapeAdjust=(carLength-4.62)*.48+(carWidth-1.91)*.52;
+    const wideRange=7.05+.62*portrait+Math.max(0,carHeight-1.25)*.30+
       motion*(.62*expansion+.17*push-.12*brake+1.4*narrow);
-    // A slightly lower chase anchor retains the 4.6 m vehicle as a reference
-    // and puts more nearby road detail in the driver's view. Camera position
-    // tracks the vehicle directly; no longitudinal speed lag or overshoot.
-    const heightTarget=cockpit?Math.max(1.08,carHeight*.83)+motion*(-.014*push+.014*brake):
-      2.63+.44*carHeight+motion*(-.43-.055*expansion-.063*push+.047*brake);
-    // Reduced motion uses the original fixed, unzoomed framing. Modest lens
-    // response in normal mode conveys acceleration rather than simulating an
-    // unrealistically wide action-camera field of view at 50 km/h.
+    const closeRange=4.90+shapeAdjust+Math.max(0,carHeight-1.27)*.20+motion*(.34*expansion+.085*push-.05*brake);
+    const rangeTarget=cockpit?0:mix(wideRange,closeRange,close);
+    const wideHeight=2.63+.44*carHeight+motion*(-.43-.055*expansion-.063*push+.047*brake);
+    const closeHeight=1.66+.28*(carHeight-1.27)+motion*(-.025*expansion-.036*push+.03*brake);
+    const heightTarget=cockpit?Math.max(1.08,carHeight*.83)+motion*(-.014*push+.014*brake):mix(wideHeight,closeHeight,close);
+    // Keep the same moderate base lens in both chase views, and limit the extra
+    // high-speed opening in close mode so its composition remains distinct.
     const baseFov=cockpit?62+10*portrait:55.8+10.2*portrait;
     const fovTarget=baseFov+motion*(cockpit?expansion*(1.9-.6*portrait)+.24*push-.18*brake:
-      expansion*(7.1-2.6*portrait)+.58*push-.40*brake+3.5*narrow);
+      expansion*mix(7.1-2.6*portrait,4.05,close)+mix(.58,.39,close)*push-mix(.40,.29,close)*brake+3.5*narrow);
     const rollTarget=motion*(-turn*(cockpit?.34:1.25)*DEG);
     const pitchTarget=motion*(cockpit?(.009*push-.008*brake):(.065*push-.048*brake));
     const snap=cut||motion===0;
@@ -154,11 +181,12 @@ export class CameraRig {
       // Anchor the chase camera to the actual surface below its own location,
       // so crest and grade changes can't lower it through the road mesh.
       camera.position.set(camX,roadY(camZ)+height+bob+shY,camZ);
-      const ahead=13.5+motion*expansion*5.5;
+      const ahead=mix(13.5+motion*expansion*5.5,5.1+motion*expansion*1.2,close);
       const preview=cap(angle(Math.atan(roadSlope(z-Math.cos(heading)*ahead))-heading),-.32,.32);
-      const lookHeading=heading+.28*angle(yaw-heading)+motion*expansion*.12*preview;
+      const lookHeading=heading+.28*angle(yaw-heading)+.19*driftBias+motion*expansion*.12*preview;
       const lookX=x-Math.sin(lookHeading)*ahead,lookZ=z-Math.cos(lookHeading)*ahead;
-      this._look.set(lookX,roadY(lookZ)+.86+.18*carHeight-motion*.10+pitch,lookZ);
+      const lookHeight=mix(.86+.18*carHeight-motion*.10+pitch,.33+.15*(carHeight-1.27)+pitch*.7,close);
+      this._look.set(lookX,roadY(lookZ)+lookHeight,lookZ);
       // Level chase horizon; the elevation itself conveys the hill.
     }
     camera.up?.set(0,1,0);camera.lookAt(this._look);

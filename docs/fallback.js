@@ -1,19 +1,21 @@
 /* Coastline's camera-projected Canvas scenery. Pure local geometry/sprites;
  * the simulation and traffic are shared with the WebGL version, not duplicated. */
-import {roadX,roadSlope,roadY,roadGrade} from './road.js';
+import * as THREE from './vendor/three.module.js';
+import {CameraRig} from './camera-rig.js';
+import {roadX,roadSlope,roadY} from './road.js';
 import {gearForSpeed} from './driving.js';
 import {CAR_TYPES} from './cars.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t;
 const SEA_LEVEL=-11.6, NEAR=.32;
-const smoothstep=(lo,hi,n)=>{const t=clamp((n-lo)/(hi-lo),0,1);return t*t*(3-2*t);};
 const hash=n=>{let x=Math.sin(n*140.936+727.19)*43758.5453123;return x-Math.floor(x);};
 const mod=(a,b)=>((a%b)+b)%b;
-const CARS={gt:{color:'#b74e31',w:1.91,h:1.27},apex:{color:'#e6a72d',w:2,h:1.12},sedan:{color:'#537d8d',w:1.83,h:1.46},suv:{color:'#718059',w:1.94,h:1.77},van:{color:'#d8dad4',w:1.96,h:2.12}};
+const CARS={gt:{color:'#b74e31',w:1.91,h:1.27,l:4.62},apex:{color:'#e6a72d',w:2,h:1.15,l:4.54},sedan:{color:'#537d8d',w:1.83,h:1.46,l:4.64},suv:{color:'#718059',w:1.94,h:1.77,l:4.58},van:{color:'#d8dad4',w:1.96,h:2.12,l:4.87}};
 const PAINTS=['#e5e0d3','#7b8a93','#31475b','#b5b4ab','#914b41','#e4e4dc','#63775f','#46505d','#ceaa78','#818691'];
 const parse=hex=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
 const RGB=(a,b,t)=>a.map((v,i)=>Math.round(mix(v,b[i],t)));
 const color=a=>'rgb('+a.join(',')+')';
+const linearToRGB=c=>c.map(v=>Math.round(255*clamp(v<=.0031308?12.92*v:1.055*Math.pow(Math.max(0,v),1/2.4)-.055,0,1)));
 function path(ctx,points,fill,stroke=null,line=1) {
   ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let k=1;k<points.length;k++)ctx.lineTo(points[k][0],points[k][1]);ctx.closePath();
   if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=line;ctx.stroke();}
@@ -33,6 +35,10 @@ export class CanvasWorld {
     this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});
     if(!this.ctx)throw new Error('Canvas 2D is unavailable');
     this.w=1;this.h=1;this.pixelRatio=1;this.time=0;this.distances=[];
+    // Shared render-only camera math: no WebGL context, renderer, extra draw
+    // calls or dependencies. This keeps close/wide, grade, drift and reduced
+    // motion behavior consistent across WebGL and compatibility views.
+    this.viewRig=new CameraRig();this.viewCamera=new THREE.PerspectiveCamera(57,1,.07,3800);this.viewDirection=new THREE.Vector3();
     let d=1.6;while(d<1200){this.distances.push(d);d+=d<21?1.35:d<64?2.6:d<150?5.5:d<310?11:d<650?26:62;}this.distances.push(1200);
     this.resize();
   }
@@ -45,19 +51,24 @@ export class CanvasWorld {
     this.canvas.width=Math.max(1,Math.round(this.w*this.pixelRatio));this.canvas.height=Math.max(1,Math.round(this.h*this.pixelRatio));
     this.ctx.setTransform(this.pixelRatio,0,0,this.pixelRatio,0,0);
   }
-  theme(phase){
+  theme(phase,weather=null){
     const sun=Math.sin((phase-.25)*Math.PI*2), day=clamp((sun+.14)/.38,0,1), warm=clamp(1-Math.abs(sun)/.5,0,1)*day;
     this.day=day;this.warm=warm;this.sunY=sun;this.palette={};this.skyH=RGB([33,51,71],RGB([211,232,239],[248,199,154],warm*.88),day);
     this.top=RGB([9,20,42],RGB([74,140,184],[87,113,153],warm*.73),day);
-    this.fogColor=this.skyH;
-    this.fogCache=new Map();
+    this.fogScale=1;this.rain=0;
+    if(weather?.colors?.horizon?.length===3&&weather?.colors?.zenith?.length===3){
+      this.skyH=linearToRGB(weather.colors.horizon);this.top=linearToRGB(weather.colors.zenith);
+      this.day=clamp(weather.day*(1-.24*weather.mist-.12*weather.rain),0,1);this.warm=clamp(weather.warm,0,1);
+      this.sunY=weather.sunDir?.[1]??sun;this.fogScale=1+1.5*clamp(weather.mist,0,1);this.rain=clamp(weather.rain,0,1);
+    }
+    this.fogColor=this.skyH;this.fogCache=new Map();
   }
   tint(hex,depth=0,variation=0){
     const q=Math.round(depth/36),v=Math.round(variation*20)/20,k=hex+'|'+q+'|'+v;
     let c=this.fogCache.get(k);if(c)return c;
     let base=parse(hex),dark=base.map((n,i)=>Math.round(n*mix(.37,1,this.day)+(i===2?11:0)*(1-this.day)));
     let s=dark.map((n,i)=>clamp(n*(1+v)+(i===0?11:i===1?2:-7)*this.warm,0,255));
-    c=color(RGB(s,this.fogColor,clamp((q*36-42)/1250,0,.88)));
+    c=color(RGB(s,this.fogColor,clamp((q*36-42)*this.fogScale/1250,0,.88)));
     this.fogCache.set(k,c);return c;
   }
   project(x,y,z){
@@ -224,13 +235,25 @@ export class CanvasWorld {
       }
     }
   }
-  car(x,z,type,paint,front=false,isPlayer=false,brake=false,signalSide=0){
-    const g=this.ctx,p=this.project(x,roadY(z),z),spec=CARS[type]||CARS.gt,scale=p.s,ww=spec.w*scale,hh=spec.h*scale;
+  car(x,z,type,paint,front=false,isPlayer=false,brake=false,signalSide=0,bodyHeading=null){
+    const g=this.ctx,spec=CARS[type]||CARS.gt;
+    let p=this.project(x,roadY(z),z),ww=spec.w*p.s,hh=spec.h*p.s,yawSkew=null;
+    if(isPlayer&&Number.isFinite(bodyHeading)){
+      // The 2D sprite depicts the visible rear of the player, not a billboard
+      // pinned at an arbitrary size. Project the actual rear plane and body
+      // heading; close feels close, and drift shifts perspective only when
+      // the actual body/camera headings differ.
+      const a=Math.sin(bodyHeading),b=Math.cos(bodyHeading),rear=spec.l*.47,rx=x+a*rear,rz=z+b*rear,half=spec.w*.5;
+      p=this.project(rx,roadY(rz),rz);
+      const left=this.project(rx-b*half,roadY(rz+a*half),rz+a*half),right=this.project(rx+b*half,roadY(rz-a*half),rz-a*half);
+      if(left.d>NEAR&&right.d>NEAR)ww=Math.abs(right.x-left.x);else ww=spec.w*p.s;
+      hh=spec.h*p.s;const delta=Math.atan2(Math.sin(bodyHeading-this.cameraYaw),Math.cos(bodyHeading-this.cameraYaw));yawSkew=clamp(Math.sin(delta)*.34,-.21,.21);
+    }
     if(p.d<1.9||ww<1.5||p.x<-ww||p.x>this.w+ww||p.y>this.h+hh*.4)return;
     const h=hh/ww, tall=type==='suv'||type==='van', apex=type==='apex';
     const paintRGB=parse(paint),lit=color(paintRGB.map(n=>Math.round(clamp(n*(.73+.27*this.day)+21,0,255)))),dark=color(paintRGB.map(n=>Math.round(n*(.43+.20*this.day))));
     g.save();g.translate(p.x,p.y);g.scale(ww,ww);
-    let lean=clamp((this.w*.5-p.x)/this.w,-.6,.6)*(isPlayer?.12:.24),roof=apex?.62:tall?.85:.72;
+    let lean=yawSkew??clamp((this.w*.5-p.x)/this.w,-.6,.6)*(isPlayer?.12:.24),roof=apex?.62:tall?.85:.72;
     const poly=(a,c)=>path(g,a,c),r=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h);};
     ellipse(g,.02,-.012,.62,.10,'rgba(17,27,26,.40)');r(-.49,-h*.32,.17,h*.31,'#202627');r(.32,-h*.32,.17,h*.31,'#202627');
     poly([[-.47,-.07],[-.51,-h*.36],[-.44,-h*.59],[-.34+lean,-h*.97],[.35+lean,-h*.97],[.45,-h*.59],[.51,-h*.36],[.47,-.07],[0,-.035]],dark);
@@ -265,12 +288,18 @@ export class CanvasWorld {
     path(g,[[w,0],[w*.975,0],[w*.94,h*.26],[w*.90,cy],[w,h]],'#1d2727');
     path(g,[[0,h*.89],[w*.12,h*.80],[w*.30,h*.775],[w*.50,h*.815],[w*.72,h*.77],[w*.89,h*.80],[w,h*.88],[w,h],[0,h]],gradient(g,0,h*.76,0,h,[[0,'#495653'],[.12,'#253231'],[.44,'#1c2526'],[1,'#11191b']]));
     path(g,[[0,h*.88],[w*.15,h*.83],[w*.35,h*.805],[w*.53,h*.83],[w*.73,h*.804],[w*.9,h*.84],[w,h*.88],[w,h*.897],[w*.9,h*.858],[w*.72,h*.825],[w*.53,h*.847],[w*.35,h*.825],[w*.15,h*.846],[0,h*.90]],spec.color);
-    const wheelX=w*(w<h?.46:.34),wheelY=h*.925,wr=Math.min(w*.165,h*.128),tilt=(sim.steer||0)*.48;
+    const wheelX=w*(w<h?.46:.34),wheelY=h*.925,wr=Math.min(w*.165,h*.128);
+    // Physical Sport/Drift physics exposes front-wheel angle in radians. Use
+    // the measured angle, normalized by its .54-rad lock; ordinary input uses
+    // the existing normalized steer, both matching the V6 cabin wheel range.
+    const wheelSample=(sim.driftActive===true||sim.drifting===true)&&Number.isFinite(sim.wheelSteer)?sim.wheelSteer/.54:Number.isFinite(sim.steer)?sim.steer:0;
+    const tilt=clamp(wheelSample,-1,1)*Math.PI*.58;
     // Recessed instrument binnacle with live vehicle speed and a central vent.
     const bx=wheelX,by=h*.765,bw=wr*1.78,bh=wr*.56;
     path(g,[[bx-bw*.60,by+bh*.7],[bx-bw*.48,by+bh*.17],[bx-bw*.29,by-bh*.13],[bx+bw*.29,by-bh*.13],[bx+bw*.48,by+bh*.17],[bx+bw*.6,by+bh*.7]],'#111c1c');
     g.fillStyle='#98e4d3';g.font='600 '+Math.max(9,wr*.26)+'px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(String(Math.round((sim.speed||0)*3.6)),bx,by+bh*.23);
     g.fillStyle='#a0bbb3';g.font=Math.max(8,wr*.115)+'px sans-serif';g.fillText('KM/H  ·  '+(transmission?.gear??gearForSpeed(car,sim.speed||0)),bx,by+bh*.57);
+    if(Number.isFinite(sim.handbrake)&&sim.handbrake>.1){g.fillStyle='#f3b76f';g.font='600 '+Math.max(8,wr*.105)+'px sans-serif';g.fillText('HB',bx+bw*.40,by+bh*.25);}
     if(w>h){const vx=w*.66,vy=h*.87,vw=w*.13;g.fillStyle='#141e20';g.fillRect(vx-vw*.5,vy,vw,h*.047);g.strokeStyle='#5c6966';g.lineWidth=1.4;for(let j=1;j<4;j++){g.beginPath();g.moveTo(vx-vw*.43,vy+h*.012*j);g.lineTo(vx+vw*.43,vy+h*.012*j);g.stroke();}}
 
     g.save();g.translate(wheelX,wheelY);g.rotate(tilt);
@@ -279,45 +308,47 @@ export class CanvasWorld {
     for(let a of [.56,Math.PI-.56,Math.PI/2])path(g,[[Math.cos(a-.08)*wr*.86,Math.sin(a-.08)*wr*.86],[Math.cos(a+.08)*wr*.86,Math.sin(a+.08)*wr*.86],[0,wr*.22],[-wr*.15,-wr*.07]],'#414a48');
     ellipse(g,0,0,wr*.36,wr*.30,'#222b2d');ellipse(g,0,-wr*.02,wr*.09,wr*.09,'#9db5ac');g.restore();
   }
-  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on',transmission=null}={}){
+  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on',transmission=null,chaseStyle,driftAware=true,dt=1/60,first=false,weather=null}={}){
     if(!sim||!Number.isFinite(sim.z)||!Number.isFinite(sim.x))return;
     const g=this.ctx,w=this.w,h=this.h,cockpit=cameraMode==='cockpit';
-    const heading=Number.isFinite(sim.heading)?sim.heading:Math.atan(roadSlope(sim.z)),speed=clamp(Number.isFinite(sim.speed)?sim.speed:0,0,125),carHeight=CARS[selected]?.h||1.27;
-    this.sin=Math.sin(heading);this.cos=Math.cos(heading);
-    const aspect=clamp(w/h,.32,4),portrait=clamp((1.23-aspect)/.68,0,1),narrow=clamp((.42-aspect)/.10,0,1),motion=reducedMotion||cinematicMode==='off'?0:1,expansion=smoothstep(50/3.6,300/3.6,speed);
-    const back=cockpit?-.12:7.05+.62*portrait+Math.max(0,carHeight-1.25)*.30+motion*(.62*expansion+1.4*narrow);
-    const eyeHeight=cockpit?Math.max(1.08,carHeight*.83):2.63+.44*carHeight+motion*(-.43-.055*expansion);
-    const eyeShift=cockpit?-.29:0;
-    this.camX=sim.x+this.sin*back+eyeShift*this.cos;
-    this.camZ=sim.z+this.cos*back-eyeShift*this.sin;
-    // Small road-normal shift places the cockpit eye physically above the
-    // sloped cabin; chase simply tracks the ground under the camera.
-    if(cockpit)this.camZ-=eyeHeight*roadGrade(sim.z)/Math.hypot(1,roadGrade(sim.z));
-    this.camY=roadY(this.camZ)+eyeHeight;
-    const ahead=cockpit?34:13.5+motion*expansion*5.5,lookZ=(cockpit?this.camZ:sim.z)-this.cos*ahead;
-    const lookY=cockpit?this.camY+roadY(lookZ)-roadY(this.camZ)-.1:roadY(lookZ)+.86+.18*carHeight-motion*.1;
-    const run=cockpit?ahead:Math.max(1,ahead+back),pitch=Math.atan2(lookY-this.camY,run);
-    // The world has a real tilted road, not a tilted HUD. Vertical projection
-    // follows its grade while the horizon stays level in roll. FOV is the
-    // same moderate speed lens policy as the 3D camera.
+    const heading=Number.isFinite(sim.heading)?sim.heading:Math.atan(roadSlope(sim.z)),spec=CARS[selected]||CARS.gt,aspect=clamp(w/h,.32,4),view=this.viewCamera;
+    if(view.aspect!==aspect){view.aspect=aspect;view.updateProjectionMatrix();}
+    if(!this.viewRig.update(view,sim,{mode:cockpit?'cockpit':'chase',chaseStyle,driftAware,dt,first,reducedMotion:reducedMotion||cinematicMode==='off',aspect,carHeight:spec.h,carWidth:spec.w,carLength:spec.l}))return;
+    this.camX=view.position.x;this.camY=view.position.y;this.camZ=view.position.z;
+    // Use the shared rig's actual position, lens and direction. Deliberately
+    // omit procedural camera roll here: compatibility sprites and the simple
+    // sea/sky horizon stay stable, while pitch and physical hills still agree.
+    view.getWorldDirection(this.viewDirection);
+    const yaw=Math.atan2(-this.viewDirection.x,-this.viewDirection.z),pitch=Math.asin(clamp(this.viewDirection.y,-1,1));this.cameraYaw=yaw;this.sin=Math.sin(yaw);this.cos=Math.cos(yaw);
     this.cosPitch=Math.cos(pitch);this.sinPitch=Math.sin(pitch);
-    const fov=(cockpit?62+10*portrait:55.8+10.2*portrait)+motion*(cockpit?expansion*(1.9-.6*portrait):expansion*(7.1-2.6*portrait)+3.5*narrow);
-    this.f=h/(2*Math.tan(fov*Math.PI/360));this.horizon=h*.5+this.f*Math.tan(pitch);
-    this.time=(globalThis.performance?.now?.()||Date.now())*.001;this.theme(Number.isFinite(phase)?phase:.58);
+    this.f=h/(2*Math.tan(view.fov*Math.PI/360));this.horizon=h*.5+this.f*Math.tan(pitch);
+    this.time=(globalThis.performance?.now?.()||Date.now())*.001;this.theme(Number.isFinite(phase)?phase:.58,weather);
     this.drawSky();
     const seg=this.distances.map(d=>({z:this.camZ-d/Math.max(.7,this.cos),d}));
-    let props=[],first=Math.ceil((this.camZ-315)/5.3),last=Math.floor((this.camZ-2.8)/5.3);
-    for(let i=first;i<=last;i++)props.push({z:i*5.3,i});
+    let props=[],propFirst=Math.ceil((this.camZ-315)/5.3),last=Math.floor((this.camZ-2.8)/5.3);
+    for(let i=propFirst;i<=last;i++)props.push({z:i*5.3,i});
     for(const actor of trafficActors){if(actor.active!==false&&Number.isFinite(actor.z)&&Number.isFinite(actor.x)&&actor.z<this.camZ-1.6&&actor.z>this.camZ-780)props.push({z:actor.z,actor});}
-    if(!cockpit)props.push({z:sim.z,player:true});
+    // The player sprite is projected at the rear plane; depth-sort it at
+    // the rearmost footprint corner as well, or the next road band would
+    // incorrectly paint over the bumper and tyres in close mode.
+    if(!cockpit)props.push({z:sim.z+Math.cos(heading)*spec.l*.47+Math.abs(Math.sin(heading))*spec.w*.5+.08,player:true});
     props.sort((a,b)=>a.z-b.z);
-    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,(CARS[selected]||CARS.gt).color,false,true);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
+    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,spec.color,false,true,Number.isFinite(sim.handbrake)&&sim.handbrake>.1,0,heading);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
     // Terrain, lane paint and props are depth-ordered together. A nearer
     // sloped road band naturally obscures lower parts of a distant car or tree
     // beyond a crest instead of drawing the billboard through solid terrain.
     let pi=0;while(pi<props.length&&props[pi].z<seg[seg.length-1].z)pi++;
     for(let i=seg.length-1;i>0;i--){this.band(seg[i],seg[i-1]);while(pi<props.length&&props[pi].z<=seg[i-1].z)drawProp(props[pi++]);}
     while(pi<props.length)drawProp(props[pi++]);
+    if(this.rain>.025&&!reducedMotion){
+      g.strokeStyle='rgba(215,230,239,'+(.10+.13*this.rain)+')';g.lineWidth=.8;g.beginPath();
+      const time=(sim.simSeconds||0)*.48;
+      for(let i=0;i<Math.floor(40*this.rain);i++){
+        const x=mod(hash(i*12+7)+time*.035,1)*w,y=mod(hash(i*17+29)+time*(.7+.3*hash(i+8)),1)*h;
+        const length=Math.min(24,h*.033)*(0.6+.6*hash(i+13));g.moveTo(x,y);g.lineTo(x-length*.2,y+length);
+      }
+      g.stroke();
+    }
     if(cockpit)this.cockpit(sim,selected,transmission);
     // A restrained photographic vignette adds depth without concealing UI.
     let vignette=g.createRadialGradient(w*.51,h*.48,h*.26,w*.50,h*.49,Math.hypot(w,h)*.65);vignette.addColorStop(0,'rgba(12,27,29,0)');vignette.addColorStop(.69,'rgba(12,27,29,0)');vignette.addColorStop(1,'rgba(11,25,27,.14)');g.fillStyle=vignette;g.fillRect(0,0,w,h);
