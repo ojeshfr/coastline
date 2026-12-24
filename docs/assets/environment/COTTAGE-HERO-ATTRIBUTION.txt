@@ -1,0 +1,19 @@
+COASTLINE — ORIGINAL HYBRID COTTAGE
+Original architecture modeled in Sculta 0.5.0, Blender 4.3.2 finishing.
+14,908 source triangles, exact triangle geometry preserved in final GLB.
+Original Sculta asset SHA256 fdf44a1f61780839066f7d99c3315ec0387a29e2bdd40e3055dc368ba3f9820f.
+Finished GLB SHA256 201c91735dc5624093bceec89958cb03ae29af7e811063350080b0ead2001e7a.
+Local embedded microtexture maps derive from the previously verified
+Coastline landscape photos, CC0 Poly Haven:
+White Plaster Rough 01 — Rob Tuytel
+https://polyhaven.com/a/white_plaster_rough_01
+Roof Tiles — Stephan Seeliger
+https://polyhaven.com/a/roof_tiles
+Stone Wall — Charlotte Baglioni (photography), Dario Barresi (processing)
+https://polyhaven.com/a/stone_wall
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+See RELIEF-AND-HOUSES-ATTRIBUTION.txt and MASONRY-ATTRIBUTION.txt for
+verified source file URLs/checksums; local neutral microtexture maps and
+original painted timber grain, weathering and normals created in this
+project. No proprietary asset, brand marks, remote URL or external fetch.
