@@ -474,7 +474,7 @@ function massifMaterial(uniforms){
   Object.assign(s.uniforms,uniforms);
   s.vertexShader='varying vec3 vMassifWorld;\n'+s.vertexShader;
   s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vMassifWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');
-  s.fragmentShader='varying vec3 vMassifWorld; uniform vec3 uMassifHorizon,uMassifZenith; uniform float uMassifNear,uMassifFar,uMassifMist;\n'+s.fragmentShader;
+  s.fragmentShader='varying vec3 vMassifWorld; uniform vec3 uMassifHorizon,uMassifZenith,uMassifSolar,uMassifSolarColor; uniform float uMassifNear,uMassifFar,uMassifMist,uMassifCloud,uMassifRain;\n'+s.fragmentShader;
   s.fragmentShader=`float coastMassHash(vec2 p){
  p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+21.19);return fract((p.x+p.y)*p.x);
 }
@@ -509,23 +509,68 @@ vec3 coastMassSurface(vec3 p){
   s.fragmentShader=s.fragmentShader.replace('#include <tonemapping_fragment>',`
    vec3 ray=vMassifWorld-cameraPosition;
    float d=max(length(ray),1.);
+   vec3 dir=ray/d;
+   float mist=uMassifMist;
+   float sunH=uMassifSolar.y;
+   float day=smoothstep(-.16,.18,sunH);
+   float warm=(1.-smoothstep(.08,.43,sunH))*smoothstep(-.20,.08,sunH);
+   float storm=smoothstep(.62,.98,uMassifCloud);
+   // The visual trial found no meaningful gain in clear noon/clear night.
+   // Preserve the original V13 air there, with one uniform branch: extra
+   // scattering work only near the low sun or substantial daytime fog/rain.
+   float gate=max(smoothstep(.012,.14,warm),smoothstep(.16,.68,storm)*smoothstep(.15,.6,day));
    float altitude=1.-exp(-max(0.,vMassifWorld.y+11.6)/105.);
-   float airDensity=.00037+.00135*uMassifMist;
+   float layerDensity=1.-altitude;
+   if(gate>.0001){
+    // Integrated optical depth through an exponential marine layer along
+    // the actual view ray, not only the mountain's endpoint altitude.
+    float h0=max(0.,cameraPosition.y+11.6)/105.;
+    float h1=max(0.,vMassifWorld.y+11.6)/105.;
+    float startDensity=exp(-h0),endDensity=exp(-h1),dh=h1-h0;
+    float meanDensity=abs(dh)<.035?exp(-.5*(h0+h1)):(startDensity-endDensity)/dh;
+    meanDensity=clamp(meanDensity,0.,1.);
+    layerDensity=mix(layerDensity,meanDensity,gate*(.16+.25*warm+.10*storm));
+   }
+   float airDensity=.00037+.00135*mist;
    float marineDepth=max(0.,d-uMassifNear);
-   float marineDensity=(.00059+.00130*uMassifMist)*(1.-altitude);
-   float airEnd=mix(2510.,1730.,uMassifMist);
-   // Multiple continuous depth layers retain distinct rocky silhouettes
-   // through clear air, while rain merges them back into dense sea haze.
+   float marineDensity=(.00059+.00130*mist)*layerDensity;
+   float airEnd=mix(2510.,1730.,mist);
    float visible=exp(-airDensity*max(0.,d-.64*uMassifNear)-marineDensity*marineDepth)
         *(1.-smoothstep(airEnd-620.,airEnd,d));
    if(visible<.0018)discard;
-   float skyHeight=pow(max(0.,ray.y/d),.45);
-   vec3 air=mix(uMassifHorizon,uMassifZenith,skyHeight);
+   vec3 air=mix(uMassifHorizon,uMassifZenith,pow(max(0.,ray.y/d),.45));
+   if(gate>.0001){
+    // The same broad directional scattering palette as the V16 High sky,
+    // in linear radiance. No mountains textured with clouds or sun disks.
+    float y=max(0.,dir.y),mu=clamp(dot(dir,uMassifSolar),-1.,1.);
+    vec3 atmosphereAir=mix(uMassifHorizon,uMassifZenith,1.-exp(-y*(3.65-1.40*mist)));
+    float rayleigh=.75*(1.+mu*mu);
+    atmosphereAir*=mix(1.,mix(.92,1.05,rayleigh/1.5),smoothstep(.015,.22,y));
+    float boundary=smoothstep(0.,.036,y);
+    if(warm>.012&&day>.035){
+     float az=dot(dir.xz,uMassifSolar.xz)*inversesqrt(max(dot(uMassifSolar.xz,uMassifSolar.xz),.003));
+     float toward=smoothstep(-.10,.94,az);
+     float amber=.75*warm*boundary*exp(-y*4.8)*(1.-.87*storm);
+     atmosphereAir+=uMassifSolarColor*mix(.11,.23,toward)*amber;
+     vec3 warmBand=atmosphereAir*vec3(1.12,.83,.61)+uMassifSolarColor*.055;
+     atmosphereAir=mix(atmosphereAir,warmBand,amber*(.32+.56*toward));
+     atmosphereAir=mix(atmosphereAir,atmosphereAir*vec3(.89,.94,1.06),warm*boundary*smoothstep(.17,.68,y)*.46*(1.-storm));
+     // A finite aerosol forward lobe, never a second solar light.
+     float forward=max(mu,0.);
+     float g=mix(.81,.72,mist);
+     float inv=inversesqrt(max(1.+g*g-2.*g*mu,.0001));
+     float mie=(1.-g*g)*inv*inv*inv;
+     float halo=min(mie*(.0026+.0037*warm),.23)+pow(forward,11.)*.052;
+     halo+=pow(forward,25.)*.19*warm+pow(forward,4.)*.077*warm;
+     atmosphereAir+=uMassifSolarColor*halo*day*warm*.64*(1.-.74*storm)*(1.-.72*uMassifRain)*boundary;
+    }
+    air=mix(air,atmosphereAir,gate*(.30+.36*warm+.10*storm));
+   }
    gl_FragColor.rgb=mix(air,gl_FragColor.rgb,visible);
    #include <tonemapping_fragment>
   `);
  };
- mat.customProgramCacheKey=()=>'coast-massif-airlight-2';return mat;
+ mat.customProgramCacheKey=()=>'coast-massif-airlight-3';return mat;
 }
 function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
  const m=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
@@ -1147,7 +1192,7 @@ export class World{
  _rebuildMassif(id){
   const g=massifGeometry(id,this._massifCache||(this._massifCache={raw:new Map(),shaded:new Map()}));
   if(this._massif){const old=this._massif.geometry;this._massif.geometry=g;old.dispose();return;}
-  this._massifUniforms={uMassifHorizon:{value:new THREE.Color(0xd0e6ee)},uMassifZenith:{value:new THREE.Color(0x4d90c3)},uMassifNear:{value:150},uMassifFar:{value:1050},uMassifMist:{value:this._weather.mist}};
+  this._massifUniforms={uMassifHorizon:{value:new THREE.Color(0xd0e6ee)},uMassifZenith:{value:new THREE.Color(0x4d90c3)},uMassifNear:{value:150},uMassifFar:{value:1050},uMassifMist:{value:this._weather.mist},uMassifSolar:this._roadWetUniforms.uRoadSunDir,uMassifSolarColor:this._roadWetUniforms.uRoadSkySun,uMassifCloud:this._roadWetUniforms.uRoadCloud,uMassifRain:this._roadWetUniforms.uRoadRain};
   this._massif=new THREE.Mesh(g,massifMaterial(this._massifUniforms));
   this._massif.name='Across-bay massif / marine haze';this._massif.castShadow=false;this._massif.receiveShadow=false;this._massif.matrixAutoUpdate=false;this._massif.updateMatrix();this.root.add(this._massif);
  }
