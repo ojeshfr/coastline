@@ -158,9 +158,14 @@ export class CameraRig {
     const wave=motion*travel*(Math.sin(z*.169)*.62+Math.sin(z*.391)*.38);
     const bob=(cockpit?.008:.025)*wave;
     const impact=cut?0:motion*cap(finite(sim.shake),0,1);
-    const shX=impact*Math.sin(this._clock*43.7)*(cockpit?.022:.094);
-    const shY=impact*Math.cos(this._clock*36.1)*(cockpit?.016:.082);
-    const shRoll=impact*Math.sin(this._clock*38.6)*(cockpit?.16:.53)*DEG;
+    // Road contact still provides the familiar isotropic vibration. Actual
+    // traffic contact can optionally add a small signed, decaying body kick.
+    // Reduced motion/camera cuts disable both; no change to chase aim/physics.
+    const kickX=cut?0:motion*cap(finite(sim.impactKickSide),-1,1);
+    const kickY=cut?0:motion*cap(finite(sim.impactKickFront),-1,1);
+    const shX=impact*Math.sin(this._clock*43.7)*(cockpit?.022:.094)+kickX*(cockpit?.012:.048);
+    const shY=impact*Math.cos(this._clock*36.1)*(cockpit?.016:.082)-kickY*(cockpit?.008:.024);
+    const shRoll=(impact*Math.sin(this._clock*38.6)*(cockpit?.16:.53)+kickX*(cockpit?.11:.31))*DEG;
     let terrainRoll=0;
     if(cockpit){
       // Seat transform matches the vehicle's road-plane YXZ yaw/pitch/roll.

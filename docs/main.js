@@ -3,6 +3,7 @@ import {roadX,roadSlope,roadY,roadMetric} from './road.js';
 import {World} from './world.js';
 import {CAR_TYPES,createCar,createCockpit,updateCarVisual} from './cars.js';
 import {Traffic} from './traffic.js';
+import {applyTrafficImpact,decayImpactFeedback,resetImpactFeedback} from './collision-response.js';
 import {Controls} from './controls.js';
 import {CanvasWorld} from './fallback.js';
 import {stepSteering,syncRoadPose,resetDriftState} from './driving.js';
@@ -87,6 +88,7 @@ function refreshCockpit(){
  setCockpitHostActive(cockpit,{visible,quality}).catch(()=>{});
 }
 function buildVehicle(){
+ resetImpactFeedback(sim);
  driftFX?.reset();
  if(vehicle){disposeDetailedCar(vehicle);scene.remove(vehicle);}if(cockpit){cancelCockpitHost(cockpit);camera.remove(cockpit);}
  const car=CAR_TYPES.find(c=>c.id===selected)||CAR_TYPES[0];powertrain.reset(car,sim.speed);resetDriftState(sim);vehicle=createCar(car.id,car.color);scene.add(vehicle);vehicle.visible=overlay==='garage'||cameraMode==='chase';vehicle.position.set(sim.x,roadY(sim.z),sim.z);if(fallback){cockpit=null;syncGaragePreview();return;}if(!cockpitCache.has(car.id)){const host=createCockpitHost(car.id,{fallback:createCockpit(car.id),allowLowAsset:true});host.name='Cabin / '+car.id;cockpitCache.set(car.id,host);}cockpit=cockpitCache.get(car.id);camera.add(cockpit);refreshDetailed();refreshCockpit();
@@ -100,7 +102,7 @@ function setQuality(q){
  lighting(0);refreshDetailed();refreshCockpit();
 }
 function resize(){const rect=canvas.getBoundingClientRect(),w=Math.max(1,rect.width||innerWidth),h=Math.max(1,rect.height||innerHeight);const ratio=renderPixelRatio({width:w,height:h,mode:resolutionMode,quality,mobile,devicePixelRatio:devicePixelRatio||1,adaptiveScale:resolutionScale});if(fallback){fallback.resize(resolutionMode==='auto'?null:ratio);return;}if(!renderer)return;renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=overlay==='garage'?(w<h?64:53):cameraMode==='cockpit'?(w<h?72:62):(w<h?66:57);camera.clearViewOffset();if(overlay==='garage'){camera.setViewOffset(w,h,w>=h?w*.14:0,w<h?h*.19:0,w,h);}camera.updateProjectionMatrix();}
-function resetCar(clearTrip=false){driftFX?.reset();sim.offset=5.25;sim.lateralSpeed=0;sim.heading=Math.atan(roadSlope(sim.z));sim.x=roadX(sim.z)+sim.offset;syncRoadPose(sim);sim.speed=0;powertrain.reset(CAR_TYPES.find(c=>c.id===selected)||CAR_TYPES[0],sim.speed);resetDriftState(sim);sim.steer=0;sim.shake=0;sim.acceleration=0;sim.lateralAcceleration=0;if(clearTrip){sim.distance=0;sim.nearMisses=0;sim.impacts=0;}controls.clear();traffic.reset(sim.z);first=true;updateHud();toast('Car reset to road');}
+function resetCar(clearTrip=false){resetImpactFeedback(sim);driftFX?.reset();sim.offset=5.25;sim.lateralSpeed=0;sim.heading=Math.atan(roadSlope(sim.z));sim.x=roadX(sim.z)+sim.offset;syncRoadPose(sim);sim.speed=0;powertrain.reset(CAR_TYPES.find(c=>c.id===selected)||CAR_TYPES[0],sim.speed);resetDriftState(sim);sim.steer=0;sim.shake=0;sim.acceleration=0;sim.lateralAcceleration=0;if(clearTrip){sim.distance=0;sim.nearMisses=0;sim.impacts=0;}controls.clear();traffic.reset(sim.z);first=true;updateHud();toast('Car reset to road');}
 function toggleCamera(){
  const previous=cameraMode;
  if(cameraMode==='cockpit'){cameraMode='chase';chaseStyle='close';}
@@ -156,11 +158,11 @@ function applyTime(){const p={day:.50,golden:.715,dusk:.758,night:.93};if(timeMo
 function tick(dt){
  const tickWeather=weatherTransition.sample(sim.simSeconds+dt,dt);driveSurface.wetness=tickWeather.wetness;
  const car=CAR_TYPES.find(c=>c.id===selected)||CAR_TYPES[0],oldSpeed=sim.speed,oldHeading=sim.heading;const input=controls.sample(),gas=powertrain.beginStep(car,sim.speed,input.gas,input.brake,dt,steeringMode==='drift');stepSteering(sim,car,{...input,gas},dt,steeringMode,driveSurface);const turn=Math.atan2(Math.sin(sim.heading-oldHeading),Math.cos(sim.heading-oldHeading));sim.acceleration=mix(sim.acceleration,clamp((sim.speed-oldSpeed)/dt,-14,12),ease(10,dt));sim.lateralAcceleration=mix(sim.lateralAcceleration,clamp(sim.driftActive?sim.driftLateralG*9.81:-turn/dt*sim.speed,-10,10),ease(9,dt));sim.simSeconds+=dt;
- const result=traffic.update(sim,dt,driveSurface);if(result.collision){sim.impacts++;sim.speed*=.42;sim.shake=.72;sim.lateralSpeed*=.3;toast('Impact • ease off the throttle');}
+ const result=traffic.update(sim,dt,driveSurface,true);if(result.collision){sim.impacts++;applyTrafficImpact(sim,car,result.impact);toast('Impact • ease off the throttle');}
  if(result.nearMisses){sim.nearMisses+=result.nearMisses;toast('Close pass +'+result.nearMisses);}
  sim.nearby=result.nearby;
  driftFX?.step(sim,vehicle,dt,tickWeather,result.collision);
- sim.shake*=Math.exp(-5*dt);if(timeMode==='live')phase=(phase+dt/540)%1;
+ sim.shake*=Math.exp(-5*dt);decayImpactFeedback(sim,dt);if(timeMode==='live')phase=(phase+dt/540)%1;
 }
 const camGoal=new THREE.Vector3(),lookGoal=new THREE.Vector3(),viewLook=new THREE.Vector3(),fwd=new THREE.Vector3(),right=new THREE.Vector3(),p=new THREE.Vector3();
 function updateCamera(dt){

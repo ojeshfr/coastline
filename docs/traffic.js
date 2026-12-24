@@ -11,6 +11,7 @@
 import * as THREE from './vendor/three.module.js';
 import { roadX, roadSlope, roadY, roadGrade, roadMetric, roadPitch, roadRoll } from './road.js';
 import { createCar, CAR_TYPES, updateCarVisual } from './cars.js';
+import {describeSweptImpact} from './collision-response.js';
 
 const LANES = [-5.25, -1.75, 1.75, 5.25];
 const PAINTS = [0xe5e0d3,0x7b8a93,0x31475b,0xb5b4ab,0x914b41,0xe4e4dc,0x63775f,0x46505d,0xceaa78,0x818691];
@@ -208,7 +209,7 @@ export class Traffic {
       this._place(this.actors[i],this._z,offset,0);
     }
     this._syncShadows();this._syncIndicators();
-    const r=this._result;r.collision=false;r.nearby=0;r.nearMisses=0;
+    const r=this._result;r.collision=false;r.nearby=0;r.nearMisses=0;if(r.impact)delete r.impact;
   }
   _clear(lane,z,self) {
     for(let i=0;i<this._count;i++){let a=this.actors[i];if(a===self||!a.active||!occupied(a,lane))continue;if(abs(a.z-z)<23)return false;}return true;
@@ -328,8 +329,8 @@ export class Traffic {
    * larger following gaps in rain. No instantaneous speed cap: existing
    * jerk-limited control still decelerates naturally, and all collision/
    * swept scoring/bumper safeguards remain unchanged. */
-  update(player,dt,surface) {
-    const out=this._result;out.collision=false;out.nearby=0;out.nearMisses=0;
+  update(player,dt,surface,impactDetails=false) {
+    const out=this._result;out.collision=false;out.nearby=0;out.nearMisses=0;if(out.impact)delete out.impact;
     if(!player||!Number.isFinite(player.z)||!Number.isFinite(player.x))return out;
     this._wetness=surface&&surface.enabled!==false&&Number.isFinite(surface.wetness)?cap(surface.wetness,0,1):0;
     if(abs(player.z-this._z)>250)this.reset(player.z);
@@ -439,6 +440,12 @@ export class Traffic {
           if(touching){
             if(!a.touch && this._time-this._lastImpact>0.85) {
               out.collision=true;this._lastImpact=this._time;
+              // Describe the same latched contact only after the legacy swept
+              // detector said yes. Do not rerun AI or widen scoring geometry.
+              if(impactDetails===true)out.impact=describeSweptImpact(
+                a.lastSide,a.lastLong,side,along,w,h,dt,p.speed,a.v,
+                a.model.userData.typeId,a.dir);
+
             }
             a.touch=true;a.touched=true;
           }
