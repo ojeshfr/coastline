@@ -26,7 +26,7 @@ export function addViewPavilion(b,zc,{roadX,terrainAt,overlookSurface,box,tint,m
   // are visible in a cockpit at the centre of the lookout, under soft shade.
   for(let i=0;i<4;i++)for(let j=0;j<7;j++){
     const aa=-1.36+i*.68,bb=-2.37+j*.68,cc=aa+.66,dd=bb+.66;
-    b.mappedFace([p(aa,.214,bb),p(cc,.214,bb),p(cc,.214,dd),p(aa,.214,dd)],mult(stone,.85+.12*variation(i+j*13)),[[aa/2,bb/2],[cc/2,bb/2],[cc/2,dd/2],[aa/2,dd/2]],1);
+    b.mappedFace([p(aa,.214,bb),p(cc,.214,bb),p(cc,.214,dd),p(aa,.214,dd)],mult(stone,.85+.12*variation(i+j*13)),[[(x+aa)/2,(zc+bb)/2],[(x+cc)/2,(zc+bb)/2],[(x+cc)/2,(zc+dd)/2],[(x+aa)/2,(zc+dd)/2]],1);
   }
   for(const a of [-1.11,1.11])for(const c of [-2.10,2.10]){
     bx(a,.25,c,.39,.09,.39,mult(stone,.91),true);

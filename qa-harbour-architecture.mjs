@@ -51,6 +51,7 @@ for(const slope of [-.19,.16]){
  }
  assert.equal(f.maps.filter(m=>m[3]===4).length,2);
  assert.equal(f.maps.filter(m=>m[3]===1).length,28);
+ for(const [pts,,uv,tag] of f.maps)if(tag===1)for(let k=0;k<pts.length;k++){assert.ok(near(uv[k][0],pts[k][0]/2));assert.ok(near(uv[k][1],pts[k][2]/2));}
  assert.ok(f.boxes.some(p=>p[8]===true));
  assert.ok(f.faces.length>=150,'missing timber rafters or braces');
  for(const [pts] of f.maps)for(const pt of pts)assert.ok(pt[0]-roadX(pt[2])<-12.5,'shelter encroaches on bays');
