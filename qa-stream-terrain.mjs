@@ -60,4 +60,3 @@ assert.notEqual(hacked,source);
 const alt=await loadWorld(hacked),tile={mobile:false,ground:new alt.Batch(),road:new alt.Batch()};alt.drawTerrain(tile,0,false);assert.equal(tile.surfaceOrdered,false);
 for(let i=0;i<500;i++){const z=rand()*4;check(tile,0,alt.roadX(z)+rand()*42,z,alt);}
 console.log(`PASS ${checks} streamed terrain/analytic hillside parity checks, including generated unordered-row fallback.`);
-
