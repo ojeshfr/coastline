@@ -1,0 +1,7 @@
+Decorative rural guardrail: original procedural geometry.
+The folded steel profile and blockout arrangement were visually informed by
+Federal Highway Administration, Federal Lands Highway, Standard 617-11:
+https://highways.dot.gov/federal-lands/std-drawings/Std617-11fp14.pdf
+No drawing or external model is distributed. This is scenery, not an
+engineering specification or claim of crashworthiness. Lane and collision
+limits are unchanged.
