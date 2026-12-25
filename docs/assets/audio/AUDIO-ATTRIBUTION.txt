@@ -83,7 +83,7 @@ Packaged clip: rain-on-windshield.mp3
 4. OPTIONAL APPROXIMATE 6-CYLINDER HIGH-RPM SYNTHESIS FALLBACK (NON-RECORDED)
 ================================================================================
 Module: ./docs/engine-synth-fallback.js (separately gated; NOT in AUDIO_BANK)
-Source: reference-sfx/strada/sonic-power.js (model 6S only)
+Source: https://github.com/Leonxlnx/Strada/blob/49c6e860c5370dbeac152e8b1a59f57cb88c219a/src/sonic-power.js (model 6S only)
 Author: Leonxlnx and Strada contributors
 License: MIT License
 License URL: https://opensource.org/licenses/MIT

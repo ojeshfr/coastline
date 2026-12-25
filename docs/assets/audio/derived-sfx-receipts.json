@@ -1,0 +1,44 @@
+[
+  {
+    "name": "porsche-911-idle-1050.wav",
+    "sourceStart": 4.15,
+    "sourceEnd": 8.75,
+    "rpm": 1050,
+    "crossfade": 0.15,
+    "loopStart": 0.15,
+    "sha256": "a4a28f28128c8186553efabcfc9f71b6b185cd35cccefe1021ee9d90a6351134",
+    "bytes": 441644,
+    "duration": 4.6,
+    "samplerate": 48000,
+    "channels": 1,
+    "peak": 0.3800969730518924
+  },
+  {
+    "name": "porsche-911-mid-2040.wav",
+    "sourceStart": 33.7,
+    "sourceEnd": 34.32,
+    "rpm": 2040,
+    "crossfade": 0.08,
+    "loopStart": 0.08,
+    "sha256": "f697e25c33711dd465f474981c0ef8d14478a7bfb1bcb1fff7710a34e2510f17",
+    "bytes": 59564,
+    "duration": 0.62,
+    "samplerate": 48000,
+    "channels": 1,
+    "peak": 0.4686166116478855
+  },
+  {
+    "name": "tire-squeal-loop.wav",
+    "sourceStart": 14.25,
+    "sourceEnd": 14.950000000000001,
+    "rpm": null,
+    "crossfade": 0.05,
+    "loopStart": 0.05,
+    "sha256": "6744302cf4486b5c665de8e91f4ad2fc216b01deb278fa5b739f2bc9310c7fad",
+    "bytes": 67244,
+    "duration": 0.7,
+    "samplerate": 48000,
+    "channels": 1,
+    "peak": 0.6765901783478862
+  }
+]

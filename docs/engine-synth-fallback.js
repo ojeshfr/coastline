@@ -7,7 +7,7 @@
  * RPM ranges above the verified Porsche 911 boxer preview clips (~3019-8400 RPM)
  * without absurd pitch-shifting of low/mid RPM recordings.
  *
- * Acoustic 6S model adapted from reference-sfx/strada/sonic-power.js under MIT:
+ * Acoustic 6S model adapted from https://github.com/Leonxlnx/Strada/blob/49c6e860c5370dbeac152e8b1a59f57cb88c219a/src/sonic-power.js under MIT:
  *
  * MIT License
  *
@@ -41,7 +41,7 @@ export const SYNTH_FALLBACK_META=Object.freeze({
   recorded:false,
   name:'Approximate 6-cylinder engine SFX fallback (Strada 6S)',
   author:'Leonxlnx and Strada contributors',
-  source:'reference-sfx/strada/sonic-power.js',
+  source:'https://github.com/Leonxlnx/Strada/blob/49c6e860c5370dbeac152e8b1a59f57cb88c219a/src/sonic-power.js',
   license:'MIT',
   licenseUrl:'https://opensource.org/licenses/MIT',
   allowedCars:Object.freeze(['apex']),

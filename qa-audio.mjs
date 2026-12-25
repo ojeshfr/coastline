@@ -134,7 +134,7 @@ function inspectWavHeader(bytes){
   return {...fmt,dataBytes:data.bytes,samples,duration:samples/fmt.sampleRate,peak};
 }
 
-const receipts=JSON.parse(readFileSync(new URL('./reference-sfx/derived-sfx-receipts.json',import.meta.url),'utf8'));
+const receipts=JSON.parse(readFileSync(new URL('./docs/assets/audio/derived-sfx-receipts.json',import.meta.url),'utf8'));
 const receiptByName=new Map(receipts.map(r=>[r.name,r]));
 const packaged=validateAudioBank(AUDIO_BANK);
 eq(packaged.count,4,'apex idle + apex mid + tyre + rain');
