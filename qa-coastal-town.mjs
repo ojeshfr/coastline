@@ -7,6 +7,7 @@ import {
   TOWN_CHUNKS, TOWN_Z_MIN, TOWN_Z_MAX, TOWN_INFO,
   isTownChunk, townWeight, townShelfHeight, isTownReserved
 } from './docs/coastal-town.js';
+import { isInTownBranchReservedEnvelope, sampleBranchAtZ } from './docs/town-route-graph.js';
 import { TOWN_WAYFINDING, regionEntry } from './docs/wayfinding.js';
 
 const url = new URL('./docs/world.js', import.meta.url);
@@ -110,7 +111,8 @@ for (const id of [-23, -22, -21, -20, -19]) {
     for (const p of tHi.plants) {
       const o = p[1] - m.roadX(p[3]);
       if (o > 7.5 && isTownReserved(o, p[3])) {
-        assert.ok(Math.abs(o - 11.55) < 0.05 && p[0] < 3, `unexpected wild plant in town ${id} at o=${o}, z=${p[3]}`);
+        const plannedBranchShrub=id===-20&&ctHi.branchFurniture.some(f=>f.kind==="shrub"&&Math.hypot(f.x-p[1],f.z-p[3])<1e-7&&p[0]===5);
+        assert.ok(plannedBranchShrub||(Math.abs(o - 11.55) < 0.05 && p[0] < 3), `unexpected wild plant in town ${id} at o=${o}, z=${p[3]}`);
         assert.ok(o - p[4] * 0.52 > 8.15, `street tree clears asphalt on ${id}`);
       }
     }
@@ -119,6 +121,26 @@ for (const id of [-23, -22, -21, -20, -19]) {
       assert.ok(!isTownReserved(o, r[2], 1.35 * Math.max(r[3], r[5])), `boulder intrudes town ${id} at o=${o}`);
     }
 
+    assert.equal(ctLo.branchFurniture.length,0,'Low branch furniture unchanged');
+    if(id!==-20)assert.equal(ctHi.branchFurniture.length,0,'dressing unique to branch');
+    if(id===-20){
+      const f=ctHi.branchFurniture;
+      assert.ok(f.filter(a=>a.kind==='lamp').length>=4,'branch lamps');
+      assert.ok(f.filter(a=>a.kind==='shrub').length>=2,'branch planted shrubs');
+      for(const a of f){
+        const r=sampleBranchAtZ(a.branchZ);
+        assert.ok(r&&[a.x,a.y,a.z,a.radius,a.distance].every(Number.isFinite));
+        assert.ok(Math.abs(a.x-(r.x+a.side*a.distance*r.normalX))<1e-7);
+        assert.ok(Math.abs(a.z-(r.z+a.side*a.distance*r.normalZ))<1e-7);
+        assert.ok(a.distance-a.radius>4.25&&a.o-a.radius>=8.8);
+        assert.ok(!ctHi.buildings.some(b=>a.o+a.radius>b.minOff-.25&&a.o-a.radius<b.maxOff+.25&&a.z+a.radius>b.minZ-.25&&a.z-a.radius<b.maxZ+.25));
+        if(a.kind==='shrub'){
+          assert.equal(isInTownBranchReservedEnvelope(a.o,a.z,a.radius+.15),false);
+          assert.equal(tHi.plants.filter(p=>p[0]===5&&Math.hypot(p[1]-a.x,p[3]-a.z)<1e-7&&Math.abs(p[2]-(a.y+.27))<1e-7).length,1);
+        }
+      }
+      console.log('Branch street furniture',f.map(a=>a.kind).join(', '));
+    }
     // Chunk -21 keeps legacy olivePress & cottage intact.
     if (id === -21) {
       assert.ok(tHi.olivePress && tHi.cottage && tHi.feature === 'village');

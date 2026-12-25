@@ -4,6 +4,7 @@
    visual service street corridor from town-route-graph.js (still non-drivable). */
 import {
   TOWN_BRANCH_CHUNK_ID,
+  sampleBranchAtZ,
   isInTownBranchReservedEnvelope,
   doesBoxOverlapBranchEnvelope
 } from './town-route-graph.js';
@@ -572,12 +573,78 @@ function addSidewalk(b, stations, mobile, { roadX, surface, tint, mult }) {
   }
 }
 
+/* Street furniture is planned against the actual branch geometry and lot AABBs.
+   Keep every solid footprint outside the four-metre drivable corridor. */
+export function planBranchFurniture(id, buildings, { roadX, surface }) {
+  if (id !== TOWN_BRANCH_CHUNK_ID) return [];
+  const result = [];
+  const tryPlace = (kind, z, side, distance, radius) => {
+    const r = sampleBranchAtZ(z);
+    if (!r) return;
+    const x = r.x + side * distance * r.normalX;
+    const zz = r.z + side * distance * r.normalZ;
+    const o = x-roadX(zz);
+    if (o-radius < 8.8 || distance-radius <= 4.25) return;
+    if (buildings.some(b => o+radius>b.minOff-.25 && o-radius<b.maxOff+.25 &&
+        zz+radius>b.minZ-.25 && zz-radius<b.maxZ+.25)) return;
+    if (result.some(b => Math.hypot(x-b.x,zz-b.z)<radius+b.radius+1.15)) return;
+    if (kind==='shrub' && isInTownBranchReservedEnvelope(o,zz,radius+.15)) return;
+    const y=surface(x,zz);
+    if (!Number.isFinite(y) || Math.abs(surface(x+.4,zz)-surface(x-.4,zz))>.40 ||
+        Math.abs(surface(x,zz+.4)-surface(x,zz-.4))>.40) return;
+    result.push({kind,x,y,z:zz,o,branchZ:z,side,distance,radius,angle:r.heading,nx:r.normalX,nz:r.normalZ});
+  };
+  for (const [z,side] of [[-3694,1],[-3717,-1],[-3740,1],[-3763,-1],[-3786,1],[-3802,-1]]) {
+    tryPlace('lamp',z,side,4.85,.25);
+  }
+  for (const [z,side] of [[-3728,-1],[-3751,1],[-3774,-1]]) {
+    tryPlace('bench',z,side,5.65,1.22);
+  }
+  for (let z=-3708;z>=-3784;z-=9) {
+    for(const side of [-1,1]) {
+      if(result.filter(p=>p.kind==='shrub').length>=5) break;
+      tryPlace('shrub',z,side,7.35,1.12);
+    }
+  }
+  return result;
+}
+
+function addBranchFurniture(tile, furniture, {box,tint,mult}) {
+  const b=tile.prop, metal=tint(0x3d4743), wood=tint(0x80654b);
+  const stone=tint(0xada792), terracotta=tint(0x947053), lens=tint(0xe7d6ad);
+  for (const f of furniture) {
+    const {x,y,z,angle,nx,nz,side}=f;
+    if(f.kind==='lamp') {
+      box(b,x,y+.06,z,.38,.26,.38,stone,angle,true);
+      box(b,x,y+.29,z,.19,.28,.19,metal,angle);
+      box(b,x,y+1.89,z,.095,3.38,.095,metal,angle);
+      box(b,x-side*nx*.30,y+3.52,z-side*nz*.30,.68,.085,.10,metal,angle);
+      box(b,x-side*nx*.58,y+3.43,z-side*nz*.58,.26,.18,.22,lens,angle,5);
+      box(b,x-side*nx*.58,y+3.55,z-side*nz*.58,.33,.065,.27,metal,angle);
+    } else if(f.kind==='bench') {
+      // Small plain wooden seat, cast-metal frame and slatted back.
+      for(const t of [-.66,.66]) {
+        const dx=Math.sin(angle)*t,dz=Math.cos(angle)*t;
+        box(b,x+dx,y+.24,z+dz,.43,.48,.085,metal,angle);
+        box(b,x+dx+side*nx*.21,y+.61,z+dz+side*nz*.21,.075,.73,.085,metal,angle);
+      }
+      for(let k=0;k<3;k++)box(b,x+nx*(k-1)*.14,y+.49,z+nz*(k-1)*.14,.13,.065,1.62,wood,angle);
+      for(let k=0;k<3;k++)box(b,x+side*nx*.22,y+.65+k*.12,z+side*nz*.22,.07,.10,1.62,mult(wood,.86),angle);
+    } else {
+      // Existing foliage atlas, no new draw/material; low stone planting bed.
+      box(b,x,y+.06,z,1.46,.25,1.46,stone,angle,true);
+      box(b,x,y+.20,z,1.28,.16,1.28,terracotta,angle);
+      tile.plants.push([5,x,y+.27,z,2.03,2.34,angle,0.93]);
+    }
+  }
+}
 export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, h2, box, tint, mult }) {
   if (!isTownChunk(id)) return null;
   const b = tile.prop;
   const firstV = b.p.length / 3;
   const firstI = b.i.length;
   const plan = planTownChunk(id, { surface, roadX, roadSlope, h2 });
+  const branchFurniture=mobile?[]:planBranchFurniture(id,plan.buildings,{roadX,surface});
 
   addSidewalk(b, plan.sidewalk, mobile, { roadX, surface, tint, mult });
 
@@ -612,6 +679,7 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     }
   }
 
+  if(!mobile) addBranchFurniture(tile,branchFurniture,{box,tint,mult});
   const vertexCount = b.p.length / 3 - firstV;
   const triangles = (b.i.length - firstI) / 3;
   return {
@@ -622,6 +690,7 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     buildingCount: plan.buildings.length,
     lampCount: mobile ? 0 : plan.lamps.length,
     streetTreeCount,
+    branchFurniture,
     sidewalkSegments: Math.max(0, plan.sidewalk.length - 1),
     buildings: plan.buildings.map(s => ({
       z: s.z, o: s.o, w: s.w, d: s.d, h: s.h,
