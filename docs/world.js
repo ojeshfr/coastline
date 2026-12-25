@@ -1199,10 +1199,8 @@ for(let i=0;i<32;i++){const z=z0+pr()*L,e=cliffEdge(z),left=i%3!==0;let off=left
  const sheer=!mobile&&off>8.5&&off<40&&Math.abs(tileSurface(tile,z0,x+.52,z)-tileSurface(tile,z0,x-.52,z))>1.30;
  const clearHarbour=!harbourZone||!overlapsReserve(harbourZone,x-1.35*Math.max(rx,rz),x+1.35*Math.max(rx,rz),z-1.35*Math.max(rx,rz),z+1.35*Math.max(rx,rz));
  if(clearHarbour&&!sheer&&!reservedScenery(off,z)&&(!deep||y-.12*sz+ry>WATER-.2))tile.rocks.push([x,y-.12*sz,z,rx,ry,rz,a,q]);}
-// Dark contact patches under mature trees keep them grounded without shadow maps.
-const shadow=tint(0x5c684e);
-if(!mobile)for(let n=0;n<tile.plants.length;n++){const [slot,x,y,z,width,height]=tile.plants[n];if(slot>=5)continue;const o=x-roadX(z),s=width*.16;if(z-s<z0||z+s>z1||Math.abs(tileSurface(tile,z0,x+s,z)-tileSurface(tile,z0,x-s,z))>1.5)continue;
- let i=props.v([x,y+.071,z],mult(shadow,.78));for(let k=0;k<=6;k++){const a=-k*TAU/6,xx=x+s*Math.cos(a),zz=z+s*Math.sin(a)*.8,off=xx-roadX(zz),sy=tileSurface(tile,z0,xx,zz);props.v([xx,sy+.027,zz],blend(shadow,landColor(off,zz,sy),.79));if(k)props.i.push(i,i+k,i+k+1);}}
+// Plant roots already sit below the sampled terrain. Avoid a second raised
+// prop fan: it interrupts the photographed soil and receives no tree shadow.
 if(!mobile){
  const additions=coastalCandidates(id,z0,h2,z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),region:coastRegion(z),village,bridge,edge:cliffEdge(z)};});
  if(additions.length){const occ=createStemIndex(tile.plants);
