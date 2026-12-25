@@ -103,3 +103,6 @@ High distant terrain uses two authored coastal headlands, distinct asymmetric cr
 ## V21 - limestone continuity and woodland substrate
 
 High seaward erosion benches retain their physical terrain geometry and now blend into the surrounding limestone through bounded surface tags rather than a continuous brown ribbon. Existing shoreline, harbour, road and Low geometry remain exact. High inland meadow and mature tree crowns use a bounded canopy-aligned soil and grass field with the existing texture samples and vegetation pool: under-canopy earth gives way to open sward without replacing the real foliage shadows. No new draw or texture is introduced. The visuals remain stylized; no new cars or held graphics experiments are enabled.
+## V22 - coastal cloud relief and distant limestone
+
+High sky cloud banks retain the existing atlas and sampling budget with a bounded directional light/shade response. Distant headlands use their existing terrain and material noise to distinguish exposed limestone from sheltered woodland. Original weather, haze, sky colors, horizon and Low remain intact. These are modest native-tested visual refinements, not new volumetric clouds or hardware ray tracing. Current cars and driving physics remain unchanged.
