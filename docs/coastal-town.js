@@ -492,6 +492,7 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
 }
 
 function addSidewalk(b, stations, mobile, { roadX, surface, tint, mult }) {
+  if (mobile) stations=stations.filter((p,i)=>i%2===0||i===stations.length-1);
   if (stations.length < 2) return;
   const pave = tint(0xb7b0a2);
   const curb = tint(0x9b9487);
@@ -509,7 +510,7 @@ function addSidewalk(b, stations, mobile, { roadX, surface, tint, mult }) {
     const tag = mobile ? null : 'xz';
     // Conform each strip to the actual triangulated hillside rather than
     // interpolating only across its curb edges.
-    const strips=mobile?2:6;
+    const strips=mobile?1:6;
     for(let k=0;k<strips;k++){
       const t0=k/strips,t1=(k+1)/strips;
       const xa=rxa+mix(a.lo,a.hi,t0),xb=rxa+mix(a.lo,a.hi,t1);
