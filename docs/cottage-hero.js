@@ -94,7 +94,7 @@ export function validateCottageGLB(ab){
  return tris===14908||tris===14758;
 }
 export class CottageHero{
- constructor(world,{variant='sculta',fetcher=globalThis.fetch,loaderFactory=()=>new GLTFLoader(),browser=typeof document!=='undefined'}={}){
+ constructor(world,{variant='sculta',fetcher=globalThis.fetch?.bind(globalThis),loaderFactory=()=>new GLTFLoader(),browser=typeof document!=='undefined'}={}){
   this.w=world;this.variant=variant;this.fetcher=fetcher;this.loaderFactory=loaderFactory;this.browser=browser;this.parts=[];this.asset=null;this.active=null;this.controller=null;this.generation=0;this.requested=false;this.failed=false;this.disposed=false;this.latestZ=0;this.obj=new THREE.Object3D();
  }
  _restore(){

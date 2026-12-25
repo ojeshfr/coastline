@@ -57,7 +57,7 @@ export function prepareMooredYacht(scene){
  return out;
 }
 export class YachtHero{
- constructor(w,{browser=typeof document!=='undefined',fetcher=globalThis.fetch,loader=()=>new GLTFLoader()}={}){Object.assign(this,{w,browser,fetcher,loader,asset:null,active:null,generation:0,requested:false,failed:false,disposed:false,latestZ:0,controller:null});}
+ constructor(w,{browser=typeof document!=='undefined',fetcher=globalThis.fetch?.bind(globalThis),loader=()=>new GLTFLoader()}={}){Object.assign(this,{w,browser,fetcher,loader,asset:null,active:null,generation:0,requested:false,failed:false,disposed:false,latestZ:0,controller:null});}
  _restore(){if(this.active){const s=this.active;s.geometry.setDrawRange(0,s.fallbackCount+s.commonCount);this.active=null;}if(this.asset)this.asset.visible=false;}
  beforeEvict(t){if(t.yacht===this.active)this._restore();}
  suspend(){this.generation++;this.controller?.abort();this.controller=null;this.requested=false;this._restore();if(this.asset){this.w.root.remove(this.asset);disposeModel(this.asset);this.asset=null;}}

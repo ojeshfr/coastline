@@ -34,7 +34,7 @@ function release(scene){
  for(const x of gs)x.dispose();for(const x of ms)x.dispose();for(const x of ts){if(x.image?.close)is.add(x.image);x.dispose();}for(const x of is)x.close();
 }
 export class LighthouseHero{
- constructor(w,{browser=typeof document!=='undefined',fetcher=globalThis.fetch,loader=()=>new GLTFLoader()}={}){this.w=w;this.browser=browser;this.fetcher=fetcher;this.loader=loader;this.generation=0;this.requested=false;this.failed=false;this.disposed=false;this.latestZ=0;this.asset=null;this.active=null;}
+ constructor(w,{browser=typeof document!=='undefined',fetcher=globalThis.fetch?.bind(globalThis),loader=()=>new GLTFLoader()}={}){this.w=w;this.browser=browser;this.fetcher=fetcher;this.loader=loader;this.generation=0;this.requested=false;this.failed=false;this.disposed=false;this.latestZ=0;this.asset=null;this.active=null;}
  _restore(){if(this.active){const s=this.active;s.geometry.setDrawRange(0,s.fallbackCount+s.commonCount);this.active=null;}if(this.asset)this.asset.visible=false;}
  beforeEvict(t){if(t.beacon===this.active)this._restore();}
  suspend(){this.generation++;this.controller?.abort();this.controller=null;this.requested=false;this._restore();if(this.asset){this.w.root.remove(this.asset);release(this.asset);this.asset=null;}}
