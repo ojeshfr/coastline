@@ -10,7 +10,7 @@ Serve docs on a static HTTP server. No build step, network dependency or server-
 - Garage: choose from four vehicles.
 - Settings: adaptive/high/performance 3D or compatibility 2D graphics, cinematic speed effects, light/normal/busy traffic, dynamic or fixed lighting.
 
-The default assisted arcade handling follows road curves while the player controls acceleration, braking, lateral steering and overtaking. Choose Manual in settings for steering-controlled yaw and shoulder penalties. Capture an actual road snapshot from the pause menu, then use the download link. This is not a validated motorsport physics simulator. WebGL2-capable devices render actual 3D meshes; browsers without WebGL2 use an explicitly labelled compatibility renderer. Optimized for mobile, but physical iPhone frame rates require device testing.
+The default Free roam handling lets you drive either direction along the coast road: slow down and hold full lock to turn around, or hold brake while stopped to reverse. Choose Assisted in settings for curve-following arcade handling, Manual for steering-controlled yaw and shoulder penalties, or Sport / Drift for grip-limited dynamics and handbrake. Capture an actual road snapshot from the pause menu, then use the download link. This is not a validated motorsport physics simulator. WebGL2-capable devices render actual 3D meshes; browsers without WebGL2 use an explicitly labelled compatibility renderer. Optimized for mobile, but physical iPhone frame rates require device testing.
 
 ## QA
 Run node qa-test.mjs from this directory for deterministic CPU integration checks. See QA.md for detail and limitations. No user telemetry leaves the browser.
