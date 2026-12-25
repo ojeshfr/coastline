@@ -1525,6 +1525,7 @@ export class World{
  const sun=this.sun;let light=1;if(sun){u.uSun.value.copy(sun.position).sub(sun.target.position).normalize();light=clamp(.25+.36*Math.max(sun.intensity,0),.28,1.12);}u.uDay.value=light;this.foamMat.uniforms.uTime.value=this.elapsed;this.foamMat.uniforms.uDay.value=light;
  if(this.quality==='high'&&(!this._canopyHemi||!this._canopyHemi.parent))this._canopyHemi=this.scene.children.find(o=>o.isHemisphereLight)||null;
  setCanopyLight(this.foliageMat.color,sun,this._canopyHemi,light,this.quality==='high');
+ if(this.quality==='high')this._foliageViews.updateLight(sun,this._canopyHemi,phase,u.uSun.value);
  if(this.quality==='low')this.waterMatLow.color.setScalar(clamp(light*.84,.22,.93));
  }
  dispose(){if(this._disposed)return;this._disposed=true;this._foliageViews.sync({...this,quality:'low'});this._foliageViews.dispose();this._groundCover.dispose(this);this._cottage.dispose();this._beacon.dispose();this._yacht.dispose();this._crags.dispose();this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
