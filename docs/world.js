@@ -916,11 +916,13 @@ function overlook(b,zc,mobile){
  addVistaFurniture(b,zc+24,viewCtx);
 }
 import {planVillageChapel,addVillageChapel} from './village-chapel.js';
-function village(b,zc,mobile,id){
+import {addHamletForecourt} from './hamlet-forecourt.js';
+function village(b,zc,mobile,id,terrain=null){
  const colors=[tint(0xe0d3b1),tint(0xd4b98d),tint(0xcecebd),tint(0xb6bfb2)],roofs=[tint(0x8b6550),tint(0x746e60),tint(0x9b6746)];
  if(mobile){cabin(b,22,zc,1.1);return;}
  // Stone forecourt and retaining edge taper into the hillside.
- roadStrip(b,zc-40,zc+40,4,z=>11.2,z=>31.4,(o,z)=>ground(o,z)+.042,tint(0xb7ab91));
+ if(id===-3&&terrain)b.hamletForecourt=addHamletForecourt(b,terrain,zc,{roadX,tint,mult});
+ if(!b.hamletForecourt)roadStrip(b,zc-40,zc+40,4,z=>11.2,z=>31.4,(o,z)=>ground(o,z)+.042,tint(0xb7ab91));
  for(let n=0;n<12;n++){let z=zc-38+n*6.6,x=roadX(z)+34.2,y=terrainAt(b,34.2,z);box(b,x,y+.46,z,.62,1.24,6.55,mult(sc.stone,.92+hashSeed(id+n)*.12),-Math.atan(roadSlope(z)),true);}
  const houses=[[-29,21.7,7.0,9.2,5.5,true],[-9,19.1,6.7,8.8,3.3,true],[12,24.3,8.2,10.7,5.1,false],[31,21.8,7.5,9.6,3.6,false]];
  let cottage=null;for(let i=0;i<houses.length;i++){const [z,o,w,d,h,shop]=houses[i],start=b.i.length;const chapel=id===-3&&i===3?planVillageChapel(b,o,zc+z,{roadX,roadSlope,terrainAt}):null;if(chapel)addVillageChapel(b,chapel,{box,tint,mult});else coastalHouse(b,o,zc+z,w,d,h,colors[i%4],roofs[(i+Math.abs(id))%3],id+i,shop);if(i===2)cottage={id,z:zc+z,o,start,count:b.i.length-start};}
@@ -1186,7 +1188,7 @@ if(((id%8)+8)%8===6){const zz=z0+99,xx=roadX(zz)-72-pr()*55;
  if(((id%17)+17)%17===14){const zz=z0+71,xx=roadX(zz)-365;stack(xx,zz,54,105,31,id+87);stack(xx+36,zz-50,27,54,24,id+88);}
 const zc=z0+L*.5;
 if(tile.feature==='overlook')overlook(props,zc,mobile);
-if(tile.feature==='village')tile.cottageCandidate=village(props,zc,mobile,id);
+if(tile.feature==='village'){tile.cottageCandidate=village(props,zc,mobile,id,tile.ground);if(props.hamletForecourt)tile.hamletForecourt=props.hamletForecourt;}
 if(tile.feature==='viaduct')viaduct(props,zc,mobile);
 if(!mobile&&tile.feature==='arch')seaArch(props,zc,id);
 if(!mobile&&tile.feature==='beacon'){const start=props.i.length;lighthouse(props,-cliffEdge(zc)+2.0,zc);cabin(props,-cliffEdge(zc)+4.7,zc+9,.72);const site=planBeacon(id,props.surface);if(site)tile.beaconCandidate={site,start,count:props.i.length-start};}
