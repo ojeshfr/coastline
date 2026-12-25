@@ -181,7 +181,7 @@ function run(car,hz,mode){
   document:doc,motionPreference:{matches:false},steeringMode:'assisted',cinematicMode:'on',selected:car.id,vehicle:null,chaseStyle:'close',driftCameraMode:'on',
   renderer:null,softwareGL:false,resolutionScale:1,resolutionMode:'1080',quality:'high',qualityMode:'high',mobile:false,canvas:{width:1920,height:1080},fpsCounterEnabled:true,
   requestAnimationFrame:()=>1, lastRaf:0,last:1000,pausedByHidden:false,overlay:null,first:true,lastRender:-Infinity, fixed:1/60,acc:0,statsClock:0,tachClock:0,qualityClock:0,lastQualityChange:-Infinity,
-  perfInspector:{enabled:false},roadFxSignature:()=>null,lighting(){},world:{update(){}},traffic:{actors:[]},drivingAudio:{status:()=>({enabled:false})},syncGaragePreview(){},
+  perfInspector:{enabled:false},roadFxSignature:()=>null,lighting(){},world:{update(){}},routeFacing:1,traffic:{actors:[]},drivingAudio:{status:()=>({enabled:false})},syncGaragePreview(){},
   frameSampleCount:0,lastDriveRaf:null,dtAvg:1/60,fps:60,
   tick(dt){const rawGas=sim.simSeconds<13?1:0,brake=sim.simSeconds>=13?1:0,gas=powertrain.beginStep(car,sim.speed,rawGas,brake,dt,false);stepSteering(sim,car,{gas,brake,steer:0,handbrake:0},dt,'assisted',{wetness:0,gradeGravity:true});sim.simSeconds+=dt;}
  });
