@@ -2,6 +2,7 @@
    surface maps. No GIS tiles, runtime CDN hosts or external fetches.
    Metres, Y up, -Z ahead. See assets/environment/ATTRIBUTION.txt. */
 import {FoliageViews} from './foliage-views.js';
+import {coastalCandidates,createStemIndex} from './coastal-planting.js';
 import { VergeDetail } from './verge-detail.js';
 import {setCanopyLight} from './canopy-light.js';
 import { coastRegion, regionalTerraceHeight,regionalTerrainColor,regionalTree,terraceBreaks } from './coast-regions.js';
@@ -1091,6 +1092,26 @@ for(let i=0;i<32;i++){const z=z0+pr()*L,e=cliffEdge(z),left=i%3!==0;let off=left
 const shadow=tint(0x5c684e);
 if(!mobile)for(let n=0;n<tile.plants.length;n++){const [slot,x,y,z,width,height]=tile.plants[n];if(slot>=5)continue;const o=x-roadX(z),s=width*.16;if(z-s<z0||z+s>z1||Math.abs(tileSurface(tile,z0,x+s,z)-tileSurface(tile,z0,x-s,z))>1.5)continue;
  let i=props.v([x,y+.071,z],mult(shadow,.78));for(let k=0;k<=6;k++){const a=-k*TAU/6,xx=x+s*Math.cos(a),zz=z+s*Math.sin(a)*.8,off=xx-roadX(zz),sy=tileSurface(tile,z0,xx,zz);props.v([xx,sy+.027,zz],blend(shadow,landColor(off,zz,sy),.79));if(k)props.i.push(i,i+k,i+k+1);}}
+if(!mobile){
+ const additions=coastalCandidates(id,z0,h2,z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),region:coastRegion(z),village,bridge,edge:cliffEdge(z)};});
+ if(additions.length){const occ=createStemIndex(tile.plants);
+  for(const p of additions){const o=p.off,z=p.z,w=p.w,h=p.h,x=roadX(z)+o;
+   // Full mature crown clears the road along its bend; no stems on bridges,
+   // sea stacks, lookout pads, towns, or the face of a steep cut.
+   if(Math.abs(o)<8.3+w*.57||reservedScenery(o,z))continue;
+   const y=tileSurface(tile,z0,x,z);
+   if(y<WATER+.40)continue;
+   const dx=(tileSurface(tile,z0,x+.55,z)-tileSurface(tile,z0,x-.55,z))/1.1;
+   const dz=(tileSurface(tile,z0,x,z+.55)-tileSurface(tile,z0,x,z-.55))/1.1;
+   if(dx*dx+dz*dz>(p.slot<5?.92:1.27)**2)continue;
+   const r=Math.min(3.75,w*(p.slot<5?.18:.23));
+   if(!occ.accept(x,z,r))continue;
+   if(!tile.coastalPlanting)tile.coastalPlanting={start:tile.plants.length,counts:{}};
+   const counts=tile.coastalPlanting.counts;counts[p.kind]=(counts[p.kind]||0)+1;
+   tile.plants.push([p.slot,x,y-.05,z,w,h,p.angle,p.tint]);
+  }
+ }
+}
 if(!mobile&&tile.cottageCandidate){
  const c=tile.cottageCandidate,site=planCottageSite(c,(x,z)=>tileSurface(tile,z0,x,z),w._cottage.variant);
  if(site){
