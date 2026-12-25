@@ -114,9 +114,24 @@ function rightCut(z){
  const weight=clamp(activity*scenic*geology*(1-.97*woodlandPocket(z,village,bridgeWeight(z))),0,1);
  return {toe,height,weight};
 }
-import {seawardRelief,seawardTag,harbourReserve,overlapsReserve,planHarbourStack} from './seaward-geology.js';
+import {seawardRelief,seawardTag,planSeawardBeds,layeredSeawardHeight,harbourReserve,overlapsReserve,planHarbourStack} from './seaward-geology.js';
+let lastFaceZ=NaN,lastFace=null;
+function seawardBedContext(z,row=null){
+ if(row?.seaBeds)return row.seaBeds;
+ if(!row&&z===lastFaceZ)return lastFace;
+ const edge=row?row.edge:cliffEdge(z),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),id=Math.floor(z/L),kind=scenicKind(id),center=(id+.5)*L;
+ const guard=kind==='harbour'?sm(6,15,Math.abs(z-center-4)):kind==='beacon'?sm(17,29,Math.abs(z-center)):1;
+ const context={edge,bridge,roadY:g,water:WATER,guard},top=ground(-edge,z,true,row),toe=ground(-edge-5.6,z,true,row);
+ // Harbour hardware and all ground beneath it live beyond the outer
+ // toe (t>=5.6). A gentle bed blend here avoids a vertical crease in
+ // the dry face behind the landing without moving the shore or pier.
+ const bedGuard=kind==='harbour'?.82+.18*guard:guard;
+ const profile=planSeawardBeds(z,top,toe,{...context,guard:bedGuard}),face={...context,profile};
+ if(row)row.seaBeds=face;else{lastFaceZ=z;lastFace=face;}
+ return face;
+}
 function terrainHeight(o,z,mobile,cut=null,row=null){
- const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),old=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge);if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=.24||t>=5.54||bridge>.16)return old;const id=Math.floor(z/L),kind=scenicKind(id),center=(id+.5)*L;const guard=kind==='harbour'?sm(6,15,Math.abs(z-center-4)):kind==='beacon'?sm(17,29,Math.abs(z-center)):1;return seawardRelief(old,o,z,{edge,bridge,roadY:g,water:WATER,guard});}if(mobile||o<8.4||o>65)return old;
+ const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),old=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge);if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=0||t>=5.6||bridge>.16)return old;const face=seawardBedContext(z,row);return layeredSeawardHeight(seawardRelief(old,o,z,face),t,face.profile);}if(mobile||o<8.4||o>65)return old;
  const m=cut||rightCut(z),t=o-m.toe,w=m.weight*sm(8.4,10.1,o)*(1-sm(8.5,39,t));
  if(w<.001)return old;
  // Successive rock beds rise steeply, with short shelves supporting moss
@@ -932,7 +947,8 @@ function terrainOffsets(z,mobile,cut=null,row=null){
  const t=(cut||rightCut(z)).toe;
  // Extra cross-sections sit where the natural rock beds actually turn.
  // Inner 8cm overlap keeps a watertight shoulder against the 6m road grid.
- return [-edge-47,-edge-19-be,-edge-9-be,-edge-5.6,-edge-4.4,-edge-3.0,-edge-1.55,-edge,-(edge+8.3)/2,-8.3,-7.42,
+ const stations=seawardBedContext(z,row).profile.stations;
+ return [-edge-47,-edge-19-be,-edge-9-be,...stations.slice().reverse().map(t=>-edge-t),-(edge+8.3)/2,-8.3,-7.42,
   7.42,8.3,mix(8.3,t,.5),t-.30,t+.20,t+.62,t+1.05,t+1.55,t+2.05,t+2.58,t+3.16,t+3.76,t+4.46,t+5.25,t+6.6,t+8.8,t+11.8,t+15.8,t+21.8,
   41,42.5,45.0,49,52.6,55.0,59.8,63.6,66.3,70,75.7,78.5,83,88,94,125,166,216,288,380,505,680,910,1250,1870];
 }

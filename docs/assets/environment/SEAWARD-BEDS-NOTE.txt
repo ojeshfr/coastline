@@ -1,0 +1,24 @@
+COASTLINE / ORIGINAL SEAWARD BED GEOMETRY
+No imported geometry or new textures. Existing licensed local coastal rock,
+cliff strata and scanned-bed atlases unchanged. The land batch is the only
+surface changed; native side-by-side and performance gates remain required.
+
+Primary typology reference, not geometry copied:
+  NPS, Differential Erosion: https://www.nps.gov/places/differential-erosion.htm
+  NPS, Waterpocket District: https://home.nps.gov/care/planyourvisit/waterpocketdistrict.htm
+  UNESCO tentative list, Mediterranean Maltese Coastal Cliffs:
+    https://whc.unesco.org/en/tentativelists/979/
+  USGS Big Sur Cliff Retreat:
+    https://pubs.usgs.gov/fs/2004/3099/
+Harder beds can remain ledges where weathering preferentially removes softer,
+fractured rock. Here a staggered resistant upper course and lower erosion
+bench replace the shallow V17 face-only perturbation on existing columns.
+
+The original High 55-column / 96-row tile topology, two triangle diagonal
+and road hole are retained intentionally. Adding subdivisions moved an
+actual inlet shoreline through interpolation and was rejected. Existing
+plateau, outer toe and shoreline geometry, Low path, road and right cliff
+remain exact. Continuous guards fully protect viaducts and beacon sites.
+The dry harbour cliff keeps a gentle bed blend behind the actual landing,
+which never reaches the altered band. Actual deck/boats/landing/yacht
+geometry and supporting surface are byte-identical across four harbours.

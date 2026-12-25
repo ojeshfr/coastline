@@ -18,6 +18,41 @@ export function seawardRelief(base,o,z,{edge,bridge,roadY,water,guard=1}){
  const relief=clamp((broad-bed)*span*.78+narrow,-3.1,3.1)*envelope;
  return Math.max(water+.30,base+relief);
 }
+// Differential erosion makes strong beds stand out over weaker beds. This
+// source redistributes the existing actual cross-section vertices, not a new material.
+// A resistant ledge and a lower erosion bench occupy the original dry face.
+const mix=(a,b,t)=>a+(b-a)*t;
+const plainStations=[0,1.55,3,4.4,5.6];
+export function planSeawardBeds(z,top,toe,{bridge,guard=1}){
+ const span=Math.max(0,top-toe);
+ // Deep inlet and protected anchor zones blend back to the original profile;
+ // short soil slopes should not be turned into artificial rock stairs.
+ const strength=guard*(1-smooth(0,.008,bridge))*smooth(4.5,11.5,span);
+ // Slowly changing resistant courses + narrower joint-controlled erosion
+ // columns. All offsets stay ordered and within the old plateau/toe span.
+ const joint=Math.tanh(2.3*Math.sin(z*.126+.91*Math.sin(z*.027+1.2)+.35*Math.sin(z*.047-.8)));
+ const rough=.61*Math.sin(z*.317+1.1)+.27*Math.sin(z*.583-.7)+.12*Math.sin(z*.77+1.9);
+ const roll=.62*Math.sin(z*.043+.9)+.38*Math.sin(z*.108-.25);
+ const xs=[0,.97+.25*joint+.10*rough,2.67+.38*joint+.17*rough,4.04+.26*joint-.11*rough,5.6];
+ const stations=xs.map((t,i)=>mix(plainStations[i],t,strength));
+ const depth=Math.max(span,4.5);
+ const q1=.36+.078*roll+.037*joint,q2=q1+(.15+.11*(.5+.5*Math.sin(z*.151+.4)))*(xs[2]-xs[1])/depth;
+ const q3=1-(.21+.12*(.5+.5*rough))*(5.6-xs[3])/depth;
+ const fractions=[0,q1,q2,q3,1];
+ return {stations,fractions,top,toe,span,strength};
+}
+export function layeredSeawardHeight(previous,t,profile){
+ const {stations,fractions,top,span,strength}=profile;
+ if(strength<=0||t<=0||t>=5.6)return previous;
+ let i=0;while(i<stations.length-2&&t>stations[i+1])i++;
+ const u=clamp((t-stations[i])/(stations[i+1]-stations[i]),0,1);
+ const target=top-span*mix(fractions[i],fractions[i+1],u);
+ // Exact analytic endpoints; entire plateau and lower toe lie outside this
+ // envelope. Monotone bed fractions cannot overhang or fold the heightfield.
+ const fade=smooth(0,.36,t)*(1-smooth(5.28,5.6,t));
+ return mix(previous,target,strength*fade);
+}
+
 export function seawardTag(o,z,{edge,bridge}){
  const t=-o-edge;
  if(t<=0||t>7.2||bridge>.16)return [0,0];
