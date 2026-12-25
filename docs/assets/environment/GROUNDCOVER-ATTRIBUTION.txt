@@ -1,0 +1,36 @@
+COASTLINE HIGH GROUND COVER
+Six source-surface-textured 3D models rasterized from 0, 60, and 120 degrees, 256-pixel cells. Artwork derived from original CC0 Tevy low-growing vegetation meshes, preserving silhouettes and original mask/color information; neutral lighting. 768x1536 local alpha WebP. Source model decoders and models are not served at runtime.
+License: CC0 1.0 Universal https://creativecommons.org/publicdomain/zero/1.0/
+Catalog: https://tevy.dev/models
+
+bracken-fern
+Publisher metadata: https://tevy.dev/models/bracken-fern.json exactly CC0-1.0
+Source LOD0 https://tevy.dev/models/bracken-fern/v1/lod0.glb
+SHA-256 d186758b992d591cada89a0ff92bcab9de869127d1c64eb5f3fc7a90c4df5721; 13968 triangles
+
+grass-clump
+Publisher metadata: https://tevy.dev/models/grass-clump.json exactly CC0-1.0
+Source LOD0 https://tevy.dev/models/grass-clump/v1/lod0.glb
+SHA-256 c29abb5fec295815a295a92df096ceb0522e72c43d0bda3d7e7b4f4363ca4fb3; 4916 triangles
+
+juniper-shrub
+Publisher metadata: https://tevy.dev/models/juniper-shrub.json exactly CC0-1.0
+Source LOD0 https://tevy.dev/models/juniper-shrub/v1/lod0.glb
+SHA-256 03ad06d536ea3d36d9e320d7f104f335b46ac81a489b0145e51965b0b99bd8c9; 14460 triangles
+
+lavender-clump
+Publisher metadata: https://tevy.dev/models/lavender-clump.json exactly CC0-1.0
+Source LOD0 https://tevy.dev/models/lavender-clump/v1/lod0.glb
+SHA-256 488c37de06ca62cf60d2ae332247769d9985098cbb4656ca17a6e8870f26d9f8; 2520 triangles
+
+heather-clump
+Publisher metadata: https://tevy.dev/models/heather-clump.json exactly CC0-1.0
+Source LOD0 https://tevy.dev/models/heather-clump/v1/lod0.glb
+SHA-256 d5f9aa221e9e8118ba29b8c481131f67d59bc1232ebcc0b8d58eef2a82ec8ded; 8388 triangles
+
+red-oat-grass-clump
+Publisher metadata: https://tevy.dev/models/red-oat-grass-clump.json exactly CC0-1.0
+Source LOD0 https://tevy.dev/models/red-oat-grass-clump/v1/lod0.glb
+SHA-256 ec0a0519ac57da7654c25511ed29e4f03bfd3b7ebe641f6be75c6ce6b3b454f1; 2704 triangles
+
+Local WebP: 591312 bytes; SHA-256 a1033afcaf0aa2d430cb726860fc8b62cba2be95ce17485baf9dc1913ad07ce7
