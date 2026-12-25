@@ -1,0 +1,121 @@
+COASTLINE — AUDIO CREDITS, PROVENANCE AND LICENSES
+
+All bundled sound-effect recordings are verified nonmusical assets served
+locally with exact SHA-256 verification before decoding. No external audio
+streams are played or fetched at runtime. User-selected local radio files stay
+on the user's device via temporary blob object URLs.
+
+================================================================================
+1. VERIFIED RECORDED ENGINE LOOPS (VELA R / APEX SLOT ONLY)
+================================================================================
+Source recording: Porsche 911 boxer rev sample (public HQ player preview)
+Author: jerry.berumen
+Source URL: https://freesound.org/people/jerry.berumen/sounds/772802/
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+License URL: https://creativecommons.org/licenses/by/4.0/
+
+Note: Derived clips were extracted from stable segments of the public HQ
+player preview (not a login-only original). Firing RPM anchors are estimated
+from flat-six acoustics (3 firing pulses per crankshaft revolution). Coastline
+does not claim these clips represent an exact Porsche 911 Turbo S variant.
+Other vehicles (default, gt, sedan, suv) remain silent on engine audio.
+
+Derived clip A: porsche-911-idle-1050.wav
+- Path: ./assets/audio/porsche-911-idle-1050.wav
+- SHA-256: a4a28f28128c8186553efabcfc9f71b6b185cd35cccefe1021ee9d90a6351134
+- Source timestamps: 4.15 s – 8.75 s (duration 4.60 s)
+- Estimated RPM anchor: 1050 rpm (flat-six, 3 firing pulses/rev)
+- Format: WAV PCM 16-bit, 48000 Hz, 1 channel (mono), 441644 bytes
+- Peak amplitude: 0.3801
+- Loop crossfade: 0.15 s equal-power head-to-tail blend (loopStart 0.15 s)
+
+Derived clip B: porsche-911-mid-2040.wav
+- Path: ./assets/audio/porsche-911-mid-2040.wav
+- SHA-256: f697e25c33711dd465f474981c0ef8d14478a7bfb1bcb1fff7710a34e2510f17
+- Source timestamps: 33.70 s – 34.32 s (duration 0.62 s)
+- Estimated RPM anchor: 2040 rpm (flat-six, 3 firing pulses/rev)
+- Format: WAV PCM 16-bit, 48000 Hz, 1 channel (mono), 59564 bytes
+- Peak amplitude: 0.4686
+- Loop crossfade: 0.08 s equal-power head-to-tail blend (loopStart 0.08 s)
+
+Changes made by Coastline: extracted stable segments, converted to mono 48 kHz
+PCM WAV, applied runtime equal-power loop seam crossfade, and bound playback
+rate to measured RPM within [0.64x, 1.48x] with smooth fade-out beyond range.
+
+================================================================================
+2. VERIFIED RECORDED TIRE SQUEAL LOOP
+================================================================================
+Source recording: Tire squeal (s0500)
+Author: Joseph SARDIN (BigSoundBank)
+Source URL: https://bigsoundbank.com/tire-squeal-s0500.html
+License: Creative Commons Zero 1.0 Universal (CC0 1.0)
+License URL: https://creativecommons.org/publicdomain/zero/1.0/
+
+Derived clip: tire-squeal-loop.wav
+- Path: ./assets/audio/tire-squeal-loop.wav
+- SHA-256: 6744302cf4486b5c665de8e91f4ad2fc216b01deb278fa5b739f2bc9310c7fad
+- Source timestamps: 14.25 s – 14.95 s (duration 0.70 s)
+- Format: WAV PCM 16-bit, 48000 Hz, 1 channel (mono), 67244 bytes
+- Peak amplitude: 0.6766
+- Loop crossfade: 0.05 s equal-power head-to-tail blend (loopStart 0.05 s)
+
+Changes made by Coastline: extracted stable squeal segment, converted to mono
+48 kHz PCM WAV, applied runtime equal-power loop seam crossfade, and gated
+playback strictly on moving physical slip telemetry.
+
+================================================================================
+3. VERIFIED RECORDED RAIN AMBIENCE
+================================================================================
+Title: Rain on car windshield #2
+Author: Joseph SARDIN (BigSoundBank)
+Source URL: https://bigsoundbank.com/rain-on-car-windshield-2-s1297.html
+License: Creative Commons Zero 1.0 Universal (CC0 1.0)
+License URL: https://creativecommons.org/publicdomain/zero/1.0/
+
+Packaged clip: rain-on-windshield.mp3
+- Path: ./assets/audio/rain-on-windshield.mp3
+- SHA-256: 3f0a8edf87e058cc6fce22eaaf41175fd2bd27a79437608d8d5ece2b608d709a
+- Format: MP3 (MPEG-1 Layer III, 320 kbps), 48000 Hz, 1 channel (mono)
+- Size / duration: 3401508 bytes, 84.9549375 s
+- Loop crossfade: 3.0 s equal-power head-to-tail blend (loopStart 3.0 s)
+
+================================================================================
+4. OPTIONAL APPROXIMATE 6-CYLINDER HIGH-RPM SYNTHESIS FALLBACK (NON-RECORDED)
+================================================================================
+Module: ./docs/engine-synth-fallback.js (separately gated; NOT in AUDIO_BANK)
+Source: reference-sfx/strada/sonic-power.js (model 6S only)
+Author: Leonxlnx and Strada contributors
+License: MIT License
+License URL: https://opensource.org/licenses/MIT
+
+Copyright (c) 2026 Leonxlnx and Strada contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Notice: High RPM audio above ~3019 RPM is absent from the verified Porsche 911
+recording. When explicitly opted in by the app ({allowApproxSynth: true}),
+Coastline blends pre-rendered approximate six-cylinder loops (3200, 5000, and
+7200 RPM) from the MIT-licensed Strada 6S acoustic model for the Vela R (apex)
+car only, with equal-power crossfade as the recorded mid-RPM clip fades out
+(~3019–4325 RPM). These fallback loops are strictly labeled recorded: false,
+approximate: true, and are not an authentic Porsche 911 Turbo S recording.
+No music or soundtrack is bundled.
+
+This project is independent, unendorsed, and not affiliated with Porsche,
+Freesound, BigSoundBank, Strada, or the original authors.

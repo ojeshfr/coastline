@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import {createHash,webcrypto} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {AUDIO_BANK} from './docs/audio-assets.js';
-import {CarAudio,LocalRadio,engineWeights,effectTargets,validateAudioBank} from './docs/car-audio.js';
+import {CarAudio,LocalRadio,engineWeights,recordedEngineCoverage,effectTargets,validateAudioBank} from './docs/car-audio.js';
+import {SYNTH_FALLBACK_META,SYNTH_ANCHORS,approxSynthWeights,renderSixCylLoop} from './docs/engine-synth-fallback.js';
+import {Powertrain} from './docs/powertrain.js';
+import {CAR_TYPES} from './docs/cars.js';
 import {bindAudioControls} from './docs/audio-ui.js';
 
 let assertions=0;
@@ -38,6 +41,8 @@ eq(malformed.count,0);
 eq(validateAudioBank({rain:{...clip('rain'),crossfade:3,loopStart:3,loopEnd:null}}).count,1);
 eq(validateAudioBank({rain:{...clip('rain'),crossfade:3,loopStart:0,loopEnd:null}}).count,0);
 eq(validateAudioBank({rain:{...clip('rain'),crossfade:3,loopStart:3,loopEnd:12}}).count,0);
+eq(validateAudioBank({rain:{...clip('rain'),sourceStart:2,sourceEnd:1}}).count,0);
+eq(validateAudioBank({rain:{...clip('rain'),licenseUrl:'http://insecure.example/license'}}).count,0);
 eq(validateAudioBank(bank).count,6);
 let a=engineWeights(bank.engines.gt,900);eq(a,[{path:clip('low').path,rate:1,weight:1}]);
 let b=engineWeights(bank.engines.gt,4000);eq(b.length,2);check(Math.abs(b.reduce((sum,x)=>sum+x.weight*x.weight,0)-1)<1e-8,'equal power');
@@ -103,12 +108,68 @@ els.localRadioPlay.dispatch('click');await Promise.resolve();await Promise.resol
 els.localRadioClear.dispatch('click');check(els.localRadioPlay.disabled);eq(els.localRadioName.textContent,'No files selected');
 ui.dispose();check(Object.values(els).every(el=>el.map.size===0));uiEffects.dispose();uiRadio.dispose();
 
-// The packaged bank: real file bytes against the manifest. Reads MP3
-// (MPEG-1 Layer III) headers only; nothing is decoded or played.
+// The packaged bank: real file bytes against the manifest and receipts.
+// Reads WAV PCM and MP3 (MPEG-1 Layer III) headers only; nothing is played.
+function inspectWavHeader(bytes){
+  const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  if(bytes.length<44)return null;
+  const tag=o=>String.fromCharCode(bytes[o],bytes[o+1],bytes[o+2],bytes[o+3]);
+  if(tag(0)!=='RIFF'||tag(8)!=='WAVE')return null;
+  let off=12,fmt=null,data=null;
+  while(off+8<=bytes.length){
+    const id=tag(off),size=dv.getUint32(off+4,true),start=off+8;
+    if(start+size>bytes.length)return null;
+    if(id==='fmt '&&size>=16){
+      fmt={audioFormat:dv.getUint16(start,true),channels:dv.getUint16(start+2,true),
+        sampleRate:dv.getUint32(start+4,true),bitsPerSample:dv.getUint16(start+14,true)};
+    }else if(id==='data'){
+      data={offset:start,bytes:size};
+    }
+    off=start+size+(size&1);
+  }
+  if(!fmt||!data||fmt.audioFormat!==1||fmt.bitsPerSample!==16)return null;
+  const samples=data.bytes/(fmt.channels*2);
+  let peak=0;
+  for(let i=0;i<data.bytes;i+=2){const s=Math.abs(dv.getInt16(data.offset+i,true))/32768;if(s>peak)peak=s;}
+  return {...fmt,dataBytes:data.bytes,samples,duration:samples/fmt.sampleRate,peak};
+}
+
+const receipts=JSON.parse(readFileSync(new URL('./reference-sfx/derived-sfx-receipts.json',import.meta.url),'utf8'));
+const receiptByName=new Map(receipts.map(r=>[r.name,r]));
 const packaged=validateAudioBank(AUDIO_BANK);
-eq(packaged.count,1);check(packaged.rain&&!packaged.tyre&&!packaged.wind&&!Object.keys(packaged.engines).length,'rain only');
-const raw=AUDIO_BANK.rain,bytes=readFileSync(new URL('./docs/'+raw.path.slice(2),import.meta.url));
-eq(createHash('sha256').update(bytes).digest('hex'),raw.sha256);eq(bytes.length,raw.bytes);
+eq(packaged.count,4,'apex idle + apex mid + tyre + rain');
+eq(Object.keys(packaged.engines),['apex'],'only apex engine approved; unapproved cars stay silent');
+check(packaged.engines.apex.length===2&&packaged.tyre&&!packaged.wind&&packaged.rain,'expected packaged manifest shape');
+for(const c of [...packaged.engines.apex,packaged.tyre,packaged.rain]){
+  check(c.recorded===true&&c.licenseUrl?.startsWith('https://creativecommons.org/'),'valid provenance & license link');
+}
+
+const allPackaged=[...AUDIO_BANK.engines.apex,AUDIO_BANK.tyre,AUDIO_BANK.rain];
+const packagedBytes=new Map();
+const bySize=new Map();
+for(const entry of allPackaged){
+  const fileBytes=readFileSync(new URL('./docs/'+entry.path.slice(2),import.meta.url));
+  const sha=createHash('sha256').update(fileBytes).digest('hex');
+  eq(sha,entry.sha256,'exact sha256 '+entry.path);
+  eq(fileBytes.length,entry.bytes,'exact bytes '+entry.path);
+  check(entry.crossfade===entry.loopStart&&entry.loopEnd===null&&entry.duration>2*entry.crossfade&&entry.duration-entry.loopStart>=.16,'valid crossfade bounds '+entry.path);
+  packagedBytes.set('https://local.example/game/'+entry.path.slice(2),fileBytes);
+  bySize.set(fileBytes.length,entry);
+  if(entry.path.endsWith('.wav')){
+    const name=entry.path.split('/').pop(),rec=receiptByName.get(name);
+    check(rec,'receipt exists for '+name);
+    eq(entry.sha256,rec.sha256);eq(entry.bytes,rec.bytes);eq(entry.rpm??null,rec.rpm??null);
+    eq(entry.crossfade,rec.crossfade);eq(entry.loopStart,rec.loopStart);
+    check(Math.abs(entry.sourceStart-rec.sourceStart)<1e-6&&Math.abs(entry.sourceEnd-rec.sourceEnd)<1e-6,'source timestamps '+name);
+    const wav=inspectWavHeader(fileBytes);
+    check(wav,'valid 16-bit PCM WAV '+name);
+    eq(wav.channels,entry.channels);eq(wav.sampleRate,entry.sampleRate);
+    check(Math.abs(wav.duration-entry.duration)<.001,'wav duration '+name);
+    check(Math.abs(wav.peak-entry.peak)<.002,'wav peak '+name);
+  }
+}
+
+const raw=AUDIO_BANK.rain,bytes=packagedBytes.get('https://local.example/game/'+raw.path.slice(2));
 let offset=0;
 if(bytes.length>10&&bytes.subarray(0,3).toString('latin1')==='ID3'){
   offset=10+(((bytes[6]&0x7f)<<21)|((bytes[7]&0x7f)<<14)|((bytes[8]&0x7f)<<7)|(bytes[9]&0x7f));
@@ -127,21 +188,121 @@ for(let i=offset;i<Math.min(bytes.length-4,offset+65536);i++){
 }
 check(mp3&&mp3.bitrateKbps===320,'valid MPEG-1 Layer III 320kbps stream');
 const {channels,sampleRate,duration}=mp3;
-console.log('measured',{bytes:bytes.length,channels,sampleRate,bitrateKbps:mp3.bitrateKbps,duration});
+console.log('measured',{rainBytes:bytes.length,channels,sampleRate,bitrateKbps:mp3.bitrateKbps,duration,clips:allPackaged.length});
 eq(channels,raw.channels);eq(sampleRate,raw.sampleRate);check(Math.abs(duration-raw.duration)<.25,'measured CBR duration');
-check(duration<=90&&raw.crossfade===raw.loopStart&&raw.loopEnd===null);
 
-// Seam blend on a mock PCM buffer, loaded through the runtime with the real bytes.
-const sr=100,pcm=Float32Array.from({length:1000},(_,i)=>Math.sin(i*.07)+i/1000),before=pcm.slice();
-class SeamContext extends MockContext{decodeAudioData(){return Promise.resolve({duration:10,length:1000,sampleRate:sr,numberOfChannels:1,getChannelData:()=>pcm});}}
-const rainOnly=new CarAudio({...opts,bank:AUDIO_BANK,Context:SeamContext,fetcher:async()=>({ok:true,headers:{get:()=>String(bytes.length)},arrayBuffer:async()=>Uint8Array.from(bytes).buffer})});
-check(rainOnly.status().reason.startsWith('Rain recording only'));eq(rainOnly.context,null,'no audio context before consent');
-check(await rainOnly.enable());eq(rainOnly.status().loaded,1);
-const loop=rainOnly.buffers.get(raw.path),f=raw.crossfade*sr;eq([loop.start,loop.end],[raw.crossfade,10]);
-eq(pcm[pcm.length-1],before[f-1],'last sample leads straight into the loop start');
-check(Math.abs(pcm[1000-f]-before[1000-f])<.02,'blend begins at the original tail');
-eq(pcm.slice(0,1000-f),before.slice(0,1000-f),'audio before the blend untouched');
-rainOnly.setDriving(true);rainOnly.update({...steady,weather:{rain:0}},.04);eq(rainOnly.voices.size,0,'dry weather is silent');
-rainOnly.update({...steady,weather:{rain:1}},.04);eq(rainOnly.voices.size,1);
-rainOnly.setHidden(true);eq(rainOnly.voices.size,0);eq(rainOnly.context.state,'suspended');rainOnly.dispose();
-console.log('PASS',assertions,'assertions; mock audio API plus packaged file header/hash checks; no audio decoded or played.');
+// Engine weights and equal-power blend on real apex anchors (1050, 2040).
+const apexAnchors=packaged.engines.apex;
+eq(recordedEngineCoverage(apexAnchors,900),1);
+eq(recordedEngineCoverage(apexAnchors,1050),1);
+eq(recordedEngineCoverage(apexAnchors,2040),1);
+eq(recordedEngineCoverage(apexAnchors,3019),1);
+const midFadeRpm=2040*1.8;
+const midCov=recordedEngineCoverage(apexAnchors,midFadeRpm);
+check(Math.abs(midCov-.5)<1e-6,'mid fade coverage 0.5');
+const midRec=engineWeights(apexAnchors,midFadeRpm);
+eq(midRec.length,1);eq(midRec[0].rate,1.48,'rate capped; no absurd pitch shift');
+eq(engineWeights(apexAnchors,4325),[],'recorded clip faded out above 2.12x');
+eq(engineWeights(apexAnchors,8400),[],'no extreme extrapolation at redline');
+
+// Optional MIT Strada 6S approximate fallback metadata and equal-power blend.
+eq(SYNTH_FALLBACK_META.recorded,false);eq(SYNTH_FALLBACK_META.approximate,true);
+eq(SYNTH_FALLBACK_META.license,'MIT');eq(SYNTH_FALLBACK_META.allowedCars,['apex']);
+eq(approxSynthWeights(1050,SYNTH_ANCHORS,recordedEngineCoverage(apexAnchors,1050)),[],'zero synth inside recorded range');
+eq(approxSynthWeights(3019,SYNTH_ANCHORS,recordedEngineCoverage(apexAnchors,3019)),[],'zero synth through 3019 rpm');
+const midSynth=approxSynthWeights(midFadeRpm,SYNTH_ANCHORS,midCov);
+const midSynthPower=midSynth.reduce((s,w)=>s+w.weight*w.weight,0);
+check(Math.abs(midCov*midCov+midSynthPower-1)<1e-3,'equal-power recorded/synth crossover');
+const highSynth=approxSynthWeights(8400,SYNTH_ANCHORS,0);
+check(highSynth.length===1&&highSynth[0].rate>=.64&&highSynth[0].rate<=1.48,'redline covered with mild rate');
+
+// Render real approximate 6S PCM loop (no AudioContext) and check bounds/finite/seam.
+const synthSample=renderSixCylLoop(SYNTH_ANCHORS[1]);
+eq(synthSample.recorded,false);eq(synthSample.approximate,true);
+let synthPeak=0,synthSq=0,synthMean=0;
+for(let i=0;i<synthSample.pcm.length;i++){const v=synthSample.pcm[i];check(Number.isFinite(v),'finite synth sample');synthPeak=Math.max(synthPeak,Math.abs(v));synthSq+=v*v;synthMean+=v;}
+const synthRms=Math.sqrt(synthSq/synthSample.pcm.length);
+check(synthPeak>0.02&&synthPeak<=0.48,'synth peak bounded');
+check(synthRms>0.02&&synthRms<0.25,'synth audible rms');
+check(Math.abs(synthMean/synthSample.pcm.length)<0.02,'synth dc low');
+
+// Actual Powertrain telemetry drives realistic engine & shift response.
+const apexCar=CAR_TYPES.find(c=>c.id==='apex');
+const pt=new Powertrain(apexCar,0);
+const gasIdle=pt.beginStep(apexCar,0,0,0,1/60);
+const eIdle=effectTargets({sim:{speed:0},transmission:pt.telemetry(0),input:{gas:gasIdle,brake:0},driving:true});
+const gasLaunch=pt.beginStep(apexCar,25,1,0,1/60);
+const eLoad=effectTargets({sim:{speed:25},transmission:pt.telemetry(25),input:{gas:gasLaunch,brake:0},driving:true});
+check(eLoad.rpm>eIdle.rpm&&eLoad.engine>eIdle.engine,'powertrain telemetry drives engine level');
+
+// Real packaged bank loaded through CarAudio (recorded-only default vs opt-in approx synth).
+const sr=1000,pcmByPath=new Map();
+class FullMockContext extends MockContext{
+  decodeAudioData(buf){
+    const entry=bySize.get(buf.byteLength);check(entry,'known packaged size');
+    const len=Math.round(entry.duration*sr);
+    const pcm=Float32Array.from({length:len},(_,i)=>Math.sin(i*.07)+i/len);
+    pcmByPath.set(entry.path,{pcm,before:pcm.slice(),entry});
+    return Promise.resolve({duration:entry.duration,length:len,sampleRate:sr,numberOfChannels:1,getChannelData:()=>pcm});
+  }
+  createBuffer(ch,length,sampleRate){
+    const data=new Float32Array(length);
+    return {numberOfChannels:ch,length,sampleRate,duration:length/sampleRate,getChannelData:()=>data};
+  }
+}
+const fullFetcher=async url=>{const b=packagedBytes.get(url);if(!b)return {ok:false};return {ok:true,headers:{get:()=>String(b.length)},arrayBuffer:async()=>Uint8Array.from(b).buffer};};
+
+// Default CarAudio() leaves approx synth OFF.
+const recOnly=new CarAudio({...opts,bank:AUDIO_BANK,Context:FullMockContext,fetcher:fullFetcher});
+eq(recOnly.context,null,'no audio context before consent');
+eq(recOnly.status().approxSynthEnabled,false);
+check(recOnly.status().reason.includes('Vela R flat-six clips'));
+check(await recOnly.enable());eq(recOnly.status().loaded,4);eq(recOnly.status().approxSynthLoaded,0);
+for(const {pcm,before,entry} of pcmByPath.values()){
+  const f=Math.round(entry.crossfade*sr);
+  eq(pcm[pcm.length-1],before[f-1],'seamless loop seam '+entry.path);
+  eq(pcm.slice(0,pcm.length-f),before.slice(0,pcm.length-f),'prefix untouched '+entry.path);
+}
+recOnly.setDriving(true);
+recOnly.update({...steady,carId:'gt',weather:{rain:0}},.05);
+eq(recOnly.voices.size,0,'unapproved gt car stays silent');
+recOnly.update({...steady,carId:'apex',transmission:{rpm:1500,idleRpm:900,redline:8400},weather:{rain:0}},.05);
+eq(recOnly.voices.size,2,'apex plays both recorded anchors at 1500 rpm');
+recOnly.dispose();
+
+// Opt-in approx synth stays silent for unapproved cars, silent inside recorded RPM,
+// blends smoothly above 3019 RPM, and cleans up on pause/hide with one AudioContext.
+const ctxBefore=MockContext.created;
+const full=new CarAudio({...opts,bank:AUDIO_BANK,allowApproxSynth:true,Context:FullMockContext,fetcher:fullFetcher});
+check(full.status().reason.includes('approx 6-cyl'));
+eq(full.context,null,'no autoplay context');
+check(await full.enable());
+eq(MockContext.created,ctxBefore+1,'single AudioContext created');
+eq(full.status().approxSynthLoaded,3);
+full.setDriving(true);
+// Unapproved gt car stays silent even with allowApproxSynth: true.
+full.update({...steady,carId:'gt',transmission:{rpm:6000,idleRpm:780,redline:7000},weather:{rain:0}},.05);
+eq(full.voices.size,0);eq(full.synthVoices.size,0);eq(full.status().approxSynthActive,false);
+// Apex at 1500 rpm: pure recorded, zero synth.
+full.update({...steady,carId:'apex',transmission:{rpm:1500,idleRpm:900,redline:8400},weather:{rain:0}},.05);
+eq(full.voices.size,2);eq(full.synthVoices.size,0);eq(full.status().approxSynthActive,false);
+// Apex at 6000 rpm: synth active, covers gap seamlessly.
+full.update({...steady,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:0}},.05);
+check(full.synthVoices.size>=1&&full.status().approxSynthActive,'synth active at 6000 rpm');
+// Tire loop gating & click-free release tail.
+full.update({...slip,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:0}},.05);
+const tyreV=full.voices.get(AUDIO_BANK.tyre.path);check(tyreV&&tyreV.source.loop,'tyre loop active on physical slip');
+full.update({...steady,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:0}},.05);
+check(full.voices.has(AUDIO_BANK.tyre.path),'tyre kept through decay tail (click-free)');
+eq(tyreV.gain.gain.value,0,'tyre ramped toward zero');
+for(let i=0;i<10;i++){full.context.currentTime+=.05;full.update({...steady,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:0}},.05);}
+check(!full.voices.has(AUDIO_BANK.tyre.path)&&tyreV.source.stopped,'tyre released after decay tail');
+// Pause/hide clear both recorded and synth voices; no extra AudioContext created.
+full.setDriving(false);eq(full.voices.size,0);eq(full.synthVoices.size,0);eq(full.status().approxSynthActive,false);
+full.setDriving(true);full.update({...steady,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:1}},.05);
+check(full.synthVoices.size>=1&&full.voices.has(AUDIO_BANK.rain.path),'rain preserved alongside engine');
+full.setHidden(true);eq(full.voices.size,0);eq(full.synthVoices.size,0);eq(full.context.state,'suspended');
+full.setHidden(false);check(full.status().needsGesture);
+eq(MockContext.created,ctxBefore+1,'no extra AudioContext on pause/hide');
+full.dispose();
+console.log('PASS',assertions,'assertions; mock audio API plus packaged WAV/MP3 header/hash/crossfade and gated Strada 6S PCM checks; no audio played.');

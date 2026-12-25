@@ -61,7 +61,7 @@ const sim={x:roadX(0)+5.25,z:0,heading:Math.atan(roadSlope(0)),speed:0,offset:5.
 const powertrain=new Powertrain(CAR_TYPES[0],0);
 const bodyResponse=new SuspensionResponse();
 function highBodyMotion(){return !fallback&&quality==='high'&&!overlay&&cinematicMode==='on'&&!motionPreference.matches;}
-const drivingAudio=new CarAudio(),radio=new LocalRadio();let audioUi=null;
+const drivingAudio=new CarAudio({allowApproxSynth:true}),radio=new LocalRadio();let audioUi=null;
 import {ScenicPlanarReflections} from './scenic-planar.js';
 import {RoadPostFX} from './road-postfx.js';
 import {RoadMirror} from './road-mirror.js';

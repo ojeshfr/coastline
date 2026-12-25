@@ -1,11 +1,15 @@
 /**
- * Coastline sound runtime. Existing, approved nonmusical recordings ONLY.
- * No oscillators, noise sources, synthesis, third-party stream, or music
- * bundled. Radio uses only native file-picker File objects + object URLs.
- * Safe by default: no audio contexts, asset requests or playback until the
- * user explicitly enables sound or presses the local radio Play button.
+ * Coastline sound runtime. Approved nonmusical recordings strictly verified by
+ * SHA-256 before decoding. No third-party streams or bundled music.
+ * Optional, separately gated approximate 6-cylinder engine SFX fallback lives
+ * in ./engine-synth-fallback.js (MIT, Strada 6S) and is OFF by default unless
+ * the caller passes {allowApproxSynth: true}; it never enters AUDIO_BANK and
+ * never bypasses manifest verification. Radio uses only native file-picker
+ * File objects + object URLs. Safe by default: no audio contexts, asset
+ * requests or playback until the user explicitly enables sound or presses Play.
  */
 import {AUDIO_BANK} from './audio-assets.js';
+import {SYNTH_FALLBACK_META,SYNTH_ANCHORS,buildApproxSixCylBuffers,approxSynthWeights} from './engine-synth-fallback.js';
 const cap=(v,a,b)=>Math.min(b,Math.max(a,v));
 const num=(v,f=0)=>Number.isFinite(v)?v:f;
 const unit=v=>cap(num(v),0,1);
@@ -17,10 +21,11 @@ const SAFE_ASSET=/^\.\/assets\/audio\/[a-z0-9][a-z0-9_\-]{0,95}\.(wav|mp3|ogg|op
 const SAFE_LICENSE=new Set(['CC0-1.0','CC-BY-3.0','CC-BY-4.0','CC-BY-SA-3.0','CC-BY-SA-4.0','PD-self']);
 const AUDIO_EXT=/\.(mp3|m4a|aac|wav|wave|aif|aiff|ogg|oga|opus|flac|caf|webm)$/i;
 const validRPM=v=>Number.isFinite(v)&&v>=300&&v<=15000;
+const validOptStr=v=>typeof v==='string'&&v.trim().length>0;
 function validClip(clip,engine=false){
   if(!clip||typeof clip!=='object'||!SAFE_ASSET.test(clip.path||'')||
       !/^[a-f0-9]{64}$/i.test(clip.sha256||'')||!SAFE_LICENSE.has(clip.license)||
-      typeof clip.author!=='string'||!clip.author.trim()||typeof clip.title!=='string'||!clip.title.trim()||
+      !validOptStr(clip.author)||!validOptStr(clip.title)||
       typeof clip.source!=='string'||!/^https:\/\//.test(clip.source)||
       clip.recorded!==true||(engine&&!validRPM(clip.rpm)))return null;
   // Copy only defined fields; malformed loop points or incompatible crossfade
@@ -30,7 +35,15 @@ function validClip(clip,engine=false){
   if(!Number.isFinite(crossfade)||crossfade<0||crossfade>5)return null;
   if(start<0||(end!==null&&end<=start))return null;
   if(crossfade>0&&(end!==null||Math.abs(start-crossfade)>1e-6))return null;
-  return Object.freeze({path:clip.path,sha256:clip.sha256.toLowerCase(),license:clip.license,author:clip.author,title:clip.title,source:clip.source,recorded:true,rpm:engine?clip.rpm:null,loopStart:start,loopEnd:end,crossfade,trimGain:cap(num(clip.trimGain,1),0,1)});
+  if(clip.licenseUrl!=null&&!(typeof clip.licenseUrl==='string'&&/^https:\/\//.test(clip.licenseUrl)))return null;
+  const sourceStart=clip.sourceStart==null?null:clip.sourceStart;
+  const sourceEnd=clip.sourceEnd==null?null:clip.sourceEnd;
+  if(sourceStart!==null&&!(Number.isFinite(sourceStart)&&sourceStart>=0))return null;
+  if(sourceEnd!==null&&!(Number.isFinite(sourceEnd)&&sourceStart!==null&&sourceEnd>sourceStart))return null;
+  const rpmNote=validOptStr(clip.rpmNote)?clip.rpmNote.trim():null;
+  return Object.freeze({path:clip.path,sha256:clip.sha256.toLowerCase(),license:clip.license,licenseUrl:clip.licenseUrl??null,
+    author:clip.author,title:clip.title,source:clip.source,recorded:true,rpm:engine?clip.rpm:null,rpmNote,
+    sourceStart,sourceEnd,loopStart:start,loopEnd:end,crossfade,trimGain:cap(num(clip.trimGain,1),0,1)});
 }
 /** Equal-power blend of the recording's head into its tail, in place. The last
  * sample becomes head[f-1], so looping back to sample f has no splice. Returns
@@ -117,17 +130,43 @@ const gainInstant=(p,v,time)=>{try{p.cancelScheduledValues?.(time);p.setValueAtT
  * Playing existing local sound-effect assets via AudioBufferSourceNode.
  * Dependencies can be injected in Node QA; production defaults native APIs.
  */
+/** Combined recorded-anchor coverage in [0, 1] ignoring clip trimGain. */
+export function recordedEngineCoverage(anchors,rpm){
+  if(!Array.isArray(anchors)||!anchors.length||!validRPM(rpm))return 0;
+  const last=anchors.length-1;
+  let a=anchors[0],b=null,t=0;
+  if(rpm>=anchors[last].rpm)a=anchors[last];
+  else if(rpm>anchors[0].rpm){
+    for(let i=1;i<anchors.length;i++){if(rpm<=anchors[i].rpm){a=anchors[i-1];b=anchors[i];t=smooth(a.rpm,b.rpm,rpm);break;}}
+  }
+  const cov=c=>{const ratio=rpm/c.rpm;return smooth(.38,.64,ratio)*(1-smooth(1.48,2.12,ratio));};
+  if(b)return cap(Math.hypot(Math.cos(t*Math.PI*.5)*cov(a),Math.sin(t*Math.PI*.5)*cov(b)),0,1);
+  return cap(cov(a),0,1);
+}
 export class CarAudio {
   constructor({bank=AUDIO_BANK,fetcher=globalThis.fetch?.bind(globalThis),Context=globalThis.AudioContext||globalThis.webkitAudioContext,
-      subtle=globalThis.crypto?.subtle,baseURL=import.meta.url,onChange=()=>{}}={}){
+      subtle=globalThis.crypto?.subtle,baseURL=import.meta.url,allowApproxSynth=false,onChange=()=>{}}={}){
     this.bank=validateAudioBank(bank);this.fetcher=fetcher;this.Context=Context;this.subtle=subtle;this.baseURL=baseURL;this.onChange=onChange;
-    this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.failed=new Set();this.volume=.56;
+    this.allowApproxSynth=allowApproxSynth===true;
+    this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.synthBuffers=new Map();this.synthVoices=new Map();
+    this.failed=new Set();this.volume=.56;this.approxSynthActive=false;
     this.enabled=false;this.driving=false;this.hidden=false;this.loading=false;this.disposed=false;this.epoch=0;this.carId='default';this.frame=0;
-    const rainOnly=this.bank.rain&&this.bank.count===1;
-    this.reason=rainOnly?'Rain recording only · heard while driving in rain':this.bank.count?'Enable recorded effects':'No verified recordings packaged';
+    this.reason=this._idleReason();
+  }
+  _idleReason(){
+    if(!this.bank.count)return 'No verified recordings packaged';
+    if(this.bank.rain&&this.bank.count===1)return 'Rain recording only · heard while driving in rain';
+    if(this.bank.engines?.apex?.length){
+      return this.allowApproxSynth
+        ?'Vela R flat-six clips + approx 6-cyl high-RPM SFX, tyre & rain'
+        :'Vela R flat-six clips (low/mid RPM), tyre & rain';
+    }
+    return 'Enable recorded effects';
   }
   status(){return Object.freeze({available:this.bank.count>0,enabled:this.enabled,loading:this.loading,driving:this.driving,
     hidden:this.hidden,loaded:this.buffers.size,failed:this.failed.size,volume:this.volume,
+    approxSynthEnabled:this.allowApproxSynth,approxSynthLoaded:this.synthBuffers.size,approxSynthActive:this.approxSynthActive,
+    approxSynthLicense:this.allowApproxSynth?SYNTH_FALLBACK_META.license:null,
     needsGesture:!!this.enabled&&this.context?.state!=='running',reason:this.reason});}
   _notify(){try{this.onChange(this.status());}catch{}}
   async enable(){
@@ -156,8 +195,12 @@ export class CarAudio {
             await Promise.all(pile.slice(i,i+3).map(c=>this._load(c,token,this.abort.signal)));
           }
           if(this.disposed||token!==this.epoch)return false;
+          if(this.allowApproxSynth&&this.buffers.size>0&&this.context.state==='running'&&!this.synthBuffers.size&&typeof this.context.createBuffer==='function'){
+            try{this.synthBuffers=buildApproxSixCylBuffers(this.context);}catch{this.synthBuffers=new Map();}
+          }
           this.enabled=this.buffers.size>0&&this.context.state==='running';
-          this.reason=this.enabled?(this.failed.size?'Some recordings unavailable':'Recorded effects ready'):
+          this.reason=this.enabled?(this.failed.size?'Some recordings unavailable':
+            (this.allowApproxSynth&&this.synthBuffers.size>0?'Recorded effects ready · Vela R uses approx 6-cyl SFX above 3k RPM':'Recorded effects ready')):
             this.buffers.size?'Tap Enable sound to unlock audio':'No recording could be verified or decoded';
           return this.enabled;
         }catch{
@@ -223,6 +266,8 @@ export class CarAudio {
   _stopVoices(){
     for(const v of this.voices.values()){gainInstant(v.gain.gain,0,this.context?.currentTime||0);stop(v.source);disconnect(v.source);disconnect(v.gain);}
     this.voices.clear();
+    for(const v of this.synthVoices.values()){gainInstant(v.gain.gain,0,this.context?.currentTime||0);stop(v.source);disconnect(v.source);disconnect(v.gain);}
+    this.synthVoices.clear();this.approxSynthActive=false;
   }
   _voice(c){
     if(!c||!this.buffers.has(c.path))return null;
@@ -235,18 +280,30 @@ export class CarAudio {
       const voice={source,gain,silentSince:null};this.voices.set(c.path,voice);return voice;
     }catch{stop(source);disconnect(source);disconnect(gain);return null;}
   }
-  _voiceLevel(path,v,level,rate,now,tc=.045){
+  _synthVoice(id){
+    if(!this.synthBuffers.has(id))return null;
+    if(this.synthVoices.has(id))return this.synthVoices.get(id);
+    const decoded=this.synthBuffers.get(id),ctx=this.context;let source=null,gain=null;
+    try{
+      source=ctx.createBufferSource();gain=ctx.createGain();source.buffer=decoded.buffer;source.loop=true;
+      source.loopStart=decoded.start;source.loopEnd=decoded.end;gainInstant(gain.gain,0,ctx.currentTime);
+      source.connect(gain);gain.connect(this.master);source.start(ctx.currentTime,decoded.start);
+      const voice={source,gain,silentSince:null};this.synthVoices.set(id,voice);return voice;
+    }catch{stop(source);disconnect(source);disconnect(gain);return null;}
+  }
+  _releaseVoiceMap(map,key,v,level,rate,now,tc=.045){
     if(!v)return;
     param(v.gain.gain,level,now,tc);if(Number.isFinite(rate))param(v.source.playbackRate,rate,now,.025);
-    // Keep the smooth crossfade tail, then release inactive sources so driving
-    // across a dozen RPM bands never accumulates silent running loops.
-    if(level>.0001)v.silentSince=null;else{v.silentSince??=now;if(now-v.silentSince>.29){stop(v.source);disconnect(v.source);disconnect(v.gain);this.voices.delete(path);}}
+    // Keep the smooth crossfade/release tail (~6.5 time constants for tyre)
+    // before stopping inactive sources so loop gates stay click-free.
+    if(level>.0001)v.silentSince=null;else{v.silentSince??=now;if(now-v.silentSince>.36){stop(v.source);disconnect(v.source);disconnect(v.gain);map.delete(key);}}
   }
+  _voiceLevel(path,v,level,rate,now,tc=.045){this._releaseVoiceMap(this.voices,path,v,level,rate,now,tc);}
   update(state={},dt=1/60){
     if(this.disposed||!this.context||!this.enabled||!this.driving||this.hidden||this.context.state!=='running')return;
     this.frame+=cap(num(dt,1/60),0,.12);const id=own(this.bank.engines,state.carId)?state.carId:'default';
     if(id!==this.carId){this.carId=id;this._stopVoices();this.frame=.05;}
-    if(this.frame<.033&&this.voices.size)return;this.frame=0;
+    if(this.frame<.033&&(this.voices.size||this.synthVoices.size))return;this.frame=0;
     this._syncMaster();const now=this.context.currentTime;
     const anchors=(this.bank.engines[id]||[]).filter(c=>this.buffers.has(c.path));
     const effects=effectTargets({...state,driving:true});
@@ -256,6 +313,24 @@ export class CarAudio {
       if(w&&effects.engine>0)v=v||this._voice(c);
       this._voiceLevel(c.path,v,w?effects.engine*w.weight:0,w?.rate,now,.045);
     }
+    // Optional, separately gated MIT Strada 6S approximate high-RPM fallback.
+    // Preserves silence for unapproved cars and stays at 0 inside verified
+    // recorded RPM anchors.
+    const synthAllowed=this.allowApproxSynth&&this.synthBuffers.size>0&&SYNTH_FALLBACK_META.allowedCars.includes(id);
+    if(synthAllowed){
+      const recCov=recordedEngineCoverage(anchors,effects.rpm);
+      const sWeights=effects.engine>0?approxSynthWeights(effects.rpm,SYNTH_ANCHORS,recCov):[];
+      const byId=new Map(sWeights.map(w=>[w.id,w]));
+      this.approxSynthActive=sWeights.length>0;
+      for(const anchor of SYNTH_ANCHORS){
+        const w=byId.get(anchor.id);let v=this.synthVoices.get(anchor.id);
+        if(w&&effects.engine>0)v=v||this._synthVoice(anchor.id);
+        this._releaseVoiceMap(this.synthVoices,anchor.id,v,w?effects.engine*w.weight:0,w?.rate,now,.045);
+      }
+    }else{
+      this.approxSynthActive=false;
+      for(const [k,v] of this.synthVoices)this._releaseVoiceMap(this.synthVoices,k,v,0,undefined,now,.045);
+    }
     for(const [name,c] of [['tyre',this.bank.tyre],['wind',this.bank.wind],['rain',this.bank.rain]]){
       if(!c)continue;const level=effects[name]*c.trimGain;let v=this.voices.get(c.path);
       if(level>.0001)v=v||this._voice(c);
@@ -263,7 +338,7 @@ export class CarAudio {
     }
   }
   dispose(){
-    if(this.disposed)return;this.disable();this.disposed=true;this.epoch++;this.buffers.clear();this.failed.clear();disconnect(this.master);
+    if(this.disposed)return;this.disable();this.disposed=true;this.epoch++;this.buffers.clear();this.synthBuffers.clear();this.failed.clear();disconnect(this.master);
     try{Promise.resolve(this.context?.close?.()).catch(()=>{});}catch{}this.master=null;this.context=null;
   }
 }
