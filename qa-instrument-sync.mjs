@@ -8,7 +8,7 @@ import * as I from './docs/cockpit-instruments.js';
 import * as C from './docs/cockpit-loader.js';
 import {CAR_TYPES} from './docs/cars.js';
 import {Powertrain} from './docs/powertrain.js';
-import {stepSpeed,stepSteering} from './docs/driving.js';
+import {stepSpeed,stepSteering,townNavRoute} from './docs/driving.js';
 import {roadX,roadSlope,roadMetric} from './docs/road.js';
 import {ChaseInstrument,tachometerState} from './docs/chase-instrument.js';
 const source=fs.readFileSync(new URL('./docs/main.js',import.meta.url),'utf8');
@@ -117,7 +117,7 @@ assert(helperBlock.length>300&&slowBlock.length>300);
 const nodes=new Map(),node=id=>{if(!nodes.has(id))nodes.set(id,{textContent:'',hidden:false,style:{setProperty(){}},dataset:{}});return nodes.get(id);};
 let routeCalls=0,tachSamples=[],telemetryReads=0;
 const pt=new Powertrain(CAR_TYPES[0],0);
-const ctx=createContext({
+const ctx=createContext({townNavRoute,
  $:node,clamp:(x,a,b)=>Math.min(b,Math.max(a,x)),sim:{speed:7,steer:0,distance:222,nearMisses:3,impacts:1,nearby:8},powertrain:{telemetry(v){telemetryReads++;return pt.telemetry(v);}},
  fallback:null,overlay:null,vehicle:null,cameraMode:'cockpit',cockpit:host,isPorscheCockpitActive:()=>false,phase:.5,weatherState:{night:0,cloudCover:0},controls:{sample:()=>({gas:0}),setHandbrakeEnabled(){}},updateCockpitHost:C.updateCockpitHost,cockpitHostPaintedReadout:C.cockpitHostPaintedReadout,cockpitHostStatus:C.cockpitHostStatus,
  chaseInstrument:{update(tx){tachSamples.push({tx,state:tachometerState(tx)});}},
@@ -173,7 +173,7 @@ function run(car,hz,mode){
  const doc={getElementById:$,createElementNS:()=>elem(),visibilityState:'visible',hidden:false};
  const chase=new ChaseInstrument(doc);let lastRendered=null,lastTx=null,frames=0,routeCalls=0,tachCalls=0,identityChecks=0,withinFrameChecks=0,ignoreRenderIdentity=true;
  const wrap={update(tx){tachCalls++;lastTx=tx;if(!ignoreRenderIdentity){assert.equal(tx,lastRendered.transmission,'different tx object sampled in actual loop');identityChecks++;}return chase.update(tx);}};
- const ctx=createContext({
+ const ctx=createContext({townNavRoute,
   $:id=>$(id),clamp:(x,a,b)=>Math.max(a,Math.min(b,x)),mix:(a,b,k)=>a+(b-a)*k,
   roadX,roadMetric,sim,powertrain,fallback:{render(s,opts){lastRendered={speed:s.speed,transmission:opts.transmission};frames++;}},
   cockpit:null,cameraMode:mode,isPorscheCockpitActive:()=>false,phase:.5,weatherState:{night:0,cloudCover:0},controls:{sample:()=>({gas:0}),setHandbrakeEnabled(){}},
