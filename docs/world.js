@@ -60,7 +60,7 @@ surfaceUV(p,spec){if(!this.stone||!spec)return null;const {plane,scale,tag}=type
 face(a,b,c,d,col,stonePlane=null){const uv=p=>this.surfaceUV(p,stonePlane);let i=this.v(a,col,null,uv(a));this.v(b,col,null,uv(b));this.v(c,col,null,uv(c));this.v(d,col,null,uv(d));this.q(i,i+1,i+2,i+3);}
 tri(a,b,c,col,material=null){const i=this.v(a,col,null,this.surfaceUV(a,material));this.v(b,col,null,this.surfaceUV(b,material));this.v(c,col,null,this.surfaceUV(c,material));this.i.push(i,i+1,i+2);}
 mappedFace(points,col,uvs,tag){const i=this.p.length/3;for(let j=0;j<points.length;j++)this.v(points[j],col,null,[...uvs[j],tag]);this.q(i,i+1,i+2,i+3);}
-geo(){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(this.p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(this.c,3));if(this.u.length)g.setAttribute('uv',new THREE.Float32BufferAttribute(this.u,2));if(this.stone)g.setAttribute('coastStoneUv',new THREE.Float32BufferAttribute(this.stone,3));if(this.cliff)g.setAttribute('coastCliffTag',new THREE.Float32BufferAttribute(this.cliff,2));if(this.floor)g.setAttribute('coastFloorTag',new THREE.Float32BufferAttribute(this.floor,2));if(this.sward)g.setAttribute('coastSwardTag',new THREE.Float32BufferAttribute(this.sward,2));g.setIndex(this.i);g.computeVertexNormals();g.computeBoundingSphere();return g;}}
+geo(){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(this.p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(this.c,3));if(this.u.length)g.setAttribute('uv',new THREE.Float32BufferAttribute(this.u,2));if(this.stone)g.setAttribute('coastStoneUv',new THREE.Float32BufferAttribute(this.stone,3));if(this.cliff)g.setAttribute('coastCliffTag',new THREE.Float32BufferAttribute(this.cliff,2));if(this.beds)g.setAttribute('coastBedTag',new THREE.Float32BufferAttribute(this.beds,2));if(this.floor)g.setAttribute('coastFloorTag',new THREE.Float32BufferAttribute(this.floor,2));if(this.sward)g.setAttribute('coastSwardTag',new THREE.Float32BufferAttribute(this.sward,2));g.setIndex(this.i);g.computeVertexNormals();g.computeBoundingSphere();return g;}}
 function box(batch,x,y,z,sx,sy,sz,c,turn=0,masonry=false){const a=Math.cos(turn),b=Math.sin(turn),p=(dx,dy,dz)=>[x+dx*a+dz*b,y+dy,z-dx*b+dz*a],w=sx/2,d=sz/2,h=sy/2;let A=p(-w,-h,-d),B=p(w,-h,-d),C=p(w,h,-d),D=p(-w,h,-d),E=p(-w,-h,d),F=p(w,-h,d),G=p(w,h,d),H=p(-w,h,d);
 const faceUV=plane=>masonry===true?plane:masonry===3?{plane,scale:1,tag:3}:masonry===5?{plane,scale:1,tag:5}:null;
 batch.face(D,C,G,H,c,masonry===3?faceUV('xz'):null);batch.face(E,F,G,H,mult(c,.94),faceUV('xy'));batch.face(B,A,D,C,mult(c,.93),faceUV('xy'));batch.face(A,E,H,D,mult(c,.88),faceUV('zy'));batch.face(F,B,C,G,mult(c,.91),faceUV('zy'));}
@@ -114,7 +114,7 @@ function rightCut(z){
  const weight=clamp(activity*scenic*geology*(1-.97*woodlandPocket(z,village,bridgeWeight(z))),0,1);
  return {toe,height,weight};
 }
-import {seawardRelief,seawardTag,planSeawardBeds,layeredSeawardHeight,harbourReserve,overlapsReserve,planHarbourStack} from './seaward-geology.js';
+import {seawardRelief,seawardTag,planSeawardBeds,layeredSeawardHeight,seawardBedMaterial,harbourReserve,overlapsReserve,planHarbourStack} from './seaward-geology.js';
 let lastFaceZ=NaN,lastFace=null;
 function seawardBedContext(z,row=null){
  if(row?.seaBeds)return row.seaBeds;
@@ -341,7 +341,7 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});
-m.onBeforeCompile=s=>{Object.assign(s.uniforms,uniforms);s.vertexShader='attribute vec2 coastCliffTag; attribute vec2 coastFloorTag; attribute vec2 coastSwardTag; varying vec2 vCoastCliff,vCoastFloor,vCoastSward; varying vec3 vCoastP; varying float vSeaward;\n'+s.vertexShader;s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastP = (modelMatrix * vec4(transformed,1.)).xyz; vCoastCliff=coastCliffTag; vCoastFloor=coastFloorTag; vCoastSward=coastSwardTag; float seaZ=vCoastP.z; vSeaward=step(vCoastP.x,25.*sin(seaZ/158.)+10.*sin(seaZ/73.)+65.*sin(seaZ/530.));');s.fragmentShader='varying vec3 vCoastP; varying vec2 vCoastCliff,vCoastFloor,vCoastSward; varying float vSeaward; uniform sampler2D uCoastRock,uCoastGround,uCoastCliffAlbedo,uCoastCliffNormal,uCoastForest,uCoastMineral,uCoastForestNormal,uCoastMineralNormal,uCoastSwardColor,uCoastSwardNormal; uniform float uCoastPhotoMix,uCoastCliffMix,uCoastFloorMix,uCoastSwardMix;\n'+SWARD_GLSL+s.fragmentShader;s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+m.onBeforeCompile=s=>{Object.assign(s.uniforms,uniforms);s.vertexShader='attribute vec2 coastCliffTag; attribute vec2 coastBedTag; attribute vec2 coastFloorTag; attribute vec2 coastSwardTag; varying vec2 vCoastCliff,vCoastFloor,vCoastSward,vCoastBed; varying vec3 vCoastP; varying float vSeaward;\n'+s.vertexShader;s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastP = (modelMatrix * vec4(transformed,1.)).xyz; vCoastCliff=coastCliffTag; vCoastBed=coastBedTag; vCoastFloor=coastFloorTag; vCoastSward=coastSwardTag; float seaZ=vCoastP.z; vSeaward=step(vCoastP.x,25.*sin(seaZ/158.)+10.*sin(seaZ/73.)+65.*sin(seaZ/530.));');s.fragmentShader='varying vec3 vCoastP; varying vec2 vCoastCliff,vCoastFloor,vCoastSward,vCoastBed; varying float vSeaward; uniform sampler2D uCoastRock,uCoastGround,uCoastCliffAlbedo,uCoastCliffNormal,uCoastForest,uCoastMineral,uCoastForestNormal,uCoastMineralNormal,uCoastSwardColor,uCoastSwardNormal; uniform float uCoastPhotoMix,uCoastCliffMix,uCoastFloorMix,uCoastSwardMix;\n'+SWARD_GLSL+s.fragmentShader;s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
 vec3 au=abs(normalize(cross(dFdx(vCoastP),dFdy(vCoastP))));
  float seaFace=vSeaward*step(.001,vCoastCliff.x);
 float distCoast=length(cameraPosition-vCoastP);
@@ -418,9 +418,14 @@ if(floorStrength>.005){
 // Real CC0 sedimentary cliff and lichen pair; matched diffuse+GL normal
 // projection follows geological beds. Gate detail to the visible near cut.
 float cliffFace=smoothstep(.20,.65,1.-au.y)*vCoastCliff.x;
+// Erosion benches retain exposed limestone even when the face approaches
+// horizontal. The separately feathered bed mask ends at the dry toe, not
+// the coarser interpolated beach/cliff tag boundary.
+float bedFace=seaFace*smoothstep(0.,.73,vCoastBed.x)*(.68+.12*(1.-clamp(vCoastCliff.y,0.,1.)));
+cliffFace=max(cliffFace,bedFace);
 float cliffStrength=cliffFace*(1.-smoothstep(92.,215.,distCoast))*uCoastCliffMix;
 vec2 cliffUV=vec2(vCoastP.z+vCoastP.y*.075,vCoastP.y+vCoastP.x*.039)*.39;
-if(seaFace>.5){vec3 p=vCoastP;cliffUV=vec2(p.z*.218+p.y*.019+.22*sin(p.z*.036-p.y*.19),p.y*.30+p.x*.014+.26*sin(p.z*.033+p.y*.15)+.09*sin(p.z*.127));}
+if(seaFace>.5){vec3 p=vCoastP;cliffUV=vec2(p.z*.218+p.y*.019+.22*sin(p.z*.036-p.y*.19),p.y*.30+p.x*.014+.26*sin(p.z*.033+p.y*.15)+.09*sin(p.z*.127)+vCoastBed.y);}
 if(cliffStrength>.007){
  vec3 layer=texture2D(uCoastCliffAlbedo,cliffUV).rgb;
  vec3 macro=texture2D(uCoastCliffAlbedo,cliffUV*.348+vec2(.31,.63)).rgb;
@@ -470,7 +475,7 @@ s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#in
    normal=normalize(mat3(ft*fi,fb*fi,normal)*fn);
  }
 `);
-};m.customProgramCacheKey=()=>'coast-terrain-strata-8-sward';return m;}
+};m.customProgramCacheKey=()=>'coast-terrain-strata-9-sward-beds';return m;}
 /* Three-dimensional eroded coastal ranges. Three staggered nonuniform
    ridgelines, incised tributaries and wet marine terraces. World-coordinate
    functions with no source imagery or copied terrain; original geometry. */
@@ -977,7 +982,7 @@ function terrainRow(z,rx){
 }
 function drawTerrain(tile,z0,mobile=false){
  const land=tile.ground,road=tile.road,count=mobile?16:96;
- if(!mobile){land.cliff=[];land.floor=[];land.sward=[];tile.surfaceOrdered=true;}
+ if(!mobile){land.cliff=[];land.beds=[];land.floor=[];land.sward=[];tile.surfaceOrdered=true;}
  tile.terrainCount=count;tile.terrainStep=L/count;tile.terrainStride=terrainOffsets(z0,mobile).length;
  for(let j=0;j<=count;j++){
   const z=z0+L*j/count,rx=roadX(z),cut=mobile?null:rightCut(z),row=mobile?null:terrainRow(z,rx),os=terrainOffsets(z,mobile,cut,row);
@@ -985,6 +990,10 @@ function drawTerrain(tile,z0,mobile=false){
    const o=os[n],vy=terrainHeight(o,z,mobile,cut,row),tag=mobile?[0,0]:cliffTag(o,z,cut,row);
    const i=land.v([rx+o,vy,z],terrainAppearance(o,z,vy,mobile,cut,tag,row));
    if(!mobile){land.cliff.push(...tag);
+    // At the existing plateau/toe stations, UV feather and bed coverage
+    // meet across the same shared streamed rows. No extra surface cells.
+    const beds=o<0?seawardBedContext(z,row).profile:null;
+    land.beds.push(...(beds?seawardBedMaterial(-o-row.edge,beds.strength,tag[0]):[0,0]));
     // Both construction doubles and the resident Float32 mesh must be ordered.
     if(n&&!(Math.fround(rx+o)>Math.fround(rx+os[n-1])))tile.surfaceOrdered=false;
     const k=Math.abs(o),bridge=row.bridge,c=row.region,coarse=noise(k*.147,z*.039,9551),patch=noise(o*.078,z*.051,9552);

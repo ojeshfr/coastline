@@ -53,6 +53,16 @@ export function layeredSeawardHeight(previous,t,profile){
  return mix(previous,target,strength*fade);
 }
 
+// A UV offset in metres across the actual cliff profile (t grows seaward)
+// gives the low-angle beds a non-degenerate projection without blending
+// disparate UVs per triangle. Both the extra coverage and offset are zero
+// on the old outer toe/beach, and all new coverage stops at the plateau.
+export function seawardBedMaterial(t,strength,mask){
+ if(t<-.00001||t>=5.59999||strength<=0)return [0,0];
+ const k=clamp(t,0,5.6);
+ return [mask*strength*smooth(.24,.72,k)*(1-smooth(4.72,5.55,k)),.196*(5.6-k)*strength];
+}
+
 export function seawardTag(o,z,{edge,bridge}){
  const t=-o-edge;
  if(t<=0||t>7.2||bridge>.16)return [0,0];

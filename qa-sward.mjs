@@ -19,7 +19,7 @@ const url=new URL('./docs/world.js',import.meta.url);
 let source=fs.readFileSync(url,'utf8').replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g,(_,a,p,b)=>a+new URL(p,url).href+b).replaceAll('import.meta.url',JSON.stringify(url.href));
 const m=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {Batch,drawTerrain,landMaterial,roadX,terrainOffsets,cliffTag,rightCut};').toString('base64'));
 const material=m.landMaterial(createSwardUniforms()),shader={uniforms:{},vertexShader:T.ShaderLib.lambert.vertexShader,fragmentShader:T.ShaderLib.lambert.fragmentShader};material.onBeforeCompile(shader);
-assert.equal(material.customProgramCacheKey(),'coast-terrain-strata-8-sward');for(const key of Object.keys(createSwardUniforms()))assert(key in shader.uniforms);
+assert.equal(material.customProgramCacheKey(),'coast-terrain-strata-9-sward-beds');for(const key of Object.keys(createSwardUniforms()))assert(key in shader.uniforms);
 assert(shader.vertexShader.includes('attribute vec2 coastSwardTag'));assert(shader.vertexShader.includes('vCoastSward=coastSwardTag'));
 for(const s of ['swardGrade(vec4 texel','swardStrength','uCoastSwardColor','uCoastSwardNormal','swardNormalStrength','#include <normal_fragment_maps>'])assert(shader.fragmentShader.includes(s));
 assert(shader.vertexShader.includes('varying float vSeaward;'));assert(shader.vertexShader.includes('vSeaward=step(vCoastP.x,25.*sin(seaZ/158.)'));
