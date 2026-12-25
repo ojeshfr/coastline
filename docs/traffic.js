@@ -13,6 +13,10 @@ import { roadX, roadSlope, roadY, roadGrade, roadMetric, roadPitch, roadRoll } f
 import { createCar, CAR_TYPES, updateCarVisual, setTrafficVisualDistance } from './cars.js';
 import {routeDirection} from './driving.js';
 import {describeSweptImpact} from './collision-response.js';
+import {BRANCH_Z_START,BRANCH_Z_END} from './town-route-graph.js';
+import {branchLateral} from './town-branch-physics.js';
+import {TOWN_LANE,TOWN_HOLD_Z,townCruise,townTrafficEnabled,townSlope,townLateral,townHidden,
+  townMetric,townAdvance,townEligible,townSlowTo,townMergeClear} from './town-traffic.js';
 
 const LANES = [-5.25, -1.75, 1.75, 5.25];
 const PAINTS = [0xe5e0d3,0x7b8a93,0x31475b,0xb5b4ab,0x914b41,0xe4e4dc,0x63775f,0x46505d,0xceaa78,0x818691];
@@ -188,7 +192,7 @@ export class Traffic {
       length:model.userData.length||(/truck|lorry|van|bus/i.test(kind)?5.6:4.55),
       width:model.userData.width||1.85,vis:{speed:0,steer:0,dt:0,brake:false},brakeState:null,touch:false,touched:false,
       counted:false,lastSide:0,lastLong:0,haveRelative:false,wheel:0,
-      phase:(i*2.399963)%TWO_PI,wander:.018+.030*((i*7)%17)/16};
+      phase:(i*2.399963)%TWO_PI,wander:.018+.030*((i*7)%17)/16,route:null,commit:false};
     model.visible=false;this.scene.add(model);
     return a;
   }
@@ -201,7 +205,7 @@ export class Traffic {
     const old=this._count;this._count=n;
     while(this.actors.length<n)this.actors.push(this._new(this.actors.length));
     for(let i=0;i<this.actors.length;i++){
-      let a=this.actors[i];if(i>=n){a.active=false;a.model.visible=false;}
+      let a=this.actors[i];if(i>=n){a.active=false;a.model.visible=false;a.route=null;a.commit=false;}
       else if(i>=old && this._ready)this._place(a,this._z,0,0);
     }
     this._syncShadows();this._syncIndicators();
@@ -210,7 +214,7 @@ export class Traffic {
     this._ready=true;this._playerValid=false;this._z=Number.isFinite(playerZ)?playerZ:0;
     this._time=0;this._lastImpact=-10;this._seed=0x237a9037;
     this._prevPlayerSide=.915;this._prevPlayerLong=2.24;
-    for(let i=0;i<this.actors.length;i++){this.actors[i].active=false;this.actors[i].model.visible=false;}
+    for(let i=0;i<this.actors.length;i++){const a=this.actors[i];a.active=false;a.model.visible=false;a.route=null;a.commit=false;}
     for(let i=0;i<this._count;i++) {
       // Near traffic is visible straight away, but never drops on the driver's nose.
       let offset=i===0?-66:i===1?-99:i===2?-126:i===3?-159:
@@ -221,12 +225,12 @@ export class Traffic {
     const r=this._result;r.collision=false;r.nearby=0;r.nearMisses=0;if(r.impact)delete r.impact;
   }
   _clear(lane,z,self) {
-    for(let i=0;i<this._count;i++){let a=this.actors[i];if(a===self||!a.active||!occupied(a,lane))continue;if(abs(a.z-z)<23)return false;}return true;
+    for(let i=0;i<this._count;i++){let a=this.actors[i];if(a===self||!a.active||townHidden(a)||!occupied(a,lane))continue;if(abs(a.z-z)<(a.commit?90:23))return false;}return true;
   }
   // offset==0: re-enter behind if actually driving away from the player; ahead
   // otherwise. Failed placements wait off-screen rather than stacking vehicles.
   _place(a,pz,offset,behind) {
-    a.active=false;a.model.visible=false;
+    a.active=false;a.model.visible=false;a.route=null;a.commit=false;
     const laneBase=a.dir<0?2:0,profile=a.profile;
     let lane=-1,z=0;
     for(let k=0;k<36;k++) {
@@ -259,7 +263,7 @@ export class Traffic {
     const metric=roadMetric(a.z);
     for(let j=0;j<this._count;j++){
       const b=this.actors[j];
-      if(b===a||!b.active||b.dir!==a.dir||!occupied(b,lane))continue;
+      if(b===a||!b.active||b.dir!==a.dir||townHidden(b)||!occupied(b,lane))continue;
       const delta=(b.z-a.z)*a.dir*metric, bodies=(b.length+a.length)*0.5;
       if(delta>=0){const g=delta-bodies;if(g<front){front=g;frontV=b.v;}}
       else {const g=-delta-bodies;if(g<rear){rear=g;rearV=b.v;}}
@@ -314,10 +318,69 @@ export class Traffic {
       a.relax=this._range(8.5,13.5);
     } else a.relax=this._range(.8,2.6);
   }
+  // At most one actor holds a street route at any time.
+  _assignTown(wet) {
+    for(let i=0;i<this._count;i++)if(this.actors[i].active&&this.actors[i].route)return;
+    for(let i=0;i<this._count;i++){
+      const a=this.actors[i];
+      if(townEligible(a,wet)){a.route='approach';a.signalClock=0;return;}
+    }
+  }
+  _townMergeSafe(a,p,poff) {
+    const others=[];
+    for(let i=0;i<this._count;i++){
+      const b=this.actors[i];
+      if(b!==a&&b.active&&b.dir===a.dir&&occupied(b,TOWN_LANE))others.push({z:b.z,v:b.v,length:b.length});
+    }
+    const lane=LANES[TOWN_LANE];
+    if(lane>min(poff,p.predOffset)-p.laneMargin&&lane<max(poff,p.predOffset)+p.laneMargin)
+      others.push({z:p.z,v:p.roadSpeed,length:4.55});
+    return townMergeClear(a,others,this._wetness);
+  }
+  // Longitudinal control and indicators for the single routed actor.
+  _driveTown(a,p,poff,enabled,dt) {
+    const wet=this._wetness,cruise=townCruise(wet);
+    if(a.route==='approach'){
+      // Not yet physically diverging: opting out, or arriving too fast,
+      // simply leaves it an ordinary C1 car.
+      if(!enabled||a.z<=BRANCH_Z_START&&a.v>cruise+3){
+        a.route=null;a.signalSide=0;a.signalOn=false;a.signalClock=0;a.relax=2;return;
+      }
+      if(a.z<=BRANCH_Z_START)a.route='on';
+    }
+    let drive,brake=false;
+    if(a.route==='approach'){
+      const slow=townSlowTo(a.v,cruise,(a.z-BRANCH_Z_START)*roadMetric(a.z)-4,wet);
+      drive=min(this._sense(a,TOWN_LANE,p,poff),slow.accel);brake=slow.brake;
+    } else {
+      drive=cap((cruise-a.v)*1.2,-3.5,min(a.maxAccel,1.8));
+      if(!a.commit){
+        const room=(a.z-TOWN_HOLD_Z)*townMetric(a.z);
+        if(room<8&&this._townMergeSafe(a,p,poff))a.commit=true;
+        else{
+          const stop=townSlowTo(a.v,0,max(0,room-.45),wet);
+          drive=min(drive,stop.accel);brake=stop.brake;
+        }
+      }
+      if(!townHidden(a))drive=min(drive,this._sense(a,TOWN_LANE,p,poff));
+      // The player standing or driving on the street ahead.
+      const side=branchLateral(p.x,p.z),gap=(a.z-p.z)*townMetric(a.z);
+      if(side!==null&&abs(side)<a.width*.5+p.sideHalf+.4&&gap>0)
+        drive=min(drive,accel(a.v,cruise,gap-a.length*.5-p.longHalf,max(0,p.roadSpeed),
+          a.headway*(1+.42*wet),a.maxAccel,wet));
+    }
+    a.drive=drive;if(brake)a.acc=min(a.acc,drive);
+    const turn=a.route==='approach'||a.z>BRANCH_Z_START-25?1:a.z<TOWN_HOLD_Z+15?-1:0;
+    a.signalClock+=dt;a.signalSide=turn;a.signalOn=turn!==0&&(a.signalClock%.72)<.36;
+  }
+  _finishTown(a) {
+    a.route=null;a.commit=false;a.signalSide=0;a.signalOn=false;a.signalClock=0;a.relax=5;
+  }
   _render(a,dt) {
     const slope=roadSlope(a.z), y=roadY(a.z);
     a.x=roadX(a.z)+a.lateral;a.y=y;
-    const incline=slope+(a.roadV>.10?cap(a.latV/(a.dir*a.roadV),-.45,.45):0);
+    // On the street the tangent is analytic, so a stopped car keeps its heading.
+    const incline=slope+(a.route==='on'?townSlope(a.z):a.roadV>.10?cap(a.latV/(a.dir*a.roadV),-.45,.45):0);
     const desiredYaw=Math.atan(incline)+(a.dir>0?Math.PI:0);
     a.model.position.set(a.x,y+.01,a.z);
     // Match the real road/offset tangent, with bounded angular rate. In
@@ -378,6 +441,8 @@ export class Traffic {
       (dt>0&&this._playerValid?(poff-prevOffset)/dt:0);
     const projected=poff+cap(crossing,-10,10)*.55;
     p.predOffset=abs(poff)<=6.62?cap(projected,-6.62,6.62):projected;
+    const townOn=townTrafficEnabled(player);
+    if(townOn)this._assignTown(this._wetness);
     for(let i=0;i<this._count;i++){
       const a=this.actors[i];
       if(!a.active){this._place(a,p.z,0,0);if(!a.active)continue;}
@@ -386,21 +451,25 @@ export class Traffic {
         this._place(a,p.z,0,dz < -FAR && a.dir*facing<0);if(!a.active)continue;
       }
       a.brain-=dt;a.relax-=dt;
-      if(a.brain<=0){this._think(a,p,poff);a.brain=this._range(.12,.20);}
-      else if(a.target!==a.lane&&a.signalLead>0&&a.signalLead<=dt)this._think(a,p,poff);
+      if(a.route)this._driveTown(a,p,poff,townOn,dt);
+      // Not an else: an aborted approach returns to ordinary AI at once.
+      if(!a.route){
+        if(a.brain<=0){this._think(a,p,poff);a.brain=this._range(.12,.20);}
+        else if(a.target!==a.lane&&a.signalLead>0&&a.signalLead<=dt)this._think(a,p,poff);
+      }
       // Acceleration changes are eased under normal driving but hard braking is
       // immediate, otherwise a stopped tail creates a phantom accordion crash.
       const release=a.acc< -2.5?9.0:2.8;
       a.acc=a.drive< -4?a.drive:a.acc+cap(a.drive-a.acc,-dt*6.5,dt*release);
       if(this._wetness>0)a.acc=max(a.acc,-8*(1-.22*this._wetness));
       const oldV=a.v;a.v=cap(a.v+a.acc*dt,0,a.desired*1.07);
-      const metric=roadMetric(a.z);
+      const onTown=a.route==='on',metric=onTown?townMetric(a.z):roadMetric(a.z);
       let travel=(a.v+oldV)*.5*dt,zLimit=Infinity;
       // Last-resort bumper guard preserves longitudinal clearance even when a
       // leader's position has changed or braking suddenly becomes necessary.
-      for(let j=0;j<this._count;j++){
+      for(let j=0;j<this._count&&!townHidden(a);j++){
         const b=this.actors[j];
-        if(b===a||!b.active||b.dir!==a.dir||!occupied(b,a.target)&&
+        if(b===a||!b.active||b.dir!==a.dir||townHidden(b)||!occupied(b,a.target)&&
           !(occupied(b,a.lane)&&abs(a.lateral-LANES[a.lane])<(a.width+b.width)*.5+.15))continue;
         const d=(b.z-a.z)*a.dir;if(d<=0||d>16)continue;
         const gap=d-(a.length+b.length)*.5;
@@ -425,28 +494,50 @@ export class Traffic {
         const mix=clock(a.laneTime/a.laneDuration);
         lat=LANES[a.lane]+(LANES[a.target]-LANES[a.lane])*mix+wander;
       }
-      const nextLat=oldLat+cap(lat-oldLat,-travel*.65,travel*.65);
-      const z=forwardZ(a,nextLat,travel);
-      a.z=oldZ+a.dir*min(abs(z-oldZ),zLimit);a.lateral=nextLat;
+      // Fade the lane wander out so the street mouth is met exactly on +5.25.
+      if(a.route==='approach')lat=LANES[a.lane]+wander*cap((oldZ-BRANCH_Z_START)/60,0,1);
+      let nextLat;
+      if(onTown){
+        let step=townAdvance(oldZ,travel);
+        const hold=a.commit?Infinity:max(0,oldZ-TOWN_HOLD_Z);
+        if(step>hold){step=hold;a.v=0;}
+        a.z=oldZ-min(step,zLimit);nextLat=townLateral(a.z);
+      } else {
+        nextLat=oldLat+cap(lat-oldLat,-travel*.65,travel*.65);
+        const z=forwardZ(a,nextLat,travel);
+        a.z=oldZ+a.dir*min(abs(z-oldZ),zLimit);
+      }
+      a.lateral=nextLat;
       a.latV=dt>0?(nextLat-oldLat)/dt:0;a.roadV=dt>0?abs(a.z-oldZ)/dt:0;
       if(a.target!==a.lane&&a.laneTime>=a.laneDuration&&abs(lat-nextLat)<.035){
         a.lane=a.target;a.signalLead=0;a.signalClock=0;a.signalSide=0;a.signalOn=false;
       }
+      if(a.route==='on'&&a.z<=BRANCH_Z_END)this._finishTown(a);
       this._render(a,dt);
       const dx=a.x-p.x,zc=a.z-p.z,dy=a.y-p.y;
       // Surface-level cross-track and along-track distances in an orthonormal
       // 3-D road frame. Swept collision extents remain real vehicle metres.
-      const side=((1+grade*grade)*dx-grade*slope*dy-slope*zc)*norm*upNorm;
-      const along=(zc+slope*dx+grade*dy)*norm;
+      // A street car turns that frame by its own branch angle (zero at both
+      // mouths), so its angled path does not inflate the swept box.
+      const routed=a.route==='on',fs=routed?slope+townSlope(a.z):slope;
+      const fn=routed?1/Math.hypot(1,fs,grade):norm;
+      const side=((1+grade*grade)*dx-grade*fs*dy-fs*zc)*fn*upNorm;
+      const along=(zc+fs*dx+grade*dy)*fn;
       if(abs(along)<65)out.nearby++;
       if(a.haveRelative&&this._playerValid){
         const scoreWidth=(a.width+1.83)*.5-.14;let w=scoreWidth,h=(a.length+4.48)*.5-.25;
-        if(p.drift){
-          const da=angle(a.yaw-tangent),as=abs(Math.sin(da)),ac=abs(Math.cos(da));
+        if(p.drift||routed){
+          const frame=routed?Math.atan(fs):tangent;
+          const da=angle(a.yaw-frame),as=abs(Math.sin(da)),ac=abs(Math.cos(da));
           const actorSide=max(a.width*.5,a.width*.5*ac+a.length*.5*as);
           const actorLong=max(a.length*.5,a.length*.5*ac+a.width*.5*as);
-          w=actorSide+max(p.sideHalf,this._prevPlayerSide)-.14;
-          h=actorLong+max(p.longHalf,this._prevPlayerLong)-.25;
+          let pSide=max(p.sideHalf,this._prevPlayerSide),pLong=max(p.longHalf,this._prevPlayerLong);
+          if(routed){
+            const pa=angle(p.heading-frame),s=abs(Math.sin(pa)),c=abs(Math.cos(pa));
+            pSide=max(.915,.915*c+2.24*s);pLong=max(2.24,2.24*c+.915*s);
+          }
+          w=actorSide+pSide-.14;
+          h=actorLong+pLong-.25;
         }
         if(abs(along)<24 || abs(a.lastLong)<24 || along*a.lastLong<0) {
           const touching=sweptBox(a.lastSide,a.lastLong,side,along,w,h);
