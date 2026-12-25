@@ -1,11 +1,20 @@
 import * as THREE from './vendor/three.module.js';
 // Original fictional Route C1, shared atlas and fixed district indexing.
-const LABELS=Object.freeze(['OPEN HEADLAND','TERRACE VILLAGE','RAVINE INLET','BEACON WOODS','HARBOUR CAPE']);
-const DESCRIPTORS=Object.freeze(['COASTAL OVERLOOK','VILLAGE APPROACH','ARCH & VIADUCT','WOODLAND DRIVE','HARBOUR APPROACH']);
+const LABELS=Object.freeze(['OPEN HEADLAND','TERRACE VILLAGE','RAVINE INLET','BEACON WOODS','HARBOUR CAPE','COASTAL TOWN']);
+const DESCRIPTORS=Object.freeze(['COASTAL OVERLOOK','VILLAGE APPROACH','ARCH & VIADUCT','WOODLAND DRIVE','HARBOUR APPROACH','TOWN APPROACH - C1']);
+// Unique Stage 1 coastal town approach metadata (chunks -20, -21, -22).
+// Kept separate from the 5-entry cyclic atlas so existing cyclic indexing
+// and legacy wayfinding tests remain intact. Does NOT advertise side streets.
+export const TOWN_WAYFINDING=Object.freeze({
+ label:'COASTAL TOWN',
+ descriptor:'TOWN APPROACH - C1',
+ chunks:Object.freeze([-20,-21,-22]),
+ navigableSideStreets:false
+});
 const W=512,H=176,COLS=2,ROWS=3;
 export function regionIndex(id){const k=((-id%18)+18)%18;return k>=1&&k<=2?0:k>=3&&k<=4?1:k>=5&&k<=8?2:k>=9&&k<=12?3:4;}
 export function regionEntry(id){return [1,3,5,9,13].includes(((-id%18)+18)%18);}
-export function regionAtlasUV(id){const k=regionIndex(id),x=k%COLS,y=Math.floor(k/COLS);return [(x*W+3)/(W*COLS),1-((y+1)*H-3)/(H*ROWS),((x+1)*W-3)/(W*COLS),1-(y*H+3)/(H*ROWS)];}
+export function regionAtlasUV(id){const k=TOWN_WAYFINDING.chunks.includes(id)?5:regionIndex(id),x=k%COLS,y=Math.floor(k/COLS);return [(x*W+3)/(W*COLS),1-((y+1)*H-3)/(H*ROWS),((x+1)*W-3)/(W*COLS),1-(y*H+3)/(H*ROWS)];}
 export function createWayfindingAtlas(canvasFactory){const c=canvasFactory(W*COLS,H*ROWS);if(!c)return null;const g=c.getContext('2d');if(!g)return null;
  g.fillStyle='#16453b';g.fillRect(0,0,c.width,c.height);
  for(let k=0;k<LABELS.length;k++){g.save();g.translate(k%COLS*W,Math.floor(k/COLS)*H);g.beginPath();g.rect(3,3,W-6,H-6);g.clip();g.fillStyle='#1c5545';g.fillRect(0,0,W,H);g.strokeStyle='#e2e4cf';g.lineWidth=3;g.strokeRect(9,9,W-18,H-18);
