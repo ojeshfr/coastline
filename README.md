@@ -115,3 +115,6 @@ One generic house at the second village has been replaced with a grounded origin
 ## V25 - open-sided coastal rockfall gallery
 
 A 48-metre original rockfall gallery on the first headland gives the route an overhead shelter with six open sea-facing bays and seven grounded columns. Existing road, rails, collision, cliff scans and shoreline are unchanged. The High rain effect uses the actual solid roof sections to intercept physically blocked falling drops, while allowing open-side and portal ingress. Road wetness and driving physics are unchanged; original Low and exterior rain paths are retained. Private experimental lamp reflections and vehicle prototypes are not enabled.
+## V26 - clearer wayfinding and coherent driving instruments
+
+The first harbour approach sign is placed on the nearest safe visible seaward shoulder, behind the existing rail, using its original size and atlas. Existing road, shoreline, cliff scans, vegetation and Low geometry remain unchanged. Chase speed, gear and tachometer now share one fast telemetry snapshot; the WebGL cockpit duplicate HUD mirrors the actual painted physical LCD, preserving its original High/Low paint budget. Compatibility cockpit uses the current drawn frame. Physics, acceleration, camera, and slow route/statistics refresh are unchanged.
