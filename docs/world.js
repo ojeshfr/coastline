@@ -4,6 +4,7 @@
 import {swardTag,createSwardUniforms,SWARD_FILES,SWARD_GLSL} from './sward-material.js';
 import { GroundCover, plantCover } from './groundcover.js';
 import {FoliageViews} from './foliage-views.js';
+import {createLandmarkGroves,appendGrovePool} from './landmark-groves.js';
 import {coastalCandidates,createStemIndex} from './coastal-planting.js';
 import { VergeDetail } from './verge-detail.js';
 import {setCanopyLight} from './canopy-light.js';
@@ -847,6 +848,7 @@ function roadsideMasonry(b,id,z0,kind){
   if(Math.floor((z-start)/3.8)%5===2){const m=(z+q)*.5,el=section(m),px=el[0][0]-.024,yy=el[0][1]+.18;box(b,px,yy,m,.052,.14,.28,sc.shale,-Math.atan(roadSlope(m)));}
  }
  const a=section(start),d=section(end);b.face(a[0],a[1],a[2],a[3],sc.stone,'xy');b.face(d[3],d[2],d[1],d[0],sc.stone,'xy');
+ return {start,end,mid,off};
 }
 const hashSeed=n=>h2(n,43,97);
 function seaArch(b,zc,id){
@@ -1079,7 +1081,7 @@ if(tile.feature==='viaduct')viaduct(props,zc,mobile);
 if(!mobile&&tile.feature==='arch')seaArch(props,zc,id);
 if(!mobile&&tile.feature==='beacon'){const start=props.i.length;lighthouse(props,-cliffEdge(zc)+2.0,zc);cabin(props,-cliffEdge(zc)+4.7,zc+9,.72);const site=planBeacon(id,props.surface);if(site)tile.beaconCandidate={site,start,count:props.i.length-start};}
 if(!mobile&&tile.feature==='harbour')tile.yachtCandidate=harbour(props,zc,id);
-if(!mobile)roadsideMasonry(props,id,z0,tile.feature);
+if(!mobile)tile.retainingSite=roadsideMasonry(props,id,z0,tile.feature);
 // Smaller sea-worn headlands scattered between the larger landmark islands.
 // The first coastal overlook has a visible offshore shoulder/headland beyond
 // its rail, while later outcrops vary in shape without cluttering the sea.
@@ -1208,6 +1210,11 @@ if(!mobile)tile.groundcover=plantCover({id,h2,surface:(x,z)=>tileSurface(tile,z0
   if(bridgeWeight(z)>.13)return false;const c=tile.cottage;if(c&&Number.isFinite(c.x)&&Number.isFinite(c.z)&&Math.abs(roadX(z)+o-c.x)<10&&Math.abs(z-c.z)<12)return false;
   return true;
  }
+});
+if(!mobile)tile.landmarkGroves=createLandmarkGroves({id,z0,plants:tile.plants,groundcover:tile.groundcover,rocks:tile.rocks,retainingSite:tile.retainingSite,roadX,water:WATER,
+ surface:(x,z)=>tileSurface(tile,z0,x,z),
+ zoneAt:z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),village,bridge,cut:rightCut(z).weight};},
+ allowed:(o,z,w,h)=>!reservedScenery(o,z)
 });
 tile.heroes=heroSites(tile,z0);mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:w.landMat);mesh(tile.road,w.roadMat);mesh(tile.prop,mobile?w.propMat:w.propMatHigh);mesh(tile.sign,mobile?w.signMat:w.signMatHigh);delete tile.ground;delete tile.road;delete tile.prop;delete tile.sign;return tile;}
 import { CoastalCrags } from './coastal-crags.js';
@@ -1485,6 +1492,7 @@ export class World{
    this.obj.position.set(x,y,z0);this.obj.rotation.set(0,a,0);this.obj.scale.set(w,h,w);this.obj.updateMatrix();m.setMatrixAt(m.count,this.obj.matrix);this.col.setRGB(k,k*.994,k*.981);m.setColorAt(m.count++,this.col);}
    for(let ri=0;ri<t.rocks.length;ri++){if(mobile&&(d>1||ri%4!==0))continue;const [x,y,zz,w,h,len,a,q]=t.rocks[ri],m=this.rocks;this.obj.position.set(x,y,zz);this.obj.rotation.set(q*.36,a,q*.27);this.obj.scale.set(w,h,len);this.obj.updateMatrix();m.setMatrixAt(m.count++,this.obj.matrix);}
  }
+ appendGrovePool(this,id);
  for(const m of this.foliage){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}this.rocks.instanceMatrix.needsUpdate=true;this.zone=id;this._groundCover.refill(this,id);this._refreshHeroes();this._crags.sync(id);
  }
  update(z,dt=0,phase=.57){if(!Number.isFinite(z))z=0;if(!Number.isFinite(dt))dt=0;if(!Number.isFinite(phase))phase=.57;
