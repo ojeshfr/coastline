@@ -254,6 +254,31 @@ vec3 coastHighAtmosphere(vec3 d){
  float anti=1.-smoothstep(-.94,-.10,az);
  vec3 belt=mix(vec3(.31,.12,.20),cloudShade,.46);
  c=mix(c,c+belt*.09,anti*skyWarm*exp(-abs(y-.075)*8.)*.78);
+ // Clear, low-sun scattering is directional. Preserve the exact sea/fog
+ // horizon by easing every additional term from zero at geometric y=0.
+ // This is analytic twilight grading, not a volumetric optical solution.
+ float twilight=smoothstep(-.20,-.042,sunH)*(1.-smoothstep(.025,.18,sunH));
+ twilight*=(1.-smoothstep(.61,.84,cloudCover))*(1.-smoothstep(.06,.28,rain))*(1.-.62*haze);
+ if(twilight>.001){
+   float sunward=smoothstep(-.24,.96,az);
+   float solarHeight=(y-.070)/.135;float nearBand=exp(-solarHeight*solarHeight)*boundary;
+   // A warm, long-path aerosol/Rayleigh-inspired band fades into the
+   // cooler sky above. Avoid an orange wash over the entire hemisphere.
+   vec3 chromatic=mix(vec3(1.12,.68,.40),vec3(1.03,.95,.84),smoothstep(.06,.28,y));
+   c=mix(c,c*chromatic,twilight*sunward*nearBand*.73);
+   c+=sunColor*vec3(.070,.026,.008)*twilight*sunward*nearBand;
+   // Antisolar blue-gray Earth shadow rises with solar depression; a
+   // softly reddened scattering arch lies above, rather than a static
+   // pink stripe at a fixed elevation. Same gate at dawn, dusk and storm.
+   float antiWeight=1.-smoothstep(-.87,.04,az);
+   float shadowTop=.054+.88*max(-sunH,0.);
+   float shadowBand=(1.-smoothstep(shadowTop-.025,shadowTop+.032,y))*boundary;
+   vec3 eclipsed=c*vec3(.61,.73,.96)+zenith*.012;
+   c=mix(c,eclipsed,twilight*antiWeight*shadowBand*.74);
+   float archHeight=(y-shadowTop-.064)/.069;float pinkArch=exp(-archHeight*archHeight)*boundary;
+   vec3 backscatter=c*vec3(1.28,.81,1.18)+sunColor*vec3(.060,.013,.039);
+   c=mix(c,backscatter,twilight*antiWeight*pinkArch*.64);
+ }
  // Finite angular aerosol halo and physically small solar disk. Mie lobe
  // has a slight warm broadened aureole near sunset, not screen-space bloom.
  float g=mix(.81,.72,haze);
@@ -334,6 +359,12 @@ vec3 coastHighAtmosphere(vec3 d){
   vec2 center=vec2(hsh(cell+12.4),hsh(cell+26.9))*.36+.32;
   float px=clamp(max(fwidth(grid.x),fwidth(grid.y))*.52,.008,.24);
   float star=step(.9958,seed)*(1.-smoothstep(max(0.,rad-px),rad+px,length(fract(grid)-center)))*mix(.13,.52,lum);
+  // The dark-sky population does not appear all at once in a luminous
+  // sunset. Let bright sources emerge before faint ones as the Sun sinks.
+  // At full night the existing stable star field is exactly restored.
+  float starWeather=(1.-smoothstep(.61,.84,cloudCover))*(1.-smoothstep(.06,.28,rain));
+  float darkStar=smoothstep(.055+.10*(1.-lum),.20+.09*(1.-lum),-sunH);
+  star*=mix(1.,darkStar,starWeather);
   float moonDot=clamp(dot(d,moonDir),-1.,1.);
   float moon=coastSolarDisk(moonDot,.00485);
   float lunarHalo=min(coastMie(moonDot,.88)*.00032,.025)+pow(max(moonDot,0.),31.)*.013;
