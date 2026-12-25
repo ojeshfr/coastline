@@ -917,6 +917,7 @@ function overlook(b,zc,mobile){
 }
 import {planVillageChapel,addVillageChapel} from './village-chapel.js';
 import {addHamletForecourt} from './hamlet-forecourt.js';
+import {addHamletTerraces} from './hamlet-terraces.js';
 function village(b,zc,mobile,id,terrain=null){
  const colors=[tint(0xe0d3b1),tint(0xd4b98d),tint(0xcecebd),tint(0xb6bfb2)],roofs=[tint(0x8b6550),tint(0x746e60),tint(0x9b6746)];
  if(mobile){cabin(b,22,zc,1.1);return;}
@@ -1298,6 +1299,7 @@ if(!mobile){
   }
  }
 }
+if(!mobile&&id===-3&&tile.feature==='village')tile.hamletTerraces=addHamletTerraces(props,{zc,roadX,terraceBreaks,surface:props.surface,plants:tile.plants,rocks:tile.rocks,h2,tint,mult});
 if(!mobile&&tile.cottageCandidate){
  const c=tile.cottageCandidate,site=planCottageSite(c,(x,z)=>tileSurface(tile,z0,x,z),w._cottage.variant);
  if(site){
