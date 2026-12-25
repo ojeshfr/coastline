@@ -1,0 +1,5 @@
+Sailing Yacht by Tevy / Ignacio Ruiz Salinas, CC0 1.0 Universal.
+https://tevy.dev/models/sailing-yacht ; https://github.com/iruizsalinas/tevy
+Pinned source https://tevy.dev/models/sailing-yacht/v1/lod2.glb ; publisher metadata https://tevy.dev/models/sailing-yacht.json
+Source 207244 bytes, 5455 triangles, SHA256 de90c60e63375b8c89082895ff9255d54636f9f981785d4c705945dcca21a57f.
+Runtime 237572 bytes SHA256 86c678189f6b5006d24f3330ad3ac9ac06b9c51e22b50a454af2f37c450a6e2d. Offline decoding of source Meshopt and KTX2 using official Three r180; exact source indexed geometry, embedded textures bounded to 384px and ordinary PNG/JPEG. No runtime decoder or external resource. Moored configuration hides alternate set-sail fittings, merges static material groups and removes expensive glass transmission. Actual game first harbour only; original procedural boat fallback remains.
