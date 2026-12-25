@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.js';
+import {galleryRainRoofNear,GALLERY_RAIN_GLSL} from './gallery-rain.js';
 
 export const MAX_RAIN_DROPS=768;
 const clamp=x=>Math.max(0,Math.min(1,Number.isFinite(x)?x:0));
@@ -58,6 +59,19 @@ void main(){
  gl_Position=projectionMatrix*modelViewMatrix*vec4(worldOffset,1.);
 }
 `;
+// Separate vertex program only while the real built gallery is within the
+// visible rain volume. All original exterior/Low rain shaders are unchanged.
+export const RAIN_GALLERY_VERTEX=RAIN_VERTEX
+ .replace('varying float vOpacity,vBeamScatter;\nvoid main(){',`varying float vOpacity,vBeamScatter;\n${GALLERY_RAIN_GLSL}\nvoid main(){`)
+ .replace(' vec3 worldOffset=r-endpoint*trail;',` vec3 worldOffset=r-endpoint*trail;
+ vec3 physicalHead=rainOrigin+r;
+ // Both endpoints share the same physical drop and reverse fall trajectory.
+ if(rainRoofIntercept(physicalHead,velocity)){
+   vOpacity=0.;vBeamScatter=0.;
+   gl_Position=projectionMatrix*modelViewMatrix*vec4(worldOffset,1.);return;
+ }
+ // A relative-motion streak can otherwise extend through a shelter edge.
+ if(endpoint>.5)worldOffset=r-trail*rainRoofVisibleTrail(physicalHead,trail,velocity);`);
 export const RAIN_FRAGMENT=`
 uniform vec3 rainColor,rainBeamColor;
 varying float vOpacity,vBeamScatter;
@@ -78,16 +92,32 @@ export function createRainField(){
  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));geometry.setAttribute('endpoint',new THREE.BufferAttribute(ends,1));geometry.setDrawRange(0,0);
  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,depthTest:true,uniforms:{
    rainClock:{value:0},rainStrength:{value:0},daylight:{value:1},rainOrigin:{value:new THREE.Vector3()},viewerVelocity:{value:new THREE.Vector3()},weatherWind:{value:new THREE.Vector2()},rainColor:{value:new THREE.Color(.37,.43,.47)},
-   rainBeamOrigin:{value:new THREE.Vector3()},rainBeamDirection:{value:new THREE.Vector3(0,0,-1)},rainBeamShape:{value:new THREE.Vector4(0,1,.90,.98)},rainBeamColor:{value:new THREE.Color(1,1,1)}
+   rainBeamOrigin:{value:new THREE.Vector3()},rainBeamDirection:{value:new THREE.Vector3(0,0,-1)},rainBeamShape:{value:new THREE.Vector4(0,1,.90,.98)},rainBeamColor:{value:new THREE.Color(1,1,1)},
+   rainRoofBounds:{value:new THREE.Vector4()},rainRoofProfile:{value:new THREE.Vector2()},rainRoofSections:{value:null}
  },vertexShader:RAIN_VERTEX,fragmentShader:RAIN_FRAGMENT});
  const field=new THREE.LineSegments(geometry,material);field.frustumCulled=false;field.renderOrder=5;field.visible=false;field.name='Coastline rain field';
  return field;
 }
-export function updateRainField(field,cameraPosition,state,{quality='high',timeSeconds=0,enabled=true,reducedMotion=false,viewerSpeed=0,viewerHeading=0,cockpit=false,headlight=null}={}){
+function selectGalleryRainShader(field,cameraPosition,roof,wind,visible){
+ const active=visible&&galleryRainRoofNear(roof,cameraPosition,wind),material=field.material,u=material.uniforms;
+ if(active){
+   if(field.userData.galleryRainRoof!==roof){
+     field.userData.galleryRainRoof=roof;u.rainRoofBounds.value.set(roof.start,roof.end,roof.width,roof.thickness);
+     u.rainRoofProfile.value.set(roof.crossSlope,roof.step);u.rainRoofSections.value=roof.samples;
+   }
+ }else if(field.userData.galleryRainRoof){
+   field.userData.galleryRainRoof=null;u.rainRoofSections.value=null;u.rainRoofBounds.value.set(0,0,0,0);u.rainRoofProfile.value.set(0,0);
+ }
+ const shader=active?RAIN_GALLERY_VERTEX:RAIN_VERTEX;
+ if(material.vertexShader!==shader){material.vertexShader=shader;material.needsUpdate=true;}
+ return active;
+}
+export function updateRainField(field,cameraPosition,state,{quality='high',timeSeconds=0,enabled=true,reducedMotion=false,viewerSpeed=0,viewerHeading=0,cockpit=false,headlight=null,galleryRoof=null}={}){
  const intensity=enabled&&!reducedMotion?clamp(state?.rain):0;
  const ceiling=quality==='high'?MAX_RAIN_DROPS:0;
  const count=Math.min(ceiling,Math.floor(ceiling*intensity));
  field.visible=intensity>.025&&count>0;field.geometry.setDrawRange(0,field.visible?count*2:0);
+ selectGalleryRainShader(field,cameraPosition,galleryRoof,state?.wind,field.visible&&quality==='high');
  const u=field.material.uniforms;
  // Reset on every mode switch first: chase/garage/day/no-rain/reduced
  // motion/Low retain the original output; no lingering active uniform.

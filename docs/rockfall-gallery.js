@@ -1,8 +1,9 @@
 import {seedCell} from './verge-detail.js';
+import {createGalleryRainRoof} from './gallery-rain.js';
 // One visually authored rock shed between the first village and sea arch.
 // Roof and foundations are scenery only; the streamed road is not modified.
 const START=-664,END=-616,LEFT=-11.05,RIGHT=19.40,ABUT0=18.10,ABUT1=18.96;
-const underside=o=>6.38+.058*(o-LEFT),THICK=.79;
+const CROSS_SLOPE=.058,underside=o=>6.38+CROSS_SLOPE*(o-LEFT),THICK=.79;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
 const NOMINAL=[-663,-655.5,-648,-640.5,-633,-625.5,-618];
 function planFine(roadX,surface,reservedScenery,cliffEdge){
@@ -129,5 +130,6 @@ export function addRockfallGallery(b,plan,{roadX,roadY,surface,tint,mult}){
    for(const x of [a,d])q(ps(x,za,H),ps(x,zb,H),ps(x,zb,.012),ps(x,za,.012),iron);
   }
  }
- return {...plan,first,count:b.p.length/3-first,triangles:(b.i.length-idx)/3,minFootBurial,foundationSamples,minRightBurial,rightSamples};
+ const rainRoof=createGalleryRainRoof(plan,sections,ps,CROSS_SLOPE,THICK);
+ return {...plan,first,count:b.p.length/3-first,triangles:(b.i.length-idx)/3,minFootBurial,foundationSamples,minRightBurial,rightSamples,rainRoof};
 }
