@@ -96,7 +96,7 @@ function lighting(visualDelta=0){
  exteriorReflections.update(vehicle,state,quality==='high'&&!softwareGL&&!mobile&&vehicle?.visible);headlight.intensity=state.headlightIntensity;headlight.distance=state.headlightRange;
 }
 function presentDriftFX(){driftFX?.present({quality:!mobile&&!softwareGL?quality:'low',reducedMotion:motionPreference.matches,cockpit:cameraMode==='cockpit',enabled:overlay!=='garage',weather:weatherState});}
-function weatherRain(){if(rainField&&camera)updateRainField(rainField,camera.position,weatherState,{quality,timeSeconds:sim.simSeconds,enabled:overlay!=='garage',reducedMotion:motionPreference.matches,viewerSpeed:overlay?0:sim.speed,viewerHeading:sim.driftActive&&Number.isFinite(sim.velocityHeading)?sim.velocityHeading:sim.heading});}
+function weatherRain(){if(rainField&&camera)updateRainField(rainField,camera.position,weatherState,{quality,timeSeconds:sim.simSeconds,enabled:overlay!=='garage',reducedMotion:motionPreference.matches,viewerSpeed:overlay?0:sim.speed,viewerHeading:sim.driftActive&&Number.isFinite(sim.velocityHeading)?sim.velocityHeading:sim.heading,cockpit:cameraMode==='cockpit'&&overlay!=='garage',headlight});}
 function shadowMesh(){
  const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{},vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`varying vec2 vUv;void main(){vec2 p=(vUv-.5)*2.;float a=exp(-dot(p,p)*3.5)*(1.-smoothstep(.65,1.,length(p)));gl_FragColor=vec4(.02,.022,.018,a*.48);}`});
  const geometry=new THREE.PlaneGeometry(3.6,6.4);geometry.rotateX(-Math.PI/2);return new THREE.Mesh(geometry,m);
