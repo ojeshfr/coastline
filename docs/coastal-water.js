@@ -40,7 +40,7 @@ void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*
 export const waterFragment=`
 varying vec3 wp;
 uniform sampler2D uWindAtlas;
-uniform float uTime,uDay,uCloud,uRain,uMist;
+uniform float uTime,uDay,uCloud,uRain,uMist,uMarineDensity;
 uniform vec3 uSun,uSolar,uSky,uZenith,uTint;
 vec3 safeDir(vec3 v){return v*inversesqrt(max(dot(v,v),1.e-8));}
 float p5(float x){float a=x*x;return x*a*a;}
@@ -100,7 +100,11 @@ void main(){
  // Wind-driven breaking crests are sparse and never stark white at night.
  float white=smoothstep(.67,.92,a.b)*smoothstep(.72,.94,b.a)*waveResolve*nearRipples;
  surf=mix(surf,mix(body,uSky,.44),white*(.022+.18*uRain));
- float haze=(1.-exp(-dist*(.00090+.0022*uMist)))*.96;
+ // The shared scene fog controller analytically integrates the shallow
+ // marine density from current eye altitude to the flat ocean once per
+ // frame. The fallback negative value preserves the original clear path.
+ float density=uMarineDensity>0.?uMarineDensity:(.00090+.0022*uMist);
+ float haze=(1.-exp(-dist*density))*.96;
  // Finish at the atmospheric horizon before the travelling ocean plane ends.
  haze=mix(haze,1.,smoothstep(1550.,2480.,dist));
  surf=mix(surf,uSky,haze);
@@ -113,7 +117,7 @@ export const planarWaterFragment=`
 varying vec3 wp;
 uniform sampler2D uWindAtlas,uPlanarMap;
 uniform mat4 uPlanarVP;uniform float uPlanarMix;
-uniform float uTime,uDay,uCloud,uRain,uMist;
+uniform float uTime,uDay,uCloud,uRain,uMist,uMarineDensity;
 uniform vec3 uSun,uSolar,uSky,uZenith,uTint;
 vec3 safeDir(vec3 v){return v*inversesqrt(max(dot(v,v),1.e-8));}
 float p5(float x){float a=x*x;return x*a*a;}
@@ -189,7 +193,11 @@ void main(){
  // Wind-driven breaking crests are sparse and never stark white at night.
  float white=smoothstep(.67,.92,a.b)*smoothstep(.72,.94,b.a)*waveResolve*nearRipples;
  surf=mix(surf,mix(body,uSky,.44),white*(.022+.18*uRain));
- float haze=(1.-exp(-dist*(.00090+.0022*uMist)))*.96;
+ // The shared scene fog controller analytically integrates the shallow
+ // marine density from current eye altitude to the flat ocean once per
+ // frame. The fallback negative value preserves the original clear path.
+ float density=uMarineDensity>0.?uMarineDensity:(.00090+.0022*uMist);
+ float haze=(1.-exp(-dist*density))*.96;
  // Finish at the atmospheric horizon before the travelling ocean plane ends.
  haze=mix(haze,1.,smoothstep(1550.,2480.,dist));
  surf=mix(surf,uSky,haze);
@@ -202,7 +210,7 @@ export function setPlanarWater(water,enabled){
 }
 
 export const surfFragment=`
-uniform sampler2D uWindAtlas;uniform float uTime,uDay,uRain,uCloud,uMist;uniform vec3 uSky,uSolar,uTint;varying vec2 fUV;varying vec3 fW,fBed;
+uniform sampler2D uWindAtlas;uniform float uTime,uDay,uRain,uCloud,uMist,uMarineDensity;uniform vec3 uSky,uSolar,uTint;varying vec2 fUV;varying vec3 fW,fBed;
 void main(){
  vec2 p=fW.xz;float x=clamp(fUV.x,0.,1.);
  vec4 t=texture2D(uWindAtlas,p*vec2(.092,.054)+vec2(.013,.003)*uTime);
@@ -272,6 +280,9 @@ void main(){
    foam=(foam*alpha+shelfColor*shallowAlpha*(1.-alpha))/max(.0001,total);
    alpha=total;
  }
+ // Let the already fogged ocean and overlaid wash converge on the
+ // same marine horizon color. The shallow material/depth gates remain.
+ if(uMarineDensity>0.)foam=mix(foam,uSky,(1.-exp(-eyeD*uMarineDensity))*.96);
  gl_FragColor=vec4(foam,alpha);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -279,11 +290,11 @@ void main(){
 
 export function createCoastalWater(road) {
   const source={value:null};
-  const u={uWindAtlas:source,uPlanarMap:{value:null},uPlanarVP:{value:new T.Matrix4()},uPlanarMix:{value:0},uTime:{value:0},uDay:{value:1},uSun:{value:new T.Vector3(-.65,.67,-.36).normalize()},uSky:{value:new T.Color(0xa0b8be)},
+  const u={uWindAtlas:source,uPlanarMap:{value:null},uPlanarVP:{value:new T.Matrix4()},uPlanarMix:{value:0},uMarineDensity:{value:-1},uTime:{value:0},uDay:{value:1},uSun:{value:new T.Vector3(-.65,.67,-.36).normalize()},uSky:{value:new T.Color(0xa0b8be)},
     uCloud:road.uRoadCloud,uRain:road.uRoadRain,uMist:road.uRoadMist,uSolar:road.uRoadSunDir,uZenith:road.uRoadSkyZenith,uTint:road.uRoadSkySun};
   const water=new T.ShaderMaterial({uniforms:u,vertexShader:waterVertex,fragmentShader:waterFragment});
   water.name='Continental shelf / directional ocean';
-  const surf=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,vertexColors:true,uniforms:{uWindAtlas:source,uTime:u.uTime,uDay:u.uDay,uRain:u.uRain,uSky:u.uSky,uSolar:u.uSolar,uCloud:u.uCloud,uMist:u.uMist,uTint:u.uTint},vertexShader:`
+  const surf=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,vertexColors:true,uniforms:{uWindAtlas:source,uTime:u.uTime,uDay:u.uDay,uRain:u.uRain,uSky:u.uSky,uSolar:u.uSolar,uCloud:u.uCloud,uMist:u.uMist,uTint:u.uTint,uMarineDensity:u.uMarineDensity},vertexShader:`
     varying vec2 fUV;varying vec3 fW,fBed;void main(){fUV=uv;fBed=color;fW=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(fW,1.);}`,fragmentShader:surfFragment});
   surf.name='Rock shelf surf';
   // Coplanar shore wash (front/back have identical output), so one pass.

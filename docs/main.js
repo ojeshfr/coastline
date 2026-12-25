@@ -11,7 +11,7 @@ import {stepSteering,syncRoadPose,resetDriftState} from './driving.js';
 import {HudPresenter} from './hud-v8.js';
 import {ChaseInstrument} from './chase-instrument.js';
 import {Powertrain} from './powertrain.js';
-import {createAtmosphereSky,sampleAtmosphere,applyAtmosphere,WeatherTransition,WEATHER_MODES} from './atmosphere.js';
+import {createAtmosphereSky,sampleAtmosphere,applyAtmosphere,WeatherTransition,WEATHER_MODES,applyMarineFog} from './atmosphere.js';
 import {createRainField,updateRainField} from './rain.js';
 import {requestDetailedCar,setDetailedCarVisible,updateDetailedCar,disposeDetailedCar,detailedCarStatus} from './realcars.js';
 import {ReflectionEnvironment} from './lighting-real.js';
@@ -85,7 +85,7 @@ function lighting(visualDelta=0){
  if(fallback||!sky)return;
  applyAtmosphere(sky,state,{quality,timeSeconds:sim.simSeconds});
  scene.fog.color.setRGB(...state.colors.horizon);
- scene.fog.near=(quality==='low'?125:150)*state.fogNearFactor;scene.fog.far=(quality==='low'?560:1050)*state.fogFarFactor;
+ const marineDensity=applyMarineFog(scene.fog,state,quality,camera.position.y);if(world?.waterMat?.uniforms?.uMarineDensity)world.waterMat.uniforms.uMarineDensity.value=marineDensity;
  ambient.color.setRGB(...state.colors.ambient);ambient.groundColor.setRGB(...state.colors.ground);ambient.intensity=state.ambientIntensity;
  sun.color.setRGB(...state.colors.sun);sun.intensity=state.sunIntensity;keyLightDir.fromArray(state.keyDir);
  shadowDesired.set(sim.x,roadY(sim.z-8),sim.z-8);

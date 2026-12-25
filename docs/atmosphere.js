@@ -28,6 +28,30 @@ const CYCLE=['partly','overcast','rain','clearing','dry','clear','partly'];
 const segmentSeconds=75;
 function blendFields(a,b,t,keys){return Object.fromEntries(keys.map(k=>[k,lerp(a[k],b[k],t)]))}
 export const WEATHER_MODES=MODES;
+// High-only marine visibility. Cool low-altitude air carries condensed
+// droplets; clearer air aloft preserves the elevated coastal view. Keep
+// the existing scene Fog material/near-far contract and all Economy/clear
+// values exact. This is an analytic weather approximation, not simulation.
+export function applyMarineFog(fog,state,quality,eyeY){
+ const low=quality==='low';
+ fog.near=(low?125:150)*state.fogNearFactor;fog.far=(low?560:1050)*state.fogFarFactor;
+ const mist=clamp(Number.isFinite(state.mist)?state.mist:0);
+ const gate=quality==='high'?smooth(.20,.72,mist):0;
+ // A negative density is the exact pre-existing water-haze path.
+ if(gate<=0)return -1;
+ const height=Math.max(0,(Number.isFinite(eyeY)?eyeY:0)+11.6);
+ const scaleHeight=28+28*mist,h=height/scaleHeight,density=Math.exp(-h),local=gate*density;
+ // Maintain a close visibility floor even under heavy rain. All ordinary
+ // geometry still shares the same existing single fog shader and palette.
+ fog.near*=1-.38*local;fog.far*=1-.20*local;
+ // Analytic vertical density integrated from the eye to the flat ocean.
+ // This is uniform over the entire plane, so compute it once per frame
+ // not an extra per-pixel exponential or fullscreen pass.
+ const meanDensity=h===0?1:-Math.expm1(-h)/h;
+ const layered=.00090+.00095*mist+(.00025+.0030*mist)*meanDensity;
+ return lerp(.00090+.0022*mist,layered,gate);
+}
+
 export function sampleWeather(seconds=0,mode='changing'){
  const t=Number.isFinite(seconds)?Math.max(0,seconds):0;
  if(MODES.includes(mode)&&mode!=='changing')return {...CONDITIONS[mode],mode,wind:[.012,.0038]};
