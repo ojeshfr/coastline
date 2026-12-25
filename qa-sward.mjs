@@ -19,8 +19,8 @@ const url=new URL('./docs/world.js',import.meta.url);
 let source=fs.readFileSync(url,'utf8').replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g,(_,a,p,b)=>a+new URL(p,url).href+b).replaceAll('import.meta.url',JSON.stringify(url.href));
 const m=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {Batch,drawTerrain,landMaterial,roadX,terrainOffsets,cliffTag,rightCut};').toString('base64'));
 const material=m.landMaterial(createSwardUniforms()),shader={uniforms:{},vertexShader:T.ShaderLib.lambert.vertexShader,fragmentShader:T.ShaderLib.lambert.fragmentShader};material.onBeforeCompile(shader);
-assert.equal(material.customProgramCacheKey(),'coast-terrain-strata-9-sward-beds');for(const key of Object.keys(createSwardUniforms()))assert(key in shader.uniforms);
-assert(shader.vertexShader.includes('attribute vec2 coastSwardTag'));assert(shader.vertexShader.includes('vCoastSward=coastSwardTag'));
+assert.equal(material.customProgramCacheKey(),'coast-terrain-strata-10-sward-beds-habitat');for(const key of Object.keys(createSwardUniforms()))assert(key in shader.uniforms);
+assert(shader.vertexShader.includes('attribute vec3 coastSwardTag'));assert(shader.vertexShader.includes('vCoastSward=coastSwardTag'));
 for(const s of ['swardGrade(vec4 texel','swardStrength','uCoastSwardColor','uCoastSwardNormal','swardNormalStrength','#include <normal_fragment_maps>'])assert(shader.fragmentShader.includes(s));
 assert(shader.vertexShader.includes('varying float vSeaward;'));assert(shader.vertexShader.includes('vSeaward=step(vCoastP.x,25.*sin(seaZ/158.)'));
 for(const phrase of ['float seaFace=vSeaward*step(.001,vCoastCliff.x)','rockUV=vec2(p.z*.126+p.y*.034','cliffUV=vec2(p.z*.218+p.y*.019','if(seaFace>.5)diffuseColor.rgb=mix(diffuseColor.rgb,bedrock*slate,.39*cliffStrength)','overlapGate*(1.-step(.5,vSeaward))'])assert(shader.fragmentShader.includes(phrase),phrase);
@@ -33,8 +33,8 @@ for(const id of [-11,-10,-4,-3,-1,0])for(const mobile of [true,false]){
  const t={mobile,ground:new m.Batch(),road:new m.Batch()};m.drawTerrain(t,id*192,mobile);
  const g=t.ground.geo(),rd=t.road.geo();assert(!rd.getAttribute('coastSwardTag'));
  const sw=g.getAttribute('coastSwardTag');if(mobile)assert(!sw);else{
-  assert.equal(sw.count,g.getAttribute('position').count);const p=g.getAttribute('position'),cliff=g.getAttribute('coastCliffTag');
-  for(let i=0;i<sw.count;i++){const w=sw.getX(i),climate=sw.getY(i),o=p.getX(i)-m.roadX(p.getZ(i));assert(w>=0&&w<=1&&climate>=0&&climate<=1);if(o<=10.1999||cliff.getX(i)>.04501)assert.equal(w,0);tagged+=w>.01?1:0;vertices++;}
+  assert.equal(sw.count,g.getAttribute('position').count);assert.equal(sw.itemSize,3);const p=g.getAttribute('position'),cliff=g.getAttribute('coastCliffTag');
+  for(let i=0;i<sw.count;i++){const w=sw.getX(i),climate=sw.getY(i),o=p.getX(i)-m.roadX(p.getZ(i));assert(w>=0&&w<=1&&climate>=0&&climate<=1);assert.equal(sw.getZ(i),0);if(o<=10.1999||cliff.getX(i)>.04501)assert.equal(w,0);tagged+=w>.01?1:0;vertices++;}
  }
  g.dispose();rd.dispose();
 }
