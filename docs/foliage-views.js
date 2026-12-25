@@ -22,6 +22,6 @@ export class FoliageViews{
   },undefined,()=>{});}catch{/* baseline atlas remains active */}
  }
  sync(w){for(let i=0;i<6;i++){const m=w.foliage[i],hi=w.quality==='high'&&this.mat;m.material=hi?this.mat:w.foliageMat;m.geometry=hi?this.geometry[i]:(w.quality==='low'&&w.foliageLow[i]?w.foliageLow[i]:w.foliageHigh[i]);}}
- updateLight(sun,hemi,phase,direction){if(this.mat&&!this.ended)updateLeafResponse(this.light,sun,hemi,phase,direction);}
+ updateLight(sun,hemi,phase,direction,valley=null){if(this.mat&&!this.ended)updateLeafResponse(this.light,sun,hemi,phase,direction,valley);}
  dispose(){this.ended=true;for(const g of this.geometry)g.dispose();this.geometry=[];this.mat?.dispose();this.map?.dispose();this.mat=this.map=null;}
 }

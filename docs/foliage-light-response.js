@@ -6,11 +6,26 @@ const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
 const rgbValid=c=>!!c&&Number.isFinite(c.r+c.g+c.b)&&c.r>=0&&c.g>=0&&c.b>=0;
 export function createLeafResponse(){
- return {uCoastLeafSunDirection:{value:new T.Vector3(0,1,0)},uCoastLeafBounce:{value:new T.Color(0,0,0)},uCoastLeafTransmission:{value:new T.Color(0,0,0)}};
+ return {
+  uCoastLeafSunDirection:{value:new T.Vector3(0,1,0)},
+  uCoastLeafBounce:{value:new T.Color(0,0,0)},
+  uCoastLeafTransmission:{value:new T.Color(0,0,0)},
+  uCoastValleyHaze:{value:new T.Vector4(0,0,0,0)},
+  uCoastValleyHorizon:{value:new T.Color(.62,.72,.76)},
+  uCoastValleySun:{value:new T.Color(1,.95,.84)}
+ };
 }
-export function updateLeafResponse(u,sun,hemi,phase,direction){
+export function updateLeafResponse(u,sun,hemi,phase,direction,valley=null){
  const dir=u.uCoastLeafSunDirection.value,bounce=u.uCoastLeafBounce.value,transmit=u.uCoastLeafTransmission.value;
  bounce.setRGB(0,0,0);transmit.setRGB(0,0,0);
+ if(u.uCoastValleyHaze){
+  if(valley&&Number.isFinite(valley.mist+valley.cloud)){
+   const elev=.87*Math.sin((phase-.25)*Math.PI*2),day=smooth(-.10,.16,elev);
+   u.uCoastValleyHaze.value.set(clamp(valley.mist),clamp(valley.cloud),day,1);
+   if(valley.horizon?.isColor)u.uCoastValleyHorizon.value.copy(valley.horizon);
+   if(valley.sun?.isColor)u.uCoastValleySun.value.copy(valley.sun);
+  }else u.uCoastValleyHaze.value.set(0,0,0,0);
+ }
  if(!sun||!hemi||!rgbValid(sun.color)||!rgbValid(hemi.color)||!rgbValid(hemi.groundColor)||!Number.isFinite(sun.intensity+hemi.intensity+phase)||
  !direction||!Number.isFinite(direction.x+direction.y+direction.z)||direction.x*direction.x+direction.y*direction.y+direction.z*direction.z<1e-8)return;
  dir.copy(direction).normalize();
@@ -47,8 +62,13 @@ export function installLeafResponse(material,u){
  material.customProgramCacheKey=()=> 'coast-orthoview-leaf-response-v2-olive-lod';
  material.onBeforeCompile=s=>{
   Object.assign(s.uniforms,u);
-  s.vertexShader='uniform vec3 uCoastLeafSunDirection; varying float vCoastLeafBack;\n'+s.vertexShader;
+  s.vertexShader='uniform vec3 uCoastLeafSunDirection; varying float vCoastLeafBack; varying vec3 vCoastValleyWorld;\n'+s.vertexShader;
   s.vertexShader=s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+   vec4 coastValleyLocal=vec4(transformed,1.);
+   #ifdef USE_INSTANCING
+    coastValleyLocal=instanceMatrix*coastValleyLocal;
+   #endif
+   vCoastValleyWorld=(modelMatrix*coastValleyLocal).xyz;
    vec3 coastEye=-mvPosition.xyz;
    coastEye*=inversesqrt(max(dot(coastEye,coastEye),.000001));
    vec3 coastSunView=mat3(viewMatrix)*uCoastLeafSunDirection;
@@ -60,7 +80,7 @@ export function installLeafResponse(material,u){
     if(instanceColor.r<0.)gl_Position=vec4(2.,2.,2.,1.);
    #endif
   `);
-  s.fragmentShader='uniform vec3 uCoastLeafBounce,uCoastLeafTransmission; varying float vCoastLeafBack;\n'+s.fragmentShader;
+  s.fragmentShader='uniform vec3 uCoastLeafBounce,uCoastLeafTransmission,uCoastValleyHorizon,uCoastValleySun,uCoastLeafSunDirection; uniform vec4 uCoastValleyHaze; varying float vCoastLeafBack; varying vec3 vCoastValleyWorld;\n'+s.fragmentShader;
   s.fragmentShader=s.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
    #ifdef USE_MAP
     // The original sampledDiffuseColor is from the existing map_fragment.
@@ -75,6 +95,24 @@ export function installLeafResponse(material,u){
     diffuseColor.rgb*=vec3(1.0)+coastLeafMask*coastLeafShade*coastLeafEdge*
         (uCoastLeafBounce+vCoastLeafBack*uCoastLeafTransmission);
    #endif
+  `);
+  s.fragmentShader=s.fragmentShader.replace('#include <tonemapping_fragment>',`
+   if(uCoastValleyHaze.w>.5){
+    float cvU=mod(-vCoastValleyWorld.z/192.,18.);
+    if(cvU>8.90&&cvU<12.22){
+     float cvW=smoothstep(8.90,9.65,cvU)*(1.-smoothstep(11.68,12.22,cvU));
+     vec3 cvRay=vCoastValleyWorld-cameraPosition;float cvD=length(cvRay);
+     if(cvD>30.){
+      float cvFade=smoothstep(30.,190.,cvD)*cvW;
+      float cvAmt=clamp((.12+.22*uCoastValleyHaze.x)*cvFade,0.,.32);
+      vec3 cvMist=mix(uCoastValleyHorizon,uCoastValleyHorizon*vec3(.82,.94,.91),.62);
+      float cvFwd=pow(max(dot(cvRay/cvD,uCoastLeafSunDirection),0.),6.)*(1.-.72*uCoastValleyHaze.y)*uCoastValleyHaze.z;
+      cvMist+=uCoastValleySun*cvFwd*.15;
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,cvMist,cvAmt);
+     }
+    }
+   }
+   #include <tonemapping_fragment>
   `);
  };
 }

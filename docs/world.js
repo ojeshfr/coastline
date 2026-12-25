@@ -13,7 +13,34 @@ import {coastalCandidates,createStemIndex} from './coastal-planting.js';
 import { VergeDetail } from './verge-detail.js';
 import {setCanopyLight} from './canopy-light.js';
 import { coastRegion, regionalTerraceHeight,regionalTerrainColor,regionalTree,terraceBreaks } from './coast-regions.js';
-import { woodlandPocket, woodlandHeight, woodlandColor, woodlandStand } from './woodland-pocket.js';
+import { woodlandPocket, woodlandCorridor, woodlandHeight, woodlandColor, woodlandStand, woodlandEnclosureCandidates } from './woodland-pocket.js';
+// Shared bounded directional woodland-valley GLSL (zero texture fetches, exits
+// immediately outside u in [8.90, 12.22]). High desktop materials only.
+const WOOD_VALLEY_GLSL=`
+float coastWoodCorridor(float z){
+ float u=mod(-z/192.,18.);
+ if(u<8.90||u>12.22)return 0.;
+ return smoothstep(8.90,9.65,u)*(1.-smoothstep(11.68,12.22,u));
+}
+float coastWoodDapple(vec2 p,vec3 sunDir){
+ vec2 sp=p-sunDir.xz*(8.0/max(sunDir.y,.28));
+ float a=.5+.5*sin(sp.x*.19+sp.y*.13+.7*sin(sp.y*.063));
+ float b=.5+.5*cos(sp.x*.31-sp.y*.23+.9*sin(sp.x*.091+.6));
+ float c=.5+.5*sin(sp.x*.085+sp.y*.052+1.4);
+ return smoothstep(.28,.82,.42*a+.36*b+.22*c);
+}
+vec3 coastWoodHaze(vec3 base,vec3 worldPos,vec3 horizon,vec3 sunCol,vec3 sunDir,float mist,float cloud){
+ float w=coastWoodCorridor(worldPos.z);if(w<=.001)return base;
+ vec3 ray=worldPos-cameraPosition;float d=length(ray);if(d<28.)return base;
+ vec3 dir=ray/d;float day=smoothstep(-.08,.18,sunDir.y);
+ float fade=smoothstep(28.,185.,d)*w;
+ float density=clamp((.12+.22*mist)*fade,0.,.34);
+ vec3 coolMist=mix(horizon,horizon*vec3(.82,.94,.91),.62);
+ float fwd=pow(max(dot(dir,sunDir),0.),6.)*(1.-.72*cloud)*day;
+ coolMist+=sunCol*fwd*.16;
+ return mix(base,coolMist,density);
+}
+`;
 import {createWayfindingAtlas,regionEntry,regionAtlasUV,planHarbourEntrySign} from './wayfinding.js';
 import { CottageHero, planCottageSite, appendCottageFooting, arrangeCottageIndices } from './cottage-hero.js';
 import { LighthouseHero, planBeacon, moveBeaconIndices } from './lighthouse-hero.js';
@@ -160,7 +187,7 @@ function cliffTag(o,z,cut,row=null){
 }
 const highCutStone=tint(0x988c79),highCutMoss=tint(0x66764d),highShoulder=tint(0x657a44),chalkStone=tint(0xb9b2a0);
 function terrainAppearance(o,z,y,mobile,cut,tag,row=null){
- const old=landColor(o,z,y,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z);let base=mobile?old:regionalTerrainColor(o,z,y,old,noise,village);if(!mobile&&o>8.8&&o<105&&(row?row.wood:woodlandPocket(z,village,bridge))>.00001){const slope=Math.abs(terrainHeight(o+.50,z,false,cut,row)-terrainHeight(o-.50,z,false,cut,row));base=woodlandColor(o,z,y,base,noise,slope,village,bridge);}if(!mobile&&o<0&&tag[0]>.001){
+ const old=landColor(o,z,y,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z);let base=mobile?old:regionalTerrainColor(o,z,y,old,noise,village);const woodAmt=row?Math.max(row.wood,row.corridor||0):Math.max(woodlandPocket(z,village,bridge),woodlandCorridor(z,village,bridge));if(!mobile&&Math.abs(o)>8.25&&Math.abs(o)<105&&woodAmt>.00001){const slope=Math.abs(terrainHeight(o+.50,z,false,cut,row)-terrainHeight(o-.50,z,false,cut,row));base=woodlandColor(o,z,y,base,noise,slope,village,bridge);}if(!mobile&&o<0&&tag[0]>.001){
   const limestone=blend(highCutStone,chalkStone,.48+.20*Math.sin(z*.042+y*.48));
   const tidal=1-sm(WATER+.4,WATER+3.1,y),weathered=blend(limestone,highCutMoss,clamp(tag[1]*.55+.22*tidal,0,.65));
   return blend(base,mult(weathered,.91+.11*Math.sin(y*.68+z*.041)),tag[0]*.86);
@@ -250,6 +277,7 @@ function wetRoadMaterial(roadMap,uniforms,retroUniforms){
   s.fragmentShader=`varying vec3 vWetWorld; varying vec2 vWetUv;
 uniform float uRoadWetness,uRoadRain,uRoadMist,uRoadCloud,uRoadTime;
 uniform vec3 uRoadSkyHorizon,uRoadSkyZenith,uRoadSkySun,uRoadSunDir;
+${WOOD_VALLEY_GLSL}
 float roadWetHash(vec2 p){p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
 float roadWetNoise(vec2 p){
  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -284,6 +312,13 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
  float wetDark=1.-wetFilm*mix(.34,.105,wetPaint)-wetPuddle*mix(.17,.045,wetPaint);
  diffuseColor.rgb*=wetDark;
  // WET-MASK-END
+ float roadWood=coastWoodCorridor(wetZ);
+ if(roadWood>.001){
+  float rSunOpen=smoothstep(.05,.28,uRoadSunDir.y)*(1.-.82*uRoadCloud);
+  float rGap=coastWoodDapple(vWetWorld.xz,uRoadSunDir);
+  vec3 rCanopyTint=mix(vec3(.66,.71,.69),vec3(1.07,1.03,.91),rGap);
+  diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.82,.85,.84),rCanopyTint,rSunOpen),roadWood*.82);
+ }
  ${dryRoadWearGLSL}
 `);
   s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
@@ -336,6 +371,7 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
     outgoingLight+=sky*fres*(wetFilm*.18+wetPuddle*.50);
   #endif
   #include <opaque_fragment>
+  gl_FragColor.rgb=coastWoodHaze(gl_FragColor.rgb,vWetWorld,uRoadSkyHorizon,uRoadSkySun,uRoadSunDir,uRoadMist,uRoadCloud);
   `);
   addRoadRetro(s,retroUniforms,'vWetWorld','vWetUv');
  };
@@ -343,7 +379,7 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});
-m.onBeforeCompile=s=>{Object.assign(s.uniforms,uniforms);s.vertexShader='attribute vec2 coastCliffTag; attribute vec2 coastBedTag; attribute vec2 coastFloorTag; attribute vec3 coastSwardTag; varying vec2 vCoastCliff,vCoastFloor,vCoastBed; varying vec3 vCoastSward; varying vec3 vCoastP; varying float vSeaward;\n'+s.vertexShader;s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastP = (modelMatrix * vec4(transformed,1.)).xyz; vCoastCliff=coastCliffTag; vCoastBed=coastBedTag; vCoastFloor=coastFloorTag; vCoastSward=coastSwardTag; float seaZ=vCoastP.z; vSeaward=step(vCoastP.x,25.*sin(seaZ/158.)+10.*sin(seaZ/73.)+65.*sin(seaZ/530.));');s.fragmentShader='varying vec3 vCoastP; varying vec2 vCoastCliff,vCoastFloor,vCoastBed; varying vec3 vCoastSward; varying float vSeaward; uniform sampler2D uCoastRock,uCoastGround,uCoastCliffAlbedo,uCoastCliffNormal,uCoastForest,uCoastMineral,uCoastForestNormal,uCoastMineralNormal,uCoastSwardColor,uCoastSwardNormal; uniform float uCoastPhotoMix,uCoastCliffMix,uCoastFloorMix,uCoastSwardMix;\n'+SWARD_GLSL+s.fragmentShader;s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+m.onBeforeCompile=s=>{Object.assign(s.uniforms,{uWoodMist:{value:0},uWoodCloud:{value:0},uWoodSunDir:{value:new THREE.Vector3(-.65,.67,-.36).normalize()},uWoodHorizon:{value:new THREE.Color(0xc5d8de)},uWoodSun:{value:new THREE.Color(0xfff4dc)}},uniforms);s.vertexShader='attribute vec2 coastCliffTag; attribute vec2 coastBedTag; attribute vec2 coastFloorTag; attribute vec3 coastSwardTag; varying vec2 vCoastCliff,vCoastFloor,vCoastBed; varying vec3 vCoastSward; varying vec3 vCoastP; varying float vSeaward;\n'+s.vertexShader;s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastP = (modelMatrix * vec4(transformed,1.)).xyz; vCoastCliff=coastCliffTag; vCoastBed=coastBedTag; vCoastFloor=coastFloorTag; vCoastSward=coastSwardTag; float seaZ=vCoastP.z; vSeaward=step(vCoastP.x,25.*sin(seaZ/158.)+10.*sin(seaZ/73.)+65.*sin(seaZ/530.));');s.fragmentShader='varying vec3 vCoastP; varying vec2 vCoastCliff,vCoastFloor,vCoastBed; varying vec3 vCoastSward; varying float vSeaward; uniform sampler2D uCoastRock,uCoastGround,uCoastCliffAlbedo,uCoastCliffNormal,uCoastForest,uCoastMineral,uCoastForestNormal,uCoastMineralNormal,uCoastSwardColor,uCoastSwardNormal; uniform float uCoastPhotoMix,uCoastCliffMix,uCoastFloorMix,uCoastSwardMix,uWoodMist,uWoodCloud; uniform vec3 uWoodSunDir,uWoodHorizon,uWoodSun;\n'+WOOD_VALLEY_GLSL+SWARD_GLSL+s.fragmentShader;s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
 vec3 au=abs(normalize(cross(dFdx(vCoastP),dFdy(vCoastP))));
  float seaFace=vSeaward*step(.001,vCoastCliff.x);
 float distCoast=length(cameraPosition-vCoastP);
@@ -459,6 +495,19 @@ if(cliffStrength>.007){
  diffuseColor.rgb=mix(diffuseColor.rgb,bedrock*slate,cliffStrength*.90);
  if(seaFace>.5)diffuseColor.rgb=mix(diffuseColor.rgb,bedrock*slate,.39*cliffStrength);
 }
+// Shaded woodland humus/moss deepening and sun-oriented canopy dapple.
+// Strictly gated to the woodland corridor; leaves every other region untouched.
+float woodFloorMask=coastWoodCorridor(vCoastP.z)*(1.-smoothstep(.002,.08,vCoastCliff.x))*smoothstep(.35,.82,au.y);
+if(woodFloorMask>.001){
+ float wSunOpen=smoothstep(.05,.28,uWoodSunDir.y)*(1.-.82*uWoodCloud);
+ float wGap=coastWoodDapple(vCoastP.xz,uWoodSunDir);
+ vec3 wShade=mix(vec3(.56,.63,.55),vec3(1.12,1.06,.78),wGap);
+ diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.70,.75,.68),wShade,wSunOpen),woodFloorMask*.90);
+}
+`);
+s.fragmentShader=s.fragmentShader.replace('#include <tonemapping_fragment>',`
+ gl_FragColor.rgb=coastWoodHaze(gl_FragColor.rgb,vCoastP,uWoodHorizon,uWoodSun,uWoodSunDir,uWoodMist,uWoodCloud);
+ #include <tonemapping_fragment>
 `);
 s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
  // Derivative tangent frame in view space (same GL convention as source).
@@ -1057,7 +1106,7 @@ function terrainRow(z,rx){
  const bridge=bridgeWeight(z),village=scenicWeight(z,'village',43,75);
  return {rx,roadY:roadY(z),bridge,village,look:lookoutWeight(z),edge:cliffEdge(z),beach:beachWidth(z),
   baseToe:10.5+8*noise(z*.006,1,73),escarp:3+15*Math.pow(noise(z*.011,3,79),2),
-  damp:.42+.22*Math.sin(z*.0015+1),region:coastRegion(z),wood:woodlandPocket(z,village,bridge)};
+  damp:.42+.22*Math.sin(z*.0015+1),region:coastRegion(z),wood:woodlandPocket(z,village,bridge),corridor:woodlandCorridor(z,village,bridge)};
 }
 function drawTerrain(tile,z0,mobile=false){
  const land=tile.ground,road=tile.road,count=mobile?16:96;
@@ -1081,7 +1130,7 @@ function drawTerrain(tile,z0,mobile=false){
     // physically recessed habitat rather than painting every hillside.
     const safe=sm(7.55,8.3,k)*sm(WATER+.2,WATER+1.3,vy)*(1-sm(.01,.16,bridge));
     const gravel=safe*(1-sm(9.25+1.05*coarse,11.35+1.65*coarse,k))*(.58+.42*patch)*(.72+.28*c.exposure);
-    const forest=o>0?row.wood*sm(9.65,14.4,o)*(1-sm(58,105,o))*(.72+.28*patch):0;
+    const forest=o>0?Math.max(row.wood,row.corridor)*sm(9.65,14.4,o)*(1-sm(58,105,o))*(.72+.28*patch):0;
     land.floor.push(clamp(forest,0,1),clamp(gravel,0,1));
     land.sward.push(...swardTag(o,vy,WATER,c,bridge,row.village,tag[0],coarse,patch));
    }
@@ -1345,6 +1394,56 @@ if(!mobile&&tile.landmarkGroves?.groups?.length)tile.successionCover=successionP
  allowed:(o,z)=>!reservedScenery(o,z)
 });
 if(!mobile){const habitat=refineWoodlandSubstrate(tile,z0,roadX,WATER,(o,z)=>!reservedScenery(o,z));if(habitat)tile.woodlandSubstrate=habitat;}
+// Bilateral tall woodland enclosure, dark undergrowth and mossy boulders near
+// the guardrail/bank toe. Stored separately and appended after appendGrovePool
+// so existing hero olive & hero hazel pool indices remain byte-for-byte intact.
+if(!mobile){
+ const enc=woodlandEnclosureCandidates(id,z0,h2,z=>woodlandCorridor(z,scenicWeight(z,'village',43,75),bridgeWeight(z)),cliffEdge);
+ if(enc.canopy.length||enc.understory.length||enc.rocks.length){
+  const validBase=(o,z,pad)=>{
+   if(reservedScenery(o,z)||bridgeWeight(z)>=.08||scenicWeight(z,'village',43,75)>=.12)return false;
+   if(Math.abs(o)-pad<8.55)return false;
+   const r=tile.retainingSite;if(r&&z+pad>=r.start&&z-pad<=r.end&&Math.abs(o-r.off)<pad+.88)return false;
+   return true;
+  };
+  const canopy=[],understory=[],wRocks=[];
+  for(const c of enc.canopy){
+   if(!validBase(c.o,c.z,c.w*.52))continue;
+   if(c.o<0&&c.o<-cliffEdge(c.z)+1.05)continue;
+   const x=roadX(c.z)+c.o,y=tileSurface(tile,z0,x,c.z);
+   if(!Number.isFinite(y)||y<=WATER+.55)continue;
+   const dx=(tileSurface(tile,z0,x+.55,c.z)-tileSurface(tile,z0,x-.55,c.z))/1.1;
+   const dz=(tileSurface(tile,z0,x,c.z+.55)-tileSurface(tile,z0,x,c.z-.55))/1.1;
+   if(dx*dx+dz*dz>.96*.96)continue;
+   if(harbourZone&&overlapsReserve(harbourZone,x-c.w*.5,x+c.w*.5,c.z-c.w*.5,c.z+c.w*.5))continue;
+   canopy.push([c.slot,x,y-.05,c.z,c.w,c.h,c.yaw,c.k]);
+  }
+  for(const u of enc.understory){
+   if(!validBase(u.o,u.z,u.w*.52))continue;
+   if(u.o<0&&u.o<-cliffEdge(u.z)+.70)continue;
+   const x=roadX(u.z)+u.o,y=tileSurface(tile,z0,x,u.z);
+   if(!Number.isFinite(y)||y<=WATER+.55)continue;
+   const dx=(tileSurface(tile,z0,x+.45,u.z)-tileSurface(tile,z0,x-.45,u.z))/.9;
+   const dz=(tileSurface(tile,z0,x,u.z+.45)-tileSurface(tile,z0,x,u.z-.45))/.9;
+   if(dx*dx+dz*dz>1.22*1.22)continue;
+   understory.push([u.slot,x,y-.045,u.z,u.w,u.h,u.yaw,u.k]);
+  }
+  for(const r of enc.rocks){
+   const pad=1.25*Math.max(r.rx,r.rz);
+   if(!validBase(r.o,r.z,pad))continue;
+   if(r.o<0&&r.o<-cliffEdge(r.z)+1.0)continue;
+   const x=roadX(r.z)+r.o,y=tileSurface(tile,z0,x,r.z);
+   if(!Number.isFinite(y)||y<=WATER+.55)continue;
+   const dx=(tileSurface(tile,z0,x+.55,r.z)-tileSurface(tile,z0,x-.55,r.z))/1.1;
+   if(Math.abs(dx)>1.15)continue;
+   if(harbourZone&&overlapsReserve(harbourZone,x-pad,x+pad,r.z-pad,r.z+pad))continue;
+   wRocks.push([x,y-.26*r.ry,r.z,r.rx,r.ry,r.rz,r.yaw,r.tilt,r.rgb]);
+  }
+  if(canopy.length)tile.woodlandCanopy=canopy;
+  if(understory.length)tile.woodlandUnderstory=understory;
+  if(wRocks.length)tile.woodlandRocks=wRocks;
+ }
+}
 tile.heroes=heroSites(tile,z0);
 if(!mobile&&id===-4&&tile.feature===''){const ctx={id,roadX,roadY,surface:props.surface,rightCut,cliffEdge,reservedScenery,plants:tile.plants,cover:tile.groundcover,rocks:tile.rocks,heroes:tile.heroes};const gallery=planRockfallGallery(props,ctx);if(gallery)tile.rockfallGallery=addRockfallGallery(props,gallery,{...ctx,tint,mult});}
 mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:w.landMat);mesh(tile.road,w.roadMat);mesh(tile.prop,mobile?w.propMat:w.propMatHigh);mesh(tile.sign,mobile?w.signMat:w.signMatHigh);delete tile.ground;delete tile.road;delete tile.prop;delete tile.sign;return tile;}
@@ -1358,6 +1457,7 @@ export class World{
  this.roadMap=asphalt();this.foliageMap=floraAtlas();this.signMap=signTexture();this.signMapHigh=quality==='high'?createWayfindingAtlas(makeCanvas):null;
  this._roadWetUniforms={uRoadWetness:{value:0},uRoadRain:{value:0},uRoadMist:{value:0},uRoadCloud:{value:0},uRoadTime:{value:0},
    uRoadSkyHorizon:{value:new THREE.Color(0xd0e6ee)},uRoadSkyZenith:{value:new THREE.Color(0x4d90c3)},uRoadSkySun:{value:new THREE.Color(0xfff3dc)},uRoadSunDir:{value:new THREE.Vector3(-.65,.67,-.36).normalize()}};
+ Object.assign(this._photoUniforms,{uWoodMist:this._roadWetUniforms.uRoadMist,uWoodCloud:this._roadWetUniforms.uRoadCloud,uWoodSunDir:this._roadWetUniforms.uRoadSunDir,uWoodHorizon:this._roadWetUniforms.uRoadSkyHorizon,uWoodSun:this._roadWetUniforms.uRoadSkySun});
  this._roadRetroUniforms={uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0}};
  const coastWater=createCoastalWater(this._roadWetUniforms);this.foamMat=coastWater.surf;this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this.landMatLow=new THREE.MeshLambertMaterial({vertexColors:true});this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.propMatHigh=masonryMaterial(this._masonryUniforms,this._photoUniforms,this._houseUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});this.signMatHigh=new THREE.MeshLambertMaterial({map:this.signMapHigh,color:this.signMapHigh?0xffffff:0x315846,side:THREE.DoubleSide});
  this.foliageMat=new THREE.MeshBasicMaterial({map:this.foliageMap,side:THREE.DoubleSide,alphaTest:.43,color:this.foliageMap?0xffffff:0x55684a});this.foliageMat.forceSinglePass=true;
@@ -1626,7 +1726,22 @@ export class World{
    this.obj.position.set(x,y,z0);this.obj.rotation.set(0,a,0);this.obj.scale.set(w,h,w);this.obj.updateMatrix();m.setMatrixAt(m.count,this.obj.matrix);this.col.setRGB(k,k*.994,k*.981);m.setColorAt(m.count++,this.col);if(olive?.plantIndex===j)this._oliveHero.register(olive,m.count-1);}
    for(let ri=0;ri<t.rocks.length;ri++){if(mobile&&(d>1||ri%4!==0))continue;const [x,y,zz,w,h,len,a,q]=t.rocks[ri],m=this.rocks;this.obj.position.set(x,y,zz);this.obj.rotation.set(q*.36,a,q*.27);this.obj.scale.set(w,h,len);this.obj.updateMatrix();m.setMatrixAt(m.count++,this.obj.matrix);}
  }
- appendGrovePool(this,id);this._hazelNear.collect();
+ appendGrovePool(this,id);
+ // Keep baseline rock instances untinted if instanceColor has been allocated.
+ if(this.rocks.instanceColor){this.col.setRGB(1,1,1);for(let i=0;i<this.rocks.count;i++)this.rocks.setColorAt(i,this.col);}
+ if(!mobile){
+  for(let d=0;d<=3;d++)for(const tileId of d===0?[id]:[id-d,id+d]){
+   const t=this.tiles.get(tileId);if(!t||t.mobile)continue;
+   if(t.woodlandCanopy)for(const [s,x,y,z0,w,h,a,k] of t.woodlandCanopy){const m=this.foliage[s];if(!m||m.count>=m.instanceMatrix.count)continue;this.obj.position.set(x,y,z0);this.obj.rotation.set(0,a,0);this.obj.scale.set(w,h,w);this.obj.updateMatrix();m.setMatrixAt(m.count,this.obj.matrix);this.col.setRGB(k,k*.994,k*.981);m.setColorAt(m.count++,this.col);}
+   if(d<=2&&t.woodlandUnderstory)for(const [s,x,y,z0,w,h,a,k] of t.woodlandUnderstory){const m=this.foliage[s];if(!m||m.count>=m.instanceMatrix.count)continue;this.obj.position.set(x,y,z0);this.obj.rotation.set(0,a,0);this.obj.scale.set(w,h,w);this.obj.updateMatrix();m.setMatrixAt(m.count,this.obj.matrix);this.col.setRGB(k,k*.994,k*.981);m.setColorAt(m.count++,this.col);}
+   if(d<=2&&t.woodlandRocks){
+    if(!this.rocks.instanceColor){this.col.setRGB(1,1,1);for(let i=0;i<this.rocks.count;i++)this.rocks.setColorAt(i,this.col);}
+    for(const [x,y,zz,rx,ry,rz,a,q,rgb] of t.woodlandRocks){if(this.rocks.count>=this.rocks.instanceMatrix.count)break;this.obj.position.set(x,y,zz);this.obj.rotation.set(q*.32,a,q*.24);this.obj.scale.set(rx,ry,rz);this.obj.updateMatrix();this.rocks.setMatrixAt(this.rocks.count,this.obj.matrix);this.col.setRGB(rgb[0],rgb[1],rgb[2]);this.rocks.setColorAt(this.rocks.count++,this.col);}
+   }
+  }
+ }
+ if(this.rocks.instanceColor)this.rocks.instanceColor.needsUpdate=true;
+ this._hazelNear.collect();
  for(const m of this.foliage){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}this.rocks.instanceMatrix.needsUpdate=true;this.zone=id;this.facing=facing;this._tilesPending=pending;this._groundCover.refill(this,id);this._refreshHeroes();this._crags.sync(id);
  }
  update(z,dt=0,phase=.57,facing=1){if(!Number.isFinite(z))z=0;if(!Number.isFinite(dt))dt=0;if(!Number.isFinite(phase))phase=.57;facing=facing<0?-1:1;
@@ -1660,7 +1775,7 @@ export class World{
  const sun=this.sun;let light=1;if(sun){u.uSun.value.copy(sun.position).sub(sun.target.position).normalize();light=clamp(.25+.36*Math.max(sun.intensity,0),.28,1.12);}u.uDay.value=light;this.foamMat.uniforms.uTime.value=this.elapsed;this.foamMat.uniforms.uDay.value=light;
  if(this.quality==='high'&&(!this._canopyHemi||!this._canopyHemi.parent))this._canopyHemi=this.scene.children.find(o=>o.isHemisphereLight)||null;
  setCanopyLight(this.foliageMat.color,sun,this._canopyHemi,light,this.quality==='high');
- if(this.quality==='high')this._foliageViews.updateLight(sun,this._canopyHemi,phase,u.uSun.value);
+ if(this.quality==='high')this._foliageViews.updateLight(sun,this._canopyHemi,phase,u.uSun.value,{mist:this._weather.mist,cloud:this._weather.cloudCover,horizon:this.scene.fog?.color,sun:this._roadWetUniforms?.uRoadSkySun?.value});
  if(this.quality==='low')this.waterMatLow.color.setScalar(clamp(light*.84,.22,.93));
  }
  dispose(){if(this._disposed)return;this._disposed=true;this._oliveHero.dispose();this._hazelNear.dispose();this._foliageViews.sync({...this,quality:'low'});this._foliageViews.dispose();this._groundCover.dispose(this);this._cottage.dispose();this._beacon.dispose();this._yacht.dispose();this._crags.dispose();this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
