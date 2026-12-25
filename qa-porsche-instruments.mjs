@@ -9,6 +9,7 @@ import { CAR_TYPES, createCar } from './docs/cars.js';
 import { Powertrain, POWERTRAIN_PROFILES } from './docs/powertrain.js';
 import { stepSpeed } from './docs/driving.js';
 import { resolveHudPresentation } from './docs/hud-v8.js';
+import { roadX, roadSlope, roadMetric } from './docs/road.js';
 import {
   PORSCHE_PREVIEW_ASSET,
   canUsePorschePreview,
@@ -867,7 +868,8 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
   assert.equal(detail.instruments.rightClusterPaintCount, baseRightPaints);
   assert.equal(detail.instruments.meshes.every(m => !m.visible), true);
 
-  // Entering active High cockpit paints immediately with exact 73.6 -> 74 km/h telemetry.
+  // Entering active High cockpit without route coordinates shows honest
+  // unavailable state on the center screen (never a synthetic route).
   const targetMs = 73.6 / 3.6;
   pt.reset(apexDef, targetMs);
   const tx74 = pt.telemetry(targetMs);
@@ -886,6 +888,38 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
     active: true,
     quality: 'high',
   });
+  assert.ok(centerCanvas.texts.some(t => t.text === 'NAVIGATION UNAVAILABLE'), 'missing coords must show navigation unavailable');
+  assert.ok(centerCanvas.texts.some(t => t.text === 'AWAITING POSITION'));
+  assert.equal(detail.instruments.navModel, null, 'missing coords must not synthesize a route');
+
+  // Supplying real coordinates switches the center display to the live route map
+  // alongside compact speed/gear/trip readout.
+  const testZ = 0;
+  const testX = roadX(testZ) + 5.25;
+  const testHeading = Math.atan(roadSlope(testZ));
+  updatePorschePreviewInstruments(detail, {
+    speed: targetMs,
+    gear: tx74.gear,
+    rpm: tx74.rpm,
+    redline: tx74.redline,
+    shifting: tx74.shifting,
+    throttle: 0.65,
+    distance: 1420,
+    driveMode: 'freeroam',
+    weatherLabel: 'Clear',
+    x: testX,
+    z: testZ,
+    heading: testHeading,
+    freeRoam: true,
+    reversing: false,
+    roadX,
+    roadMetric,
+    phase: 0.5,
+    dt: 1 / 60,
+    forceDisplay: true,
+    active: true,
+    quality: 'high',
+  });
   const painted74 = getPorschePreviewPaintedReadout(detail);
   assert.ok(painted74);
   assert.equal(painted74.kmh, 74);
@@ -894,9 +928,10 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
   assert.equal(painted74.rpmSource, 'supplied');
   assert.ok(gaugeCanvas.texts.some(t => t.text === '74'), 'gauge must render live 74 km/h');
   assert.ok(gaugeCanvas.texts.some(t => t.text === String(tx74.gear)), 'gauge must render live gear ' + tx74.gear);
-  assert.ok(centerCanvas.texts.some(t => t.text === '74'), 'center must render live 74 km/h');
-  assert.ok(centerCanvas.texts.some(t => t.text === String(tx74.gear)), 'center must render live gear');
-  assert.ok(centerCanvas.texts.some(t => t.text === String(Math.round(tx74.rpm))), 'center must render live RPM');
+  assert.ok(centerCanvas.texts.some(t => t.text === '74'), 'center companion strip must render live 74 km/h');
+  assert.ok(centerCanvas.texts.some(t => t.text === String(tx74.gear)), 'center companion strip must render live gear');
+  assert.ok(centerCanvas.texts.some(t => t.text === '100 m'), 'center nav map must render real scale mark');
+  assert.ok(!centerCanvas.texts.some(t => t.text === 'NAVIGATION UNAVAILABLE'), 'valid coords must render live map');
   assert.ok(centerCanvas.texts.some(t => t.text === 'FREE ROAM'), 'center must render real drive mode');
   assert.ok(centerCanvas.texts.some(t => t.text === 'CLEAR'), 'center must render real weather label');
   assert.ok(centerCanvas.texts.some(t => t.text === '1.42 KM'), 'center must render real trip km');
@@ -908,15 +943,15 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
   assert.ok(rightCanvas.texts.some(t => t.text === '1.42 KM'), 'right cluster must render real trip km');
   assert.equal(detail.instruments.meshes.every(m => m.visible), true);
 
-  // Confirm zero fake fuel/temp/GPS/map telemetry anywhere on any painted canvas.
-  const forbiddenRe = /\b(FUEL|OIL|TEMP|COOLANT|PSI|TPMS|BOOST|GPS|MAP|NAV|ETA|CLOCK|LAP|VOLT|BATT)\b/i;
+  // Confirm zero fake fuel/temp/GPS/ETA/street/POI telemetry anywhere on any painted canvas.
+  const forbiddenRe = /\b(FUEL|OIL|TEMP|COOLANT|PSI|TPMS|BOOST|GPS|ETA|CLOCK|LAP|VOLT|BATT|STREET|AVE|BLVD|HWY|POI)\b/i;
   for (const c of created) {
     for (const item of c.texts) {
       assert.ok(!forbiddenRe.test(item.text), 'forbidden fake telemetry label rendered: ' + item.text);
     }
   }
 
-  // Unchanged telemetry produces zero extra canvas redraws or texture uploads across all 4 panels.
+  // Unchanged telemetry and coordinates produce zero extra canvas redraws or texture uploads across all 4 panels.
   const paintsAfter74 = detail.instruments.paintCount;
   const screenAfter74 = detail.instruments.screenPaintCount;
   const leftAfter74 = detail.instruments.leftClusterPaintCount;
@@ -931,6 +966,13 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
       distance: 1420,
       driveMode: 'freeroam',
       weatherLabel: 'Clear',
+      x: testX,
+      z: testZ,
+      heading: testHeading,
+      freeRoam: true,
+      reversing: false,
+      roadX,
+      roadMetric,
       phase: 0.5,
       dt: 1 / 60,
       active: true,
@@ -943,12 +985,21 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
   assert.equal(detail.instruments.rightClusterPaintCount, rightAfter74, 'stationary right cluster must not re-upload');
 
   // Reverse and neutral readouts match HUD semantics.
-  updatePorschePreviewInstruments(detail, { speed: 2.5, gear: 'R', rpm: 1400, dt: 0.1, forceDisplay: true, active: true, quality: 'high' });
+  updatePorschePreviewInstruments(detail, {
+    speed: 2.5, gear: 'R', rpm: 1400,
+    x: testX, z: testZ, heading: testHeading, freeRoam: true, reversing: true, roadX, roadMetric,
+    dt: 0.1, forceDisplay: true, active: true, quality: 'high',
+  });
   assert.equal(getPorschePreviewPaintedReadout(detail).gear, 'R');
   assert.ok(gaugeCanvas.texts.some(t => t.text === 'R'));
   assert.ok(centerCanvas.texts.some(t => t.text === 'R'));
+  assert.ok(centerCanvas.texts.some(t => t.text === 'REV'));
   assert.ok(rightCanvas.texts.some(t => t.text === 'R'));
-  updatePorschePreviewInstruments(detail, { speed: 0, gear: 'N', rpm: POWERTRAIN_PROFILES.apex.idle, dt: 0.1, forceDisplay: true, active: true, quality: 'high' });
+  updatePorschePreviewInstruments(detail, {
+    speed: 0, gear: 'N', rpm: POWERTRAIN_PROFILES.apex.idle,
+    x: testX, z: testZ, heading: testHeading, freeRoam: true, reversing: false, roadX, roadMetric,
+    dt: 0.1, forceDisplay: true, active: true, quality: 'high',
+  });
   assert.equal(getPorschePreviewPaintedReadout(detail).gear, 'N');
   assert.equal(getPorschePreviewPaintedReadout(detail).kmh, 0);
 
@@ -956,6 +1007,7 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
   pt.reset(apexDef, 0);
   let v = 0;
   let dist = 0;
+  let simZ = 0;
   let lastGas = 1;
   const startPaints = detail.instruments.paintCount;
   const startScreenPaints = detail.instruments.screenPaintCount;
@@ -967,6 +1019,7 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
     lastGas = gas;
     v = stepSpeed(apexDef, v, gas, 0, 1 / 60);
     dist += v / 60;
+    simZ -= (v / 60) / roadMetric(simZ);
     const tx = pt.telemetry(v);
     updatePorschePreviewInstruments(detail, {
       speed: v,
@@ -978,6 +1031,13 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
       distance: dist,
       driveMode: 'freeroam',
       weatherLabel: 'Clear',
+      x: roadX(simZ) + 5.25,
+      z: simZ,
+      heading: Math.atan(roadSlope(simZ)),
+      freeRoam: true,
+      reversing: false,
+      roadX,
+      roadMetric,
       phase: 0.5,
       dt: 1 / 60,
       active: true,
@@ -1003,6 +1063,8 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
   // Night backlight adaptation smoothly dims ALL 4 materials without redrawing any canvas.
   // First settle identical telemetry once so the final frame's stamps are all up to date.
   const finalTx = pt.telemetry(v);
+  const finalX = roadX(simZ) + 5.25;
+  const finalHeading = Math.atan(roadSlope(simZ));
   updatePorschePreviewInstruments(detail, {
     speed: v,
     gear: finalTx.gear,
@@ -1013,6 +1075,13 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
     distance: dist,
     driveMode: 'freeroam',
     weatherLabel: 'Clear',
+    x: finalX,
+    z: simZ,
+    heading: finalHeading,
+    freeRoam: true,
+    reversing: false,
+    roadX,
+    roadMetric,
     phase: 0.5,
     dt: 1 / 60,
     forceDisplay: true,
@@ -1035,6 +1104,13 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
       distance: dist,
       driveMode: 'freeroam',
       weatherLabel: 'Clear',
+      x: finalX,
+      z: simZ,
+      heading: finalHeading,
+      freeRoam: true,
+      reversing: false,
+      roadX,
+      roadMetric,
       phase: 0.93,
       atmosphereNight: 1,
       dt: 1 / 60,
@@ -1068,10 +1144,13 @@ await test('gating, fallback preservation and untouched global budgets', async (
   const realcarsSrc = readFileSync(path.join(home, 'docs', 'realcars.js'), 'utf8');
   assert.ok(realcarsSrc.includes('const APPROVED_BUDGET = Object.freeze({maxBytes: 1800000, maxTriangles: 45000, maxMeshes: 25});'));
 
-  // Zero external network/font references inside porsche-instruments.js.
+  // Zero external network/font references inside porsche-instruments.js and porsche-nav-map.js.
   const instSrc = readFileSync(path.join(home, 'docs', 'porsche-instruments.js'), 'utf8');
   assert.ok(!/https?:\/\//i.test(instSrc), 'no external URLs allowed in porsche-instruments.js');
   assert.ok(!/\bfetch\s*\(/i.test(instSrc), 'no network fetches allowed in porsche-instruments.js');
+  const navSrc = readFileSync(path.join(home, 'docs', 'porsche-nav-map.js'), 'utf8');
+  assert.ok(!/https?:\/\//i.test(navSrc), 'no external URLs allowed in porsche-nav-map.js');
+  assert.ok(!/\bfetch\s*\(/i.test(navSrc), 'no network fetches allowed in porsche-nav-map.js');
 });
 
 console.log(passed + ' focused Porsche instruments tests passed (deterministic Node; real browser GPU visual verification still required).');

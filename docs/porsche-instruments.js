@@ -4,20 +4,30 @@
  *
  * Mounts directly onto the measured native V5 cover geometry:
  * - Round tachometer/speed/gear gauge on `body_gauge_cover` (`mat_cab_gauge_cover`)
- * - Restrained central wide telemetry display on the verified `id2` component
- *   of `body_screen_cover` (`mat_cab_screen_cover`), strictly below driver eye level.
+ * - Live navigation display on the verified `id2` wide center component
+ *   of `body_screen_cover` (`mat_cab_screen_cover`), strictly below driver eye
+ *   level, projecting the actual route from `roadX`/`roadMetric` and real sim
+ *   `x`/`z`/`heading` alongside a compact speed/gear/trip companion strip.
  * - Independent angled side wing clusters (`id1` left, `id0` right) on
  *   `body_screen_cover`, matching exact projected component bounds.
  *
  * Maximum 3 new dynamic canvases/draws beyond the V44 round gauge (center, left,
  * right), reusing static artwork canvases with bounded 14 Hz texture updates.
- * No external assets, fonts, network requests, or fake telemetry (no fuel/temp/GPS/map).
- * Reuses authoritative simulation speed / Powertrain telemetry via cockpitReadout('apex').
+ * No external assets, fonts, network requests, or fake telemetry (no fuel/temp,
+ * street names, ETA, or POIs). Reuses authoritative simulation telemetry via
+ * `cockpitReadout('apex')` and real route projection via `porsche-nav-map.js`.
  * Never modifies shared GLB material atlases or maps.
  */
 import * as THREE from './vendor/three.module.js';
 import { cockpitReadout } from './cockpit-instruments.js';
 import { instrumentLightTarget, adaptInstrumentLight } from './instrument-lighting.js';
+import {
+  NAV_DEFAULTS,
+  navQuantizedKey,
+  clipSegmentToRect,
+  projectNavPoint,
+  buildPorscheNavMap,
+} from './porsche-nav-map.js';
 
 const TAU = Math.PI * 2;
 const START_ANGLE = (140 * Math.PI) / 180;
@@ -954,8 +964,8 @@ function addGlassSheen(ctx, x, y, rw, rh, r) {
 }
 
 /**
- * Paint static chrome for the restrained wide central dashboard display
- * (native ~3:1 layout matching verified V5 id2 at 512 x ~168).
+ * Paint static chrome for the authentic wide central dashboard navigation
+ * display (native ~3:1 layout matching verified V5 id2 at 512 x ~168).
  */
 function paintCenterScreenStatic(canvas) {
   const ctx = canvas.getContext('2d');
@@ -970,9 +980,9 @@ function paintCenterScreenStatic(canvas) {
 
   // Dark matte automotive glass background spanning full projected plane.
   const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#131d21');
-  bg.addColorStop(0.55, '#0c1316');
-  bg.addColorStop(1, '#080e11');
+  bg.addColorStop(0, '#121b1f');
+  bg.addColorStop(0.55, '#0a1013');
+  bg.addColorStop(1, '#070c0f');
   roundedRect(ctx, 2 * sx, 2 * sy, w - 4 * sx, h - 4 * sy, 12 * fs);
   ctx.fillStyle = bg;
   ctx.fill();
@@ -980,63 +990,98 @@ function paintCenterScreenStatic(canvas) {
   ctx.strokeStyle = '#334549';
   ctx.stroke();
 
-  // Subtle top bar hairline divider.
-  ctx.beginPath();
-  ctx.moveTo(18 * sx, 34 * sy);
-  ctx.lineTo(w - 18 * sx, 34 * sy);
-  ctx.strokeStyle = PALETTE.panelLine;
-  ctx.lineWidth = 1.5 * fs;
-  ctx.stroke();
+  // Slim header bar hairline divider.
+  strokeLine(ctx, [14 * sx, 26 * sy], [w - 14 * sx, 26 * sy], PALETTE.panelLine, 1.4 * fs);
 
-  drawText(ctx, 'COASTLINE', 22 * sx, 20 * sy, {
-    size: Math.round(13 * fs),
+  drawText(ctx, 'NAV', 16 * sx, 15 * sy, {
+    size: Math.round(12 * fs),
     weight: 700,
     color: PALETTE.accent,
     align: 'left',
     baseline: 'middle',
   });
 
-  // Left card: Speed (km/h)
-  roundedRect(ctx, 18 * sx, 42 * sy, 160 * sx, 112 * sy, 9 * fs);
+  // Dominant real navigation map frame (~75% width, full body height).
+  roundedRect(ctx, 12 * sx, 31 * sy, 382 * sx, 127 * sy, 8 * fs);
+  ctx.fillStyle = '#070d10';
+  ctx.fill();
+  ctx.lineWidth = 1.5 * fs;
+  ctx.strokeStyle = '#2a3c40';
+  ctx.stroke();
+
+  // Compact right-side companion readout pod (speed / gear / real trip km).
+  roundedRect(ctx, 404 * sx, 31 * sy, 96 * sx, 127 * sy, 8 * fs);
   ctx.fillStyle = PALETTE.panelFill;
   ctx.fill();
   ctx.lineWidth = 1.5 * fs;
   ctx.strokeStyle = PALETTE.panelLine;
   ctx.stroke();
-  drawText(ctx, 'SPEED · KM/H', 32 * sx, 59 * sy, {
-    size: Math.round(11 * fs),
-    weight: 600,
-    color: PALETTE.muted,
-    align: 'left',
-    baseline: 'middle',
-  });
 
-  // Center card: Gear
-  roundedRect(ctx, 190 * sx, 42 * sy, 104 * sx, 112 * sy, 9 * fs);
-  ctx.fillStyle = PALETTE.panelFill;
-  ctx.fill();
-  ctx.stroke();
-  drawText(ctx, 'GEAR', 242 * sx, 59 * sy, {
-    size: Math.round(11 * fs),
+  drawText(ctx, 'KM/H', 452 * sx, 43 * sy, {
+    size: Math.round(10 * fs),
     weight: 600,
     color: PALETTE.muted,
     baseline: 'middle',
   });
 
-  // Right card: Engine RPM
-  roundedRect(ctx, 306 * sx, 42 * sy, 188 * sx, 112 * sy, 9 * fs);
-  ctx.fillStyle = PALETTE.panelFill;
+  // Recessed gear pill inside companion pod.
+  roundedRect(ctx, 423 * sx, 92 * sy, 58 * sx, 38 * sy, 8 * fs);
+  ctx.fillStyle = '#111b1e';
   ctx.fill();
+  ctx.lineWidth = 1.8 * fs;
+  ctx.strokeStyle = '#334549';
   ctx.stroke();
-  drawText(ctx, 'ENGINE · RPM', 320 * sx, 59 * sy, {
-    size: Math.round(11 * fs),
-    weight: 600,
-    color: PALETTE.muted,
-    align: 'left',
-    baseline: 'middle',
-  });
 
   addGlassSheen(ctx, 3 * sx, 3 * sy, w - 6 * sx, h - 6 * sy, 11 * fs);
+}
+
+function strokeClippedPolyline(ctx, pts, layout, clip, color, width) {
+  if (!Array.isArray(pts) || pts.length < 2) return;
+  let drew = false;
+  ctx.beginPath();
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = projectNavPoint(pts[i], layout);
+    const b = projectNavPoint(pts[i + 1], layout);
+    const seg = clipSegmentToRect(a[0], a[1], b[0], b[1], clip.left, clip.top, clip.right, clip.bottom);
+    if (!seg) continue;
+    ctx.moveTo(seg[0], seg[1]);
+    ctx.lineTo(seg[2], seg[3]);
+    drew = true;
+  }
+  if (!drew) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
+function drawNavArrow(ctx, x, y, angleRad, fs) {
+  const fx = Math.sin(angleRad);
+  const fy = -Math.cos(angleRad);
+  const rx = Math.cos(angleRad);
+  const ry = Math.sin(angleRad);
+  const pt = (r, f) => [
+    x + (r * rx + f * fx) * fs,
+    y + (r * ry + f * fy) * fs,
+  ];
+  const tip = pt(0, 9.5);
+  const rightWing = pt(6.8, -6.5);
+  const notch = pt(0, -3.2);
+  const leftWing = pt(-6.8, -6.5);
+
+  ctx.beginPath();
+  ctx.moveTo(tip[0], tip[1]);
+  ctx.lineTo(rightWing[0], rightWing[1]);
+  ctx.lineTo(notch[0], notch[1]);
+  ctx.lineTo(leftWing[0], leftWing[1]);
+  ctx.closePath();
+  ctx.strokeStyle = '#060a0d';
+  ctx.lineWidth = 3 * fs;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.fillStyle = PALETTE.accent;
+  ctx.fill();
 }
 
 function paintCenterScreenDynamic(canvas, staticCanvas, readout, {
@@ -1045,6 +1090,7 @@ function paintCenterScreenDynamic(canvas, staticCanvas, readout, {
   statusTag = '',
   driveTag = '',
   tripKm = null,
+  navModel = null,
 } = {}) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -1057,17 +1103,39 @@ function paintCenterScreenDynamic(canvas, staticCanvas, readout, {
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(staticCanvas, 0, 0, w, h);
 
+  // Header metadata: real drive mode, optional REV badge, real compass, weather.
   if (driveTag) {
-    drawText(ctx, driveTag, 256 * sx, 20 * sy, {
-      size: Math.round(12 * fs),
+    drawText(ctx, driveTag, 56 * sx, 15 * sy, {
+      size: Math.round(10 * fs),
       weight: 600,
       color: PALETTE.muted,
+      align: 'left',
+      baseline: 'middle',
+    });
+  }
+  const showRev = !!(navModel?.reversing || readout.gear === 'R');
+  if (showRev) {
+    drawText(ctx, 'REV', 258 * sx, 15 * sy, {
+      size: Math.round(10 * fs),
+      weight: 700,
+      color: PALETTE.needleHot,
+      align: 'center',
+      baseline: 'middle',
+    });
+  }
+  if (navModel?.compass) {
+    const degText = String(navModel.compass.degrees).padStart(3, '0');
+    drawText(ctx, `${navModel.compass.cardinal} ${degText}°`, 392 * sx, 15 * sy, {
+      size: Math.round(11 * fs),
+      weight: 600,
+      color: PALETTE.tickMajor,
+      align: 'right',
       baseline: 'middle',
     });
   }
   if (statusTag) {
-    drawText(ctx, statusTag.toUpperCase(), w - 22 * sx, 20 * sy, {
-      size: Math.round(12 * fs),
+    drawText(ctx, statusTag.toUpperCase(), 496 * sx, 15 * sy, {
+      size: Math.round(10 * fs),
       weight: 600,
       color: PALETTE.muted,
       align: 'right',
@@ -1075,73 +1143,111 @@ function paintCenterScreenDynamic(canvas, staticCanvas, readout, {
     });
   }
 
-  // Authoritative speed + thin progress bar (scaled to apex physics maxSpeed).
-  drawText(ctx, readout.kmh, 98 * sx, 100 * sy, {
-    size: Math.round(54 * fs),
+  // Real navigation map viewport (or explicit unavailable state — never synthetic).
+  const mapX = 12 * sx;
+  const mapY = 31 * sy;
+  const mapW = 382 * sx;
+  const mapH = 127 * sy;
+  const clip = {
+    left: mapX + 2 * fs,
+    top: mapY + 2 * fs,
+    right: mapX + mapW - 2 * fs,
+    bottom: mapY + mapH - 2 * fs,
+  };
+
+  if (!navModel) {
+    const cx = mapX + mapW * 0.5;
+    const cy = mapY + mapH * 0.5;
+    strokeLine(ctx, [cx - 10 * fs, cy], [cx + 10 * fs, cy], '#24353a', 1.2 * fs);
+    strokeLine(ctx, [cx, cy - 10 * fs], [cx, cy + 10 * fs], '#24353a', 1.2 * fs);
+    drawText(ctx, 'NAVIGATION UNAVAILABLE', cx, cy - 9 * sy, {
+      size: Math.round(12 * fs),
+      weight: 700,
+      color: '#9db1b2',
+      baseline: 'middle',
+    });
+    drawText(ctx, 'AWAITING POSITION', cx, cy + 11 * sy, {
+      size: Math.round(10 * fs),
+      weight: 600,
+      color: '#6b7d80',
+      baseline: 'middle',
+    });
+  } else {
+    const scale = NAV_DEFAULTS.scalePxPerM * fs;
+    const layout = {
+      originX: mapX + mapW * 0.5,
+      originY: mapY + mapH - 27 * sy,
+      scale,
+    };
+
+    // Subtle range gridlines tied strictly to isotropic metric scale.
+    for (const rangeM of [50, 100, 150]) {
+      const gy = layout.originY - rangeM * scale;
+      if (gy > clip.top && gy < clip.bottom) {
+        strokeLine(ctx, [clip.left, gy], [clip.right, gy], '#122126', 1 * fs);
+      }
+    }
+    strokeLine(ctx, [layout.originX, clip.top], [layout.originX, clip.bottom], '#0f1c20', 1 * fs);
+
+    // Projected real road ribbon: muted behind driver, bright ahead.
+    const roadWidthPx = Math.max(8 * fs, navModel.roadWidthM * scale);
+    strokeClippedPolyline(ctx, navModel.behind, layout, clip, '#1f2e32', roadWidthPx + 2.4 * fs);
+    strokeClippedPolyline(ctx, navModel.behind, layout, clip, '#334a50', roadWidthPx);
+    strokeClippedPolyline(ctx, navModel.behind, layout, clip, '#5f7d82', 1.5 * fs);
+
+    strokeClippedPolyline(ctx, navModel.ahead, layout, clip, '#213a3b', roadWidthPx + 2.8 * fs);
+    strokeClippedPolyline(ctx, navModel.ahead, layout, clip, '#466c72', roadWidthPx);
+    strokeClippedPolyline(ctx, navModel.ahead, layout, clip, PALETTE.mint, 1.9 * fs);
+
+    // Actual driver heading arrow at local tangent origin.
+    drawNavArrow(ctx, layout.originX, layout.originY, navModel.arrowRotationRad, fs);
+
+    // Crisp metric scale mark in bottom-left corner of map viewport.
+    const barPx = NAV_DEFAULTS.scaleBarM * scale;
+    const bx0 = mapX + 10 * sx;
+    const bx1 = bx0 + barPx;
+    const by = mapY + mapH - 10 * sy;
+    strokeLine(ctx, [bx0, by], [bx1, by], '#a9bfc1', 1.6 * fs);
+    strokeLine(ctx, [bx0, by - 4 * sy], [bx0, by], '#a9bfc1', 1.4 * fs);
+    strokeLine(ctx, [bx1, by - 4 * sy], [bx1, by], '#a9bfc1', 1.4 * fs);
+    drawText(ctx, `${NAV_DEFAULTS.scaleBarM} m`, (bx0 + bx1) * 0.5, by - 8 * sy, {
+      size: Math.round(9 * fs),
+      weight: 600,
+      color: '#a9bfc1',
+      baseline: 'middle',
+    });
+  }
+
+  // Compact right-side speed, gear and real trip readout (authoritative telemetry).
+  drawText(ctx, readout.kmh, 452 * sx, 68 * sy, {
+    size: Math.round(36 * fs),
     weight: 700,
     color: PALETTE.white,
     baseline: 'middle',
   });
-  const spdX = 32 * sx;
-  const spdW = 132 * sx;
-  const spdY = 136 * sy;
-  const spdFrac = clamp(readout.kmh / APEX_DISPLAY.maxSpeedKmh, 0, 1);
-  roundedRect(ctx, spdX, spdY, spdW, 7 * sy, 3.5 * fs);
-  ctx.fillStyle = '#203034';
-  ctx.fill();
-  if (spdFrac > 0.005) {
-    roundedRect(ctx, spdX, spdY, Math.max(7 * fs, spdW * spdFrac), 7 * sy, 3.5 * fs);
-    ctx.fillStyle = PALETTE.mint;
-    ctx.fill();
-  }
 
-  // Engaged gear + shift indicator.
   const redFrac = clamp(redlineRpm / (APEX_DISPLAY.maxTachK * 1000), 0.5, 0.96);
   const hot = shifting || readout.rpmFraction >= redFrac * 0.92;
-  drawText(ctx, readout.gear, 242 * sx, 101 * sy, {
-    size: Math.round(56 * fs),
+  if (hot) {
+    roundedRect(ctx, 423 * sx, 92 * sy, 58 * sx, 38 * sy, 8 * fs);
+    ctx.lineWidth = 2.6 * fs;
+    ctx.strokeStyle = shifting ? '#ffbe82' : PALETTE.needleHot;
+    ctx.stroke();
+  }
+  drawText(ctx, readout.gear, 452 * sx, 111 * sy, {
+    size: Math.round(26 * fs),
     weight: 700,
     color: hot ? '#ffd4a2' : PALETTE.accent,
     baseline: 'middle',
   });
-  if (shifting) {
-    drawText(ctx, 'SHIFT', 242 * sx, 139 * sy, {
-      size: Math.round(11 * fs),
-      weight: 700,
-      color: PALETTE.needleHot,
-      baseline: 'middle',
-    });
-  }
 
-  // Real RPM numeric readout + segmented bar graph + optional real trip distance.
-  drawText(ctx, readout.rpm, 320 * sx, 95 * sy, {
-    size: Math.round(34 * fs),
-    weight: 700,
-    color: hot ? '#ffd4a2' : PALETTE.white,
-    align: 'left',
-    baseline: 'middle',
-  });
   if (tripKm !== null) {
-    drawText(ctx, `${tripKm.toFixed(2)} KM`, 480 * sx, 59 * sy, {
-      size: Math.round(11 * fs),
+    drawText(ctx, `${tripKm.toFixed(2)} KM`, 452 * sx, 145 * sy, {
+      size: Math.round(10 * fs),
       weight: 600,
       color: PALETTE.mint,
-      align: 'right',
       baseline: 'middle',
     });
-  }
-  const segs = 14;
-  const bx = 320 * sx;
-  const bw = 160 * sx;
-  const step = bw / segs;
-  const by = 123 * sy;
-  const bh = 18 * sy;
-  for (let i = 0; i < segs; i++) {
-    const f = (i + 0.5) / segs;
-    const on = f <= readout.rpmFraction;
-    const isRed = f >= redFrac;
-    ctx.fillStyle = on ? (isRed ? PALETTE.needleHot : PALETTE.accent) : (isRed ? '#3c2522' : '#1d2c30');
-    ctx.fillRect(bx + i * step + 1.5 * sx, by, Math.max(2 * sx, step - 3 * sx), bh);
   }
 }
 
@@ -1707,6 +1813,10 @@ export function buildPorscheInstruments(model, {
       screenStamp: '',
       leftStamp: '',
       rightStamp: '',
+      navKey: '',
+      navRoadX: null,
+      navRoadMetric: null,
+      navModel: null,
       paintCount: 0,
       screenPaintCount: 0,
       leftClusterPaintCount: 0,
@@ -1787,6 +1897,10 @@ export function buildPorscheInstruments(model, {
     screenStamp: '',
     leftStamp: '',
     rightStamp: '',
+    navKey: '',
+    navRoadX: null,
+    navRoadMetric: null,
+    navModel: null,
     paintCount: 0,
     screenPaintCount: 0,
     leftClusterPaintCount: 0,
@@ -1818,6 +1932,13 @@ export function updatePorscheInstruments(state, {
   distance,
   driveMode = '',
   weatherLabel = '',
+  x,
+  z,
+  heading,
+  freeRoam = false,
+  reversing = false,
+  roadX,
+  roadMetric,
   phase = 0.5,
   atmosphereNight,
   cloudCover = 0,
@@ -1857,12 +1978,20 @@ export function updatePorscheInstruments(state, {
 
   const safeRedline = clamp(finite(redline, APEX_DISPLAY.defaultRedline), 3000, 10000);
   const isShifting = shifting === true;
+  const isReversing = reversing === true;
   const rpmBucket = Math.round(readout.rpm / 25);
   const thrBucket = safeThrottle !== null ? Math.round(safeThrottle * 20) : -1;
   const tripHundredths = tripKm !== null ? Math.round(tripKm * 100) : -1;
+  const redFrac = clamp(safeRedline / (APEX_DISPLAY.maxTachK * 1000), 0.5, 0.96);
+  const isHot = isShifting || readout.rpmFraction >= redFrac * 0.92;
+  const hasRouteFn = typeof roadX === 'function';
+  const navKey = hasRouteFn
+    ? navQuantizedKey({ x, z, heading, freeRoam, reversing: isReversing })
+    : 'invalid';
 
   const stamp = `${readout.kmh}/${readout.gear}/${rpmBucket}/${isShifting ? 1 : 0}`;
-  const screenStamp = `${stamp}/${driveTag}/${statusTag}/${tripHundredths}`;
+  const navChanged = navKey !== state.navKey || roadX !== state.navRoadX || roadMetric !== state.navRoadMetric;
+  const screenStamp = `${readout.kmh}/${readout.gear}/${isHot ? 1 : 0}/${isShifting ? 1 : 0}/${isReversing ? 1 : 0}/${driveTag}/${statusTag}/${tripHundredths}/${navKey}`;
   const leftStamp = `${readout.kmh}/${thrBucket}/${isShifting ? 1 : 0}`;
   const rightStamp = `${readout.gear}/${rpmBucket}/${isShifting ? 1 : 0}/${driveTag}/${tripHundredths}`;
 
@@ -1877,7 +2006,7 @@ export function updatePorscheInstruments(state, {
   const immediate = force || forceDisplay || enteringCockpit;
 
   const gaugeDue = state.gaugeMounted && state.gauge && (force || (stamp !== state.stamp && (immediate || state.elapsed >= minInterval)));
-  const screenDue = state.centerScreenMounted && state.screen && (force || (screenStamp !== state.screenStamp && (immediate || state.screenElapsed >= minInterval)));
+  const screenDue = state.centerScreenMounted && state.screen && (force || ((screenStamp !== state.screenStamp || navChanged) && (immediate || state.screenElapsed >= minInterval)));
   const leftDue = state.leftClusterMounted && state.leftCluster && (force || (leftStamp !== state.leftStamp && (immediate || state.leftElapsed >= minInterval)));
   const rightDue = state.rightClusterMounted && state.rightCluster && (force || (rightStamp !== state.rightStamp && (immediate || state.rightElapsed >= minInterval)));
 
@@ -1893,12 +2022,21 @@ export function updatePorscheInstruments(state, {
   }
 
   if (screenDue) {
+    if (navChanged || force) {
+      state.navModel = navKey === 'invalid'
+        ? null
+        : buildPorscheNavMap({ x, z, heading, freeRoam, reversing: isReversing, roadX, roadMetric });
+      state.navKey = navKey;
+      state.navRoadX = hasRouteFn ? roadX : null;
+      state.navRoadMetric = typeof roadMetric === 'function' ? roadMetric : null;
+    }
     paintCenterScreenDynamic(state.screen.dynamicCanvas, state.screen.staticCanvas, readout, {
       redlineRpm: safeRedline,
       shifting: isShifting,
       statusTag,
       driveTag,
       tripKm,
+      navModel: state.navModel,
     });
     state.screen.texture.needsUpdate = true;
     state.screenPaintCount++;
@@ -1966,6 +2104,12 @@ export function porscheInstrumentsMeta(state) {
     screenPaintCount: state.screenPaintCount || 0,
     leftClusterPaintCount: state.leftClusterPaintCount || 0,
     rightClusterPaintCount: state.rightClusterPaintCount || 0,
+    nav: {
+      available: !!state.navModel,
+      sampleCount: state.navModel?.sampleCount || 0,
+      sense: state.navModel?.sense ?? null,
+      compass: state.navModel?.compass || null,
+    },
     totalPaintCount:
       (state.paintCount || 0) +
       (state.screenPaintCount || 0) +
@@ -1983,6 +2127,10 @@ export function disposePorscheInstruments(state) {
   state.active = false;
   state.paintedReadout = null;
   state.readout = null;
+  state.navModel = null;
+  state.navKey = '';
+  state.navRoadX = null;
+  state.navRoadMetric = null;
   for (const mesh of state.meshes || []) mesh.removeFromParent();
   for (const tex of state.ownedTextures || []) tex.dispose?.();
   for (const mat of state.ownedMaterials || []) mat.dispose?.();
