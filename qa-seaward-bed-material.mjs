@@ -24,7 +24,7 @@ for(const term of ['attribute vec2 coastBedTag','vCoastBed=coastBedTag'])assert(
 for(const term of ['float bedFace=seaFace*smoothstep(0.,.73,vCoastBed.x)','cliffFace=max(cliffFace,bedFace);','+.09*sin(p.z*.127)+vCoastBed.y);','cn.xy*=cliffStrength*.72'])assert(shader.fragmentShader.includes(term));
 assert.equal(shader.fragmentShader.match(/texture2D\(uCoastCliffAlbedo/g)?.length,2);
 assert.equal(shader.fragmentShader.match(/texture2D\(uCoastCliffNormal/g)?.length,1);
-assert.equal(mat.customProgramCacheKey(),'coast-terrain-strata-9-sward-beds');mat.dispose();
+assert.equal(mat.customProgramCacheKey(),'coast-terrain-strata-10-sward-beds-habitat');mat.dispose();
 const ids=[-49,-31,-14,-13,-12,-9,-8,-7,-3,-1,23],batches=new Map(),metrics={upper:[],lower:[]};let vertices=0,active=0,protectedFaces=0,seams=0;
 for(const id of ids)for(const mobile of [true,false]){
  const t={mobile,ground:new m.Batch(),road:new m.Batch()};m.drawTerrain(t,id*192,mobile);const g=t.ground.geo(),rd=t.road.geo(),p=g.attributes.position,b=g.attributes.coastBedTag,a=g.attributes.coastCliffTag,stride=t.terrainStride;
