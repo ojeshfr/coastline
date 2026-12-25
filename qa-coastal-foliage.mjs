@@ -7,16 +7,16 @@ import {createStemIndex,hillsideCanopyField,coastalCandidates} from './docs/coas
 import {coastRegion} from './docs/coast-regions.js';
 const path=new URL('./docs/assets/environment/foliage-orthoviews.webp',import.meta.url),webp=fs.readFileSync(path);
 assert.equal(webp.toString('ascii',0,4),'RIFF');assert.equal(webp.toString('ascii',8,12),'WEBP');
-assert.equal(createHash('sha256').update(webp).digest('hex'),'a22c1bd4bd157a2350254ac162a1c573580afd7ed74b357f08fbdd64a24f35bf');
-assert.equal(webp.toString('ascii',12,16),'VP8X');assert.equal(1+webp.readUIntLE(24,3),W);assert.equal(1+webp.readUIntLE(27,3),H);assert(webp[20]&16,'alpha channel');
+assert.equal(createHash('sha256').update(webp).digest('hex'),'6a3e5d2d19586bbc6d9bb9e7525e95ea0458bcf4dcc76cfa35caca75fe7e64f7');
+assert.equal(webp.toString('ascii',12,16),'VP8L');assert.equal(webp[20],0x2f);const bits=webp.readUInt32LE(21);assert.equal(1+(bits&0x3fff),W);assert.equal(1+((bits>>>14)&0x3fff),H);assert.ok((bits>>>28)&1,'alpha channel');
 function host(){
  const cards=Array.from({length:8},(_,i)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(Array.from({length:36},(_,j)=>i+j),3));g.setAttribute('uv',new T.Float32BufferAttribute(Array(24).fill(0),2));g.setIndex([0,1,3,1,2,3,4,5,7,5,6,7,8,9,11,9,10,11]);return g;});
  const foliageMap=new T.Texture(),foliageMat=new T.MeshBasicMaterial({map:foliageMap}),foliage=cards.map(g=>new T.InstancedMesh(g,foliageMat,2));
  return {quality:'high',foliageMap,foliageMat,foliageHigh:cards,foliageLow:cards.map((g,i)=>i<5?g.clone():null),foliage};}
-const w=host(),f=new FoliageViews();let callback,url;
+const w=host(),f=new FoliageViews();let callback,url,pending=0;w._beginTextureLoad=()=>{pending++;let settled=false;return ()=>{if(!settled){pending--;settled=true;}};};
 const loader={load(u,f){url=u;callback=f;}};
-w.quality='low';f.request(w,loader);assert(!f.requested);
-w.quality='high';f.request(w,loader);assert(url.endsWith('/assets/environment/foliage-orthoviews.webp'));w.quality='low';callback({width:W,height:H});
+w.quality='low';f.request(w,loader);assert(!f.requested);assert.equal(pending,0);
+w.quality='high';f.request(w,loader);assert.equal(pending,1);assert(url.endsWith('/assets/environment/foliage-orthoviews.webp'));w.quality='low';callback({width:W,height:H});assert.equal(pending,0);
 for(let i=0;i<6;i++)assert.equal(w.foliage[i].material,w.foliageMat);
 w.quality='high';f.sync(w);for(let i=0;i<8;i++){const m=w.foliage[i],orig=w.foliageHigh[i];if(i>=6){assert.equal(m.geometry,orig);assert.equal(m.material,w.foliageMat);continue;}
  assert.equal(m.material.color,w.foliageMat.color);assert.notEqual(m.material,w.foliageMat);assert.equal(m.material.map,f.map);

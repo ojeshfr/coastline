@@ -1,6 +1,6 @@
 COASTLINE HIGH FOLIAGE | EIGHTEEN ORTHOGRAPHIC VIEWS
 
-Each image is a rasterization of the original three-dimensional CC0 model published by Tevy. Six species, three angles (0/60/120 degrees), 320 px per cell; one RGBA texture, nine columns and two rows. The original mesh, textures, and decoding libraries are not shipped. Local bake: original geometry, UVs, vertex colors, alpha-cutout surface textures, original neutral skylight, supersampled 640 px per view then reduced; rooted at original foot. This is true multi-angle card rendering, not live mesh trees.
+The original base atlas is a rasterization of the original three-dimensional CC0 models published by Tevy. The derived High atlas combines selected Strada MIT swatches and unchanged Tevy slots 4 and 5. Six species, three angles (0/60/120 degrees), 320 px per cell; one RGBA texture, nine columns and two rows. The original mesh, textures, and decoding libraries are not shipped. Local bake: original geometry, UVs, vertex colors, alpha-cutout surface textures, original neutral skylight, supersampled 640 px per view then reduced; rooted at original foot. This is true multi-angle card rendering, not live mesh trees.
 
 License: CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
 Catalog: https://tevy.dev/models
@@ -35,4 +35,14 @@ Publisher metadata: https://tevy.dev/models/hazel-shrub.json
 Pinned model: https://tevy.dev/models/hazel-shrub/v1/lod0.glb
 Source SHA-256: 25408075168c11a8642abf2e90327f916af7075a4f57b33b18223f40c7bb79b6
 
-Baked WebP: 494566 bytes; SHA-256 a22c1bd4bd157a2350254ac162a1c573580afd7ed74b357f08fbdd64a24f35bf
+Original base WebP: 494566 bytes; SHA-256 a22c1bd4bd157a2350254ac162a1c573580afd7ed74b357f08fbdd64a24f35bf
+
+
+STRADA TREELINE DERIVATIVE
+Upstream: Leonxlnx and Strada contributors, Strada (Passo Sera), MIT License.
+Pinned commit: 49c6e860c5370dbeac152e8b1a59f57cb88c219a
+https://github.com/Leonxlnx/Strada/blob/49c6e860c5370dbeac152e8b1a59f57cb88c219a/public/surface/treeline.webp
+Original asset SHA-256: 528e20b06a9d1e6bd6bf5a5395edd6756eb0bbb795c3f2e87fbecc1c9c20678d
+Changes: resized and rooted three original directional cutouts each from Oak, Maple, Birch and Fir into Coastline High-only slots 0-3. Scots pine and hazel (Tevy CC0 slots 4-5) are unchanged pixel-for-pixel. The standard/Low foliage atlas is unchanged.
+Derived WebP: 1865966 bytes, SHA-256 6a3e5d2d19586bbc6d9bb9e7525e95ea0458bcf4dcc76cfa35caca75fe7e64f7
+Exact source mapping: STRADA-TREELINE-RECEIPT.json. MIT license notice: ../../licenses/Strada-MIT.txt.

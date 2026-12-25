@@ -1,0 +1,191 @@
+{
+  "upstreamCommit": "49c6e860c5370dbeac152e8b1a59f57cb88c219a",
+  "source": "https://github.com/Leonxlnx/Strada/blob/49c6e860c5370dbeac152e8b1a59f57cb88c219a/public/surface/treeline.webp",
+  "sha256Original": "528e20b06a9d1e6bd6bf5a5395edd6756eb0bbb795c3f2e87fbecc1c9c20678d",
+  "sha256Derived": "6a3e5d2d19586bbc6d9bb9e7525e95ea0458bcf4dcc76cfa35caca75fe7e64f7",
+  "size": 1865966,
+  "mapping": [
+    {
+      "slot": 0,
+      "species": "Oak",
+      "direction": 0,
+      "destination": [
+        0,
+        0
+      ],
+      "sourceBboxAlpha43": [
+        64,
+        32,
+        454,
+        505
+      ]
+    },
+    {
+      "slot": 0,
+      "species": "Oak",
+      "direction": 1,
+      "destination": [
+        320,
+        0
+      ],
+      "sourceBboxAlpha43": [
+        24,
+        27,
+        471,
+        505
+      ]
+    },
+    {
+      "slot": 0,
+      "species": "Oak",
+      "direction": 3,
+      "destination": [
+        640,
+        0
+      ],
+      "sourceBboxAlpha43": [
+        41,
+        27,
+        488,
+        505
+      ]
+    },
+    {
+      "slot": 1,
+      "species": "Maple",
+      "direction": 0,
+      "destination": [
+        960,
+        0
+      ],
+      "sourceBboxAlpha43": [
+        69,
+        34,
+        471,
+        505
+      ]
+    },
+    {
+      "slot": 1,
+      "species": "Maple",
+      "direction": 1,
+      "destination": [
+        1280,
+        0
+      ],
+      "sourceBboxAlpha43": [
+        79,
+        31,
+        476,
+        505
+      ]
+    },
+    {
+      "slot": 1,
+      "species": "Maple",
+      "direction": 3,
+      "destination": [
+        1600,
+        0
+      ],
+      "sourceBboxAlpha43": [
+        36,
+        31,
+        433,
+        505
+      ]
+    },
+    {
+      "slot": 2,
+      "species": "Birch",
+      "direction": 0,
+      "destination": [
+        1920,
+        0
+      ],
+      "sourceBboxAlpha43": [
+        44,
+        38,
+        417,
+        505
+      ]
+    },
+    {
+      "slot": 2,
+      "species": "Birch",
+      "direction": 1,
+      "destination": [
+        2240,
+        0
+      ],
+      "sourceBboxAlpha43": [
+        60,
+        42,
+        452,
+        505
+      ]
+    },
+    {
+      "slot": 2,
+      "species": "Birch",
+      "direction": 3,
+      "destination": [
+        2560,
+        0
+      ],
+      "sourceBboxAlpha43": [
+        60,
+        42,
+        452,
+        505
+      ]
+    },
+    {
+      "slot": 3,
+      "species": "Fir",
+      "direction": 0,
+      "destination": [
+        0,
+        320
+      ],
+      "sourceBboxAlpha43": [
+        60,
+        16,
+        473,
+        505
+      ]
+    },
+    {
+      "slot": 3,
+      "species": "Fir",
+      "direction": 1,
+      "destination": [
+        320,
+        320
+      ],
+      "sourceBboxAlpha43": [
+        55,
+        17,
+        470,
+        505
+      ]
+    },
+    {
+      "slot": 3,
+      "species": "Fir",
+      "direction": 3,
+      "destination": [
+        640,
+        320
+      ],
+      "sourceBboxAlpha43": [
+        42,
+        17,
+        457,
+        505
+      ]
+    }
+  ],
+  "license": "MIT",
+  "baseAttribution": "FOLIAGE-ORTHOVIEWS-ATTRIBUTION.txt"
+}

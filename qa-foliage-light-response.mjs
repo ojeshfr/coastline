@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';import fs from 'node:fs';import {createH
 import {sampleAtmosphere} from './docs/atmosphere.js';import {setCanopyLight} from './docs/canopy-light.js';
 import {createLeafResponse,updateLeafResponse,leafMask,leafGain,installLeafResponse} from './docs/foliage-light-response.js';import {FoliageViews} from './docs/foliage-views.js';
 const atlas=fs.readFileSync(new URL('./docs/assets/environment/foliage-orthoviews.webp',import.meta.url));
-assert.equal(createHash('sha256').update(atlas).digest('hex'),'a22c1bd4bd157a2350254ac162a1c573580afd7ed74b357f08fbdd64a24f35bf');
+assert.equal(createHash('sha256').update(atlas).digest('hex'),'6a3e5d2d19586bbc6d9bb9e7525e95ea0458bcf4dcc76cfa35caca75fe7e64f7');
 const u=createLeafResponse(),sun=new T.DirectionalLight(),hemi=new T.HemisphereLight(),dir=new T.Vector3(),canopy=new T.Color();
 let count=0,night=0,maxGain=[1,1,1],maxLeaf=0;
 const green=[.04,.08,.018],bark=[.08,.055,.026],spruce=[.012,.030,.008];

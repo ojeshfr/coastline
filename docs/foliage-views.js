@@ -13,13 +13,13 @@ export class FoliageViews{
  constructor(){this.requested=false;this.ended=false;this.geometry=[];this.mat=null;this.map=null;this.light=createLeafResponse();}
  request(w,loader){
   if(this.ended||this.requested||w.quality!=='high'||!w.foliageMap||(!loader&&typeof document==='undefined'))return;
-  this.requested=true;
+  this.requested=true;const done=w._beginTextureLoad?.()||(()=>{});
   try{(loader||new THREE.ImageLoader()).load(new URL('./assets/environment/foliage-orthoviews.webp',import.meta.url).href,img=>{
-   if(this.ended||w._disposed||this.mat||(img.naturalWidth||img.width)!==FOLIAGE_ATLAS_WIDTH||(img.naturalHeight||img.height)!==FOLIAGE_ATLAS_HEIGHT)return;
+   try{if(this.ended||w._disposed||this.mat||(img.naturalWidth||img.width)!==FOLIAGE_ATLAS_WIDTH||(img.naturalHeight||img.height)!==FOLIAGE_ATLAS_HEIGHT)return;
    const t=new THREE.Texture(img);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;t.needsUpdate=true;
    const m=w.foliageMat.clone();m.map=t;m.color=w.foliageMat.color;m.forceSinglePass=true;installLeafResponse(m,this.light);m.needsUpdate=true;
-   this.map=t;this.mat=m;this.geometry=w.foliageHigh.slice(0,6).map(orthographicCard);this.sync(w);
-  },undefined,()=>{});}catch{/* baseline atlas remains active */}
+   this.map=t;this.mat=m;this.geometry=w.foliageHigh.slice(0,6).map(orthographicCard);this.sync(w);}finally{done();}
+  },undefined,done);}catch{done();/* baseline atlas remains active */}
  }
  sync(w){for(let i=0;i<6;i++){const m=w.foliage[i],hi=w.quality==='high'&&this.mat;m.material=hi?this.mat:w.foliageMat;m.geometry=hi?this.geometry[i]:(w.quality==='low'&&w.foliageLow[i]?w.foliageLow[i]:w.foliageHigh[i]);}}
  updateLight(sun,hemi,phase,direction,valley=null){if(this.mat&&!this.ended)updateLeafResponse(this.light,sun,hemi,phase,direction,valley);}
