@@ -44,7 +44,7 @@ export function leafGain(rgb,alpha,back,u){
  return [1+m*(a.r+t*b.r),1+m*(a.g+t*b.g),1+m*(a.b+t*b.b)];
 }
 export function installLeafResponse(material,u){
- material.customProgramCacheKey=()=> 'coast-orthoview-leaf-response-v1';
+ material.customProgramCacheKey=()=> 'coast-orthoview-leaf-response-v2-olive-lod';
  material.onBeforeCompile=s=>{
   Object.assign(s.uniforms,u);
   s.vertexShader='uniform vec3 uCoastLeafSunDirection; varying float vCoastLeafBack;\n'+s.vertexShader;
@@ -54,6 +54,11 @@ export function installLeafResponse(material,u){
    vec3 coastSunView=mat3(viewMatrix)*uCoastLeafSunDirection;
    float coastLeafForward=clamp(-dot(coastEye,coastSunView),0.,1.);
    vCoastLeafBack=coastLeafForward*coastLeafForward;
+   // The selected near olive's original card still casts its ordinary depth
+   // shadow. Only the color program clips that card with its negative pigment.
+   #ifdef USE_INSTANCING_COLOR
+    if(instanceColor.r<0.)gl_Position=vec4(2.,2.,2.,1.);
+   #endif
   `);
   s.fragmentShader='uniform vec3 uCoastLeafBounce,uCoastLeafTransmission; varying float vCoastLeafBack;\n'+s.fragmentShader;
   s.fragmentShader=s.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>

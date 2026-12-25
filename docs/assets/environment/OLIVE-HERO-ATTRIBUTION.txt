@@ -1,0 +1,8 @@
+
+Tevy Olive Tree v1 LOD1 (CC0-1.0), actual near-tree mesh, 7,396 triangles.
+Publisher: https://tevy.dev/models/olive-tree.json
+Source: https://tevy.dev/models/olive-tree/v1/lod1.glb
+Publisher SHA-256: 6136438042a18517b06132fe50f094d6dc4b575fb48a97c1958171a9ade0800d
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Derived runtime GLB SHA-256: c0d2ef5772448e50d011e1f7ffa971fa46d9f01bef127457d548f07edf178484
+Static conversion: decode the verified pinned Meshopt geometry and Basis textures locally; retain every indexed triangle and source vertex UV/color/normal. Merge original trunk and branches into a single opaque mesh, preserve the original alpha-masked leaf clusters in a second mesh, and preserve the original root plane offset. Re-encode bark color as JPEG and leaf color with exact alpha in PNG. No source wind animation, normal-map textures, KTX2 runtime, Meshopt runtime or additional network origin. Lambert light response is a game-side adaptation. All other trees continue to use the existing 18 orthographic views.
