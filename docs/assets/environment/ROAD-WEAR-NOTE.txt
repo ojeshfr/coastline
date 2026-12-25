@@ -1,0 +1,10 @@
+Original daytime dry asphalt weathering only. No new image asset, texture
+lookup, geometry, physical lane, reflectivity or material pass. Existing
+licensed asphalt photo/normal atlas remain byte-identical.
+Visual references on repeating surfaces and visibility (not roadway
+engineering certification): https://developer.nvidia.com/gpugems/gpugems/part-iii-materials/chapter-20-texture-bombing
+https://highways.dot.gov/safety/other/visibility/pavement-markings
+Existing rail posts are founded by actual terrain and deck placement
+(rail-profile.js), so no duplicate shadow decal, safety clutter or geometry
+was introduced. The dry mark tint is deliberately bounded to >=94.8% of
+original linear color; night and existing wet shader path are unchanged.

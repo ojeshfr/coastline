@@ -221,6 +221,7 @@ function lowRoadMaterial(roadMap,uniforms){
 // Desktop-only original wet asphalt. Existing photo/paint and measured
 // normal atlas remain unchanged; use GGX dielectric clear coat, no geometry
 // offset, metallic asphalt or falsely claimed object reflection.
+import {dryRoadWearGLSL} from './road-wear.js';
 function wetRoadMaterial(roadMap,uniforms,retroUniforms){
  const mat=new THREE.MeshPhysicalMaterial({map:roadMap,color:roadMap?0xe4e4df:0x535657,roughness:.91,metalness:0,ior:1.46,specularIntensity:.65,clearcoat:1,clearcoatRoughness:.38});
  mat.onBeforeCompile=s=>{
@@ -264,6 +265,7 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
  float wetDark=1.-wetFilm*mix(.34,.105,wetPaint)-wetPuddle*mix(.17,.045,wetPaint);
  diffuseColor.rgb*=wetDark;
  // WET-MASK-END
+ ${dryRoadWearGLSL}
 `);
   s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
  float dryRough=mix(.91,.76,wetPaint),filmRough=mix(.49,.40,wetPaint);
@@ -318,7 +320,7 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
   `);
   addRoadRetro(s,retroUniforms,'vWetWorld','vWetUv');
  };
- mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-2-retro';return mat;
+ mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-2-retro-drywear-v18';return mat;
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});
