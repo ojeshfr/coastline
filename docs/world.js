@@ -919,6 +919,7 @@ function overlook(b,zc,mobile){
 import {planVillageChapel,addVillageChapel} from './village-chapel.js';
 import {addHamletForecourt} from './hamlet-forecourt.js';
 import {addHamletTerraces} from './hamlet-terraces.js';
+import {planRockfallGallery,addRockfallGallery,galleryVergeClear} from './rockfall-gallery.js';
 import {planOlivePress,addOlivePress} from './olive-press.js';
 function village(b,zc,mobile,id,terrain=null){
  const colors=[tint(0xe0d3b1),tint(0xd4b98d),tint(0xcecebd),tint(0xb6bfb2)],roofs=[tint(0x8b6550),tint(0x746e60),tint(0x9b6746)];
@@ -1336,7 +1337,9 @@ if(!mobile&&tile.landmarkGroves?.groups?.length)tile.successionCover=successionP
  allowed:(o,z)=>!reservedScenery(o,z)
 });
 if(!mobile){const habitat=refineWoodlandSubstrate(tile,z0,roadX,WATER,(o,z)=>!reservedScenery(o,z));if(habitat)tile.woodlandSubstrate=habitat;}
-tile.heroes=heroSites(tile,z0);mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:w.landMat);mesh(tile.road,w.roadMat);mesh(tile.prop,mobile?w.propMat:w.propMatHigh);mesh(tile.sign,mobile?w.signMat:w.signMatHigh);delete tile.ground;delete tile.road;delete tile.prop;delete tile.sign;return tile;}
+tile.heroes=heroSites(tile,z0);
+if(!mobile&&id===-4&&tile.feature===''){const ctx={id,roadX,roadY,surface:props.surface,rightCut,cliffEdge,reservedScenery,plants:tile.plants,cover:tile.groundcover,rocks:tile.rocks,heroes:tile.heroes};const gallery=planRockfallGallery(props,ctx);if(gallery)tile.rockfallGallery=addRockfallGallery(props,gallery,{...ctx,tint,mult});}
+mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:w.landMat);mesh(tile.road,w.roadMat);mesh(tile.prop,mobile?w.propMat:w.propMatHigh);mesh(tile.sign,mobile?w.signMat:w.signMatHigh);delete tile.ground;delete tile.road;delete tile.prop;delete tile.sign;return tile;}
 import { CoastalCrags } from './coastal-crags.js';
 export class World{
  constructor(scene,quality='high'){
@@ -1621,7 +1624,7 @@ export class World{
  if(this.quality==='high'&&!this.vergeDetail){
   this.vergeDetail=new VergeDetail(THREE,this.root,[this.foliageHigh[7],this.foliageHigh[6]],this.foliageMat,(zz,o,w)=>{
    const id=Math.floor(zz/L),t=this.tiles.get(id),x=roadX(zz)+o,half=w*.58;
-   if(!t?.vergeTerrain||reservedScenery(o,zz)||Math.abs(o)<7.9+half||o < -cliffEdge(zz)+.5+half)return null;
+   if(!t?.vergeTerrain||reservedScenery(o,zz)||Math.abs(o)<7.9+half||o < -cliffEdge(zz)+.5+half||!galleryVergeClear(t.rockfallGallery,x,zz,w))return null;
    const y=tileSurface(t,id*L,x,zz),s=tileSurface(t,id*L,x+half,zz),r=tileSurface(t,id*L,x-half,zz);
    return y>WATER+.6&&Math.abs(s-r)<half*.9?[x,y]:null;
   });
