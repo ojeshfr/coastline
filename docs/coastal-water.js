@@ -8,17 +8,19 @@ export function windAtlas(size=128) {
   const curl=new Float32Array(pixels), envelope=new Float32Array(pixels);
   let seed=0x5c3af7; const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
   const k=2*Math.PI/n,sx=new Float32Array(n),cx=new Float32Array(n),sz=new Float32Array(n),cz=new Float32Array(n);
-  // Integer wave vectors ensure the value and analytic derivatives match on all
-  // four boundaries. Predominantly wind-oriented, plus crossing capillary waves.
-  for(let j=0;j<25;j++){
-    const freq=2+j*.59,angle=j%5===0?1.65+rnd()*.48:-.62+rnd()*1.13;
+  // Integer wave vectors preserve seamless slopes. Crossed wind sea:
+  // retain a preferred wind direction but distribute energy among swell,
+  // crossing gravity waves and shorter chop instead of one striped train.
+  for(let j=0;j<28;j++){
+    const freq=3+j*.67,branch=j%4;
+    const angle=branch===0?1.15+(rnd()-.5)*1.10:branch===2?-.98+(rnd()-.5)*1.05:-.18+(rnd()-.5)*1.36;
     const a=Math.round(freq*Math.cos(angle)),b=Math.round(freq*Math.sin(angle)),d=Math.hypot(a,b)||1;
-    const p=rnd()*Math.PI*2, q=rnd()*Math.PI*2, amp=.050/(1+.055*j);
+    const p=rnd()*Math.PI*2, q=rnd()*Math.PI*2, amp=.045/(1+.042*j);
     for(let i=0;i<n;i++){sx[i]=Math.sin(i*k*a+p);cx[i]=Math.cos(i*k*a+p);sz[i]=Math.sin(i*k*b+q);cz[i]=Math.cos(i*k*b+q);}
     for(let y=0,h=0;y<n;y++)for(let x=0;x<n;x++,h++){
       const c=cx[x]*cz[y]-sx[x]*sz[y],s=sx[x]*cz[y]+cx[x]*sz[y];
       dx[h]+=a/d*amp*c;dz[h]+=b/d*amp*c;
-      curl[h]+=s*(j<9?.145:.037);if(j<7)envelope[h]+=.15*c;
+      curl[h]+=s*(j<9?.123:.051);if(j<8)envelope[h]+=.118*c;
     }
   }
   const pack=x=>Math.round(Math.min(1,Math.max(0,x))*255), data=new Uint8Array(pixels*4);
@@ -26,7 +28,7 @@ export function windAtlas(size=128) {
     const o=i*4; data[o]=pack(.5+dx[i]*1.8);data[o+1]=pack(.5+dz[i]*1.8);
     data[o+2]=pack(.50+curl[i]*.68);data[o+3]=pack(.50+envelope[i]*.65);
   }
-  const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.name='Crosswind microfacet slopes / coast v12';
+  const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.name='Crossed marine swell and chop / coast';
   t.colorSpace=T.NoColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;
   t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
@@ -45,12 +47,13 @@ float p5(float x){float a=x*x;return x*a*a;}
 void main(){
  vec2 p=wp.xz; vec3 V=safeDir(cameraPosition-wp);float dist=length(cameraPosition.xz-p);
  // World space, not the travelling plane's UVs: no swimming at tile refills.
- // Two many-metre gravity swells, then wind slopes sampled at separate scales
- // and headings. Hardware trilinear filtering integrates subpixel capillaries.
- float q=dot(p,vec2(.238,.061))+uTime*.91;
- float r=dot(p,vec2(.081,-.184))+uTime*.69;
- vec2 uv0=p*vec2(.019,.027)+vec2(.014,-.005)*uTime;
- vec2 uv1=mat2(.84,.54,-.54,.84)*p*vec2(.063,.081)+vec2(-.018,.009)*uTime;
+ // Two low-amplitude gravity swells underneath the crossed texture field.
+ // Metre-scale chop has its own travel and heading; both reads still use
+ // the existing 128px periodic slope atlas and hardware mip filtering.
+ float q=dot(p,vec2(.217,.084))-uTime*.79;
+ float r=dot(p,vec2(.119,-.211))+uTime*.83;
+ vec2 uv0=mat2(.94,.342,-.342,.94)*p*vec2(.029,.033)+vec2(-.020,-.008)*uTime;
+ vec2 uv1=mat2(.45,.893,-.893,.45)*p*vec2(.091,.106)+vec2(.025,-.014)*uTime;
  vec4 a=texture2D(uWindAtlas,uv0);float nearRipples=1.-smoothstep(42.,115.,dist);
  vec4 b=vec4(.5);
  // The smaller spectrum cannot resolve in the far field. Explicit gradients
@@ -59,16 +62,22 @@ void main(){
  if(nearRipples>.001)b=textureGrad(uWindAtlas,uv1,ux,uy);
  float footprint=max(length(dFdx(p)),length(dFdy(p)));
  float waveResolve=1.-smoothstep(2.,10.,footprint);
- vec2 longSlope=(vec2(.046,.012)*cos(q+1.65*a.a)+vec2(.017,-.037)*cos(r+.91*a.b))*waveResolve;
- vec2 crossSlope=(mat2(.84,-.54,.54,.84)*(b.rg-.5))*(.18*nearRipples);
- vec2 slope=(longSlope+(a.rg-.5)*.41+crossSlope)*(.84+.56*uRain+.17*uCloud);
+ vec2 longSlope=(vec2(.023,.009)*cos(q+2.7*a.a-1.1*a.b)+vec2(.012,-.021)*cos(r+1.5*a.b+.8*a.a))*waveResolve;
+ vec2 broadSlope=(mat2(.94,-.342,.342,.94)*(a.rg-.5))*.31;
+ vec2 crossSlope=(mat2(.45,-.893,.893,.45)*(b.rg-.5))*(.30*nearRipples);
+ vec2 slope=(longSlope+broadSlope+crossSlope)*(.80+.51*uRain+.16*uCloud);
  vec3 N=safeDir(vec3(-slope.x,1.,-slope.y)),R=reflect(-V,N);
  float day=smoothstep(-.12,.17,uSolar.y),sunup=smoothstep(-.023,.07,uSolar.y);
  float mu=clamp(dot(N,V),0.,1.);
  // Water-air dielectric at normal incidence: F0 roughly 0.020.
- float fres=.0204+.9796*p5(1.-mu);
+ // Unresolved microfacets are averaged toward the mean horizontal
+ // surface. Near water keeps directional reflections; broad distant
+ // grazing bands cannot jump abruptly between dark and white.
+ float filteredMu=mix(mu,clamp(V.y,0.,1.),.18+.21*(1.-nearRipples)+.12*(1.-waveResolve));
+ float fres=.0204+.9796*p5(1.-filteredMu);
  float reflH=clamp(R.y,0.,1.);
- vec3 sky=mix(uSky,uZenith,smoothstep(0.,.69,reflH));
+ float filteredH=mix(reflH,clamp(V.y,0.,1.),.12+.22*(1.-nearRipples));
+ vec3 sky=mix(uSky,uZenith,smoothstep(0.,.73,filteredH));
  // Swells become legible through a directional moving sky, not bright stripes.
  float faced=dot(R.xz,uSolar.xz)*inversesqrt(max(dot(uSolar.xz,uSolar.xz),.003));
  float warmAz=smoothstep(.30,1.,faced)*(1.-smoothstep(.015,.33,reflH))*sunup*(1.-uCloud*.89);
@@ -76,21 +85,21 @@ void main(){
  float storm=smoothstep(.45,.96,uCloud);
  vec3 body=mix(vec3(.011,.072,.084),vec3(.020,.058,.060),storm);
  body*=mix(.065,.75+.25*max(uSolar.y,0.),day);
- body*=.88+.2*a.a+.11*b.b;
- float crest=smoothstep(.56,.87,a.b)*smoothstep(.46,.77,b.b);
- body+=vec3(.010,.028,.025)*day*crest*(.27+.52*uRain);
- vec3 surf=mix(body,sky*(.78+.10*reflH),fres);
+ body*=.92+.12*a.a+.10*b.b;
+ float crest=smoothstep(.60,.90,a.b)*smoothstep(.52,.82,b.b);
+ body+=vec3(.007,.016,.014)*day*crest*(.22+.50*uRain);
+ vec3 surf=mix(body,sky*(.76+.12*filteredH),fres);
  // Finite deliberately filtered slope-distribution surrogate. High cloud
  // cover removes the solar path; moonlight is cooler and much weaker.
  vec3 L=safeDir(uSun), H=safeDir(V+L);
  float ndh=clamp(dot(N,H),0.,1.);
- float rough2=mix(.037,.009,(1.-storm)*(.45+.55*waveResolve));
+ float rough2=mix(.035,.0075,(1.-storm)*(.39+.61*waveResolve));
  float lobe=rough2/(rough2+(1.-ndh*ndh));lobe*=lobe;float reflectance=.0204+.9796*p5(1.-clamp(dot(V,H),0.,1.));
  float transmission=1.-smoothstep(.35,.98,uCloud)*.97;
- surf+=uTint*lobe*reflectance*transmission*(1.8*sunup+.028*(1.-day));
+ surf+=uTint*lobe*reflectance*transmission*(1.45*sunup+.026*(1.-day));
  // Wind-driven breaking crests are sparse and never stark white at night.
- float white=smoothstep(.61,.86,a.b)*smoothstep(.70,.91,b.a)*waveResolve;
- surf=mix(surf,mix(body,uSky,.56),white*(.035+.24*uRain));
+ float white=smoothstep(.67,.92,a.b)*smoothstep(.72,.94,b.a)*waveResolve*nearRipples;
+ surf=mix(surf,mix(body,uSky,.44),white*(.022+.18*uRain));
  float haze=(1.-exp(-dist*(.00090+.0022*uMist)))*.96;
  // Finish at the atmospheric horizon before the travelling ocean plane ends.
  haze=mix(haze,1.,smoothstep(1550.,2480.,dist));
@@ -111,12 +120,13 @@ float p5(float x){float a=x*x;return x*a*a;}
 void main(){
  vec2 p=wp.xz; vec3 V=safeDir(cameraPosition-wp);float dist=length(cameraPosition.xz-p);
  // World space, not the travelling plane's UVs: no swimming at tile refills.
- // Two many-metre gravity swells, then wind slopes sampled at separate scales
- // and headings. Hardware trilinear filtering integrates subpixel capillaries.
- float q=dot(p,vec2(.238,.061))+uTime*.91;
- float r=dot(p,vec2(.081,-.184))+uTime*.69;
- vec2 uv0=p*vec2(.019,.027)+vec2(.014,-.005)*uTime;
- vec2 uv1=mat2(.84,.54,-.54,.84)*p*vec2(.063,.081)+vec2(-.018,.009)*uTime;
+ // Two low-amplitude gravity swells underneath the crossed texture field.
+ // Metre-scale chop has its own travel and heading; both reads still use
+ // the existing 128px periodic slope atlas and hardware mip filtering.
+ float q=dot(p,vec2(.217,.084))-uTime*.79;
+ float r=dot(p,vec2(.119,-.211))+uTime*.83;
+ vec2 uv0=mat2(.94,.342,-.342,.94)*p*vec2(.029,.033)+vec2(-.020,-.008)*uTime;
+ vec2 uv1=mat2(.45,.893,-.893,.45)*p*vec2(.091,.106)+vec2(.025,-.014)*uTime;
  vec4 a=texture2D(uWindAtlas,uv0);float nearRipples=1.-smoothstep(42.,115.,dist);
  vec4 b=vec4(.5);
  // The smaller spectrum cannot resolve in the far field. Explicit gradients
@@ -125,16 +135,22 @@ void main(){
  if(nearRipples>.001)b=textureGrad(uWindAtlas,uv1,ux,uy);
  float footprint=max(length(dFdx(p)),length(dFdy(p)));
  float waveResolve=1.-smoothstep(2.,10.,footprint);
- vec2 longSlope=(vec2(.046,.012)*cos(q+1.65*a.a)+vec2(.017,-.037)*cos(r+.91*a.b))*waveResolve;
- vec2 crossSlope=(mat2(.84,-.54,.54,.84)*(b.rg-.5))*(.18*nearRipples);
- vec2 slope=(longSlope+(a.rg-.5)*.41+crossSlope)*(.84+.56*uRain+.17*uCloud);
+ vec2 longSlope=(vec2(.023,.009)*cos(q+2.7*a.a-1.1*a.b)+vec2(.012,-.021)*cos(r+1.5*a.b+.8*a.a))*waveResolve;
+ vec2 broadSlope=(mat2(.94,-.342,.342,.94)*(a.rg-.5))*.31;
+ vec2 crossSlope=(mat2(.45,-.893,.893,.45)*(b.rg-.5))*(.30*nearRipples);
+ vec2 slope=(longSlope+broadSlope+crossSlope)*(.80+.51*uRain+.16*uCloud);
  vec3 N=safeDir(vec3(-slope.x,1.,-slope.y)),R=reflect(-V,N);
  float day=smoothstep(-.12,.17,uSolar.y),sunup=smoothstep(-.023,.07,uSolar.y);
  float mu=clamp(dot(N,V),0.,1.);
  // Water-air dielectric at normal incidence: F0 roughly 0.020.
- float fres=.0204+.9796*p5(1.-mu);
+ // Unresolved microfacets are averaged toward the mean horizontal
+ // surface. Near water keeps directional reflections; broad distant
+ // grazing bands cannot jump abruptly between dark and white.
+ float filteredMu=mix(mu,clamp(V.y,0.,1.),.18+.21*(1.-nearRipples)+.12*(1.-waveResolve));
+ float fres=.0204+.9796*p5(1.-filteredMu);
  float reflH=clamp(R.y,0.,1.);
- vec3 sky=mix(uSky,uZenith,smoothstep(0.,.69,reflH));
+ float filteredH=mix(reflH,clamp(V.y,0.,1.),.12+.22*(1.-nearRipples));
+ vec3 sky=mix(uSky,uZenith,smoothstep(0.,.73,filteredH));
  // Swells become legible through a directional moving sky, not bright stripes.
  float faced=dot(R.xz,uSolar.xz)*inversesqrt(max(dot(uSolar.xz,uSolar.xz),.003));
  float warmAz=smoothstep(.30,1.,faced)*(1.-smoothstep(.015,.33,reflH))*sunup*(1.-uCloud*.89);
@@ -158,21 +174,21 @@ void main(){
  float storm=smoothstep(.45,.96,uCloud);
  vec3 body=mix(vec3(.011,.072,.084),vec3(.020,.058,.060),storm);
  body*=mix(.065,.75+.25*max(uSolar.y,0.),day);
- body*=.88+.2*a.a+.11*b.b;
- float crest=smoothstep(.56,.87,a.b)*smoothstep(.46,.77,b.b);
- body+=vec3(.010,.028,.025)*day*crest*(.27+.52*uRain);
- vec3 surf=mix(body,sky*(.78+.10*reflH),fres);
+ body*=.92+.12*a.a+.10*b.b;
+ float crest=smoothstep(.60,.90,a.b)*smoothstep(.52,.82,b.b);
+ body+=vec3(.007,.016,.014)*day*crest*(.22+.50*uRain);
+ vec3 surf=mix(body,sky*(.76+.12*filteredH),fres);
  // Finite deliberately filtered slope-distribution surrogate. High cloud
  // cover removes the solar path; moonlight is cooler and much weaker.
  vec3 L=safeDir(uSun), H=safeDir(V+L);
  float ndh=clamp(dot(N,H),0.,1.);
- float rough2=mix(.037,.009,(1.-storm)*(.45+.55*waveResolve));
+ float rough2=mix(.035,.0075,(1.-storm)*(.39+.61*waveResolve));
  float lobe=rough2/(rough2+(1.-ndh*ndh));lobe*=lobe;float reflectance=.0204+.9796*p5(1.-clamp(dot(V,H),0.,1.));
  float transmission=1.-smoothstep(.35,.98,uCloud)*.97;
- surf+=uTint*lobe*reflectance*transmission*(1.8*sunup+.028*(1.-day));
+ surf+=uTint*lobe*reflectance*transmission*(1.45*sunup+.026*(1.-day));
  // Wind-driven breaking crests are sparse and never stark white at night.
- float white=smoothstep(.61,.86,a.b)*smoothstep(.70,.91,b.a)*waveResolve;
- surf=mix(surf,mix(body,uSky,.56),white*(.035+.24*uRain));
+ float white=smoothstep(.67,.92,a.b)*smoothstep(.72,.94,b.a)*waveResolve*nearRipples;
+ surf=mix(surf,mix(body,uSky,.44),white*(.022+.18*uRain));
  float haze=(1.-exp(-dist*(.00090+.0022*uMist)))*.96;
  // Finish at the atmospheric horizon before the travelling ocean plane ends.
  haze=mix(haze,1.,smoothstep(1550.,2480.,dist));
@@ -193,15 +209,16 @@ void main(){
  vec4 detail=texture2D(uWindAtlas,p*vec2(.43,.21)+vec2(.014,-.012)*uTime);
  // Advancing/receding wash, perforated by advected cells. No unbroken
  // outlined coastline. x=0 is dry-side, x=1 is offshore on the real strip.
- float pulse=.5+.5*sin(p.y*.039+uTime*.78+3.5*t.a);
- float front=.23+.39*pulse+.16*(t.b-.5);
+ float pulse=.5+.5*sin(p.y*.051+uTime*.78+4.6*t.a);
+ float front=.24+.35*pulse+.18*(t.b-.5)+.065*(detail.a-.5);
  float offset=x-front;
- float crest=exp(-offset*offset*113.);
- float tail=exp(-abs(offset+.18)*6.)*.46;
- float pores=smoothstep(.29,.68,.65*detail.b+.35*t.a);
+ float crest=exp(-offset*offset*171.);
+ float tail=exp(-abs(offset+.15)*7.)*.34;
+ float pores=smoothstep(.28,.71,.65*detail.b+.35*t.a);
+ float broken=smoothstep(.22,.70,.58*t.b+.42*detail.a);
  float envelope=smoothstep(.00,.105,x)*(1.-smoothstep(.77,.99,x));
  float range=1.-smoothstep(105.,345.,length(cameraPosition-fW));
- float alpha=envelope*range*clamp((crest*.78+tail)*(.12+.88*pores)*(.81+.14*uRain),0.,.93);
+ float alpha=envelope*range*clamp((crest*.66+tail)*(.08+.92*pores)*(.38+.62*broken)*(.79+.17*uRain),0.,.82);
  // Foam scatters skylight at night; it should not draw a white emissive line.
  float foamDay=smoothstep(-.11,.19,uSolar.y);
  float foamWarm=(1.-smoothstep(.22,.70,uSolar.y))*foamDay*(1.-.84*uCloud);
@@ -227,7 +244,7 @@ void main(){
    float b=abs(sin(q.y-.87*sin(q.x*.83-uTime*.61)+2.4*detail.b-uTime*.38));
    float beams=pow(1.-min(a,b),5.);
    float junction=pow((1.-a)*(1.-b),2.);
-   float ca=clamp((beams*.11+junction*.045)*strength,0.,.145);
+   float ca=clamp((beams*.090+junction*.039)*strength*(.58+.42*detail.b),0.,.129);
    vec3 light=mix(vec3(.33,.58,.43),uTint*.50,.30);
    float total=alpha+ca*(1.-alpha);
    foam=(foam*alpha+light*ca*(1.-alpha))/max(.0001,total);
@@ -243,7 +260,7 @@ void main(){
  float visibleShelf=smoothstep(.025,.16,depth)*(1.-smoothstep(.77,1.75,depth))*
    smoothstep(.035,.17,x)*(1.-smoothstep(.68,.98,x));
  float shallowAlpha=visibleShelf*daylight*(1.-F)*(1.-.78*uRain)*(1.-.48*uMist)*
-   (1.-smoothstep(48.,106.,eyeD))*.42;
+   (1.-smoothstep(48.,106.,eyeD))*.42*(.84+.16*t.a+.08*detail.b);
  if(shallowAlpha>.001){
    float optical=depth/(.38+.62*mu);
    vec3 transmission=exp(-optical*vec3(1.18,.56,.30));
