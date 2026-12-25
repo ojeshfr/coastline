@@ -839,11 +839,13 @@ function viaduct(b,zc,mobile){
  }
  rail(b,begin,end,8.38,mobile);
 }
+import {addPierDeck,addLandingBoards} from './harbour-pier.js';
 function harbour(b,zc,id){
  // A small working coastal pier, shoreline boathouses, and original hull
  // silhouettes. Geometry stays well outside the road and traffic lanes.
  const x=roadX(zc)-cliffEdge(zc)-13.5,z=zc+4,y=WATER+.77,timber=tint(0x92795c),wood=tint(0x554f42),pale=tint(0xd5cdb6);
- box(b,x-13,y,z,27,.47,4.7,timber);
+ const pierCtx={box,timber,mult,tint};
+ addPierDeck(b,x-13,y,z,27,4.7,'x',.47,pierCtx);
  // Touch the actual coast, not a guessed point. A modest timber landing
  // connects the pier to the nearest dry shoreline with founded posts.
  const shore=shorelineOffset(z,b.surface);
@@ -851,14 +853,13 @@ function harbour(b,zc,id){
   const xa=x+.30,xb=roadX(z)-shore+1.55,y0=y+.235,y1=terrainAt(b,xb-roadX(z),z)+.055;
   const len=xb-xa;
   if(len>0.20){
-   const a=[xa,y0,z-1.36],c=[xb,y1,z-1.36],d=[xb,y1,z+1.36],e=[xa,y0,z+1.36];
-   b.face(a,c,d,e,timber);for(const side of [-1,1]){const k=z+side*1.36;b.face([xa,y0-.20,k],[xb,y1-.20,k],[xb,y1,k],[xa,y0,k],wood);}
+   addLandingBoards(b,{xa,xb,y0,y1,z,timber,mult});for(const side of [-1,1]){const k=z+side*1.36;b.face([xa,y0-.20,k],[xb,y1-.20,k],[xb,y1,k],[xa,y0,k],wood);}
    for(let f=.28;f<.91;f+=.48){const xx=mix(xa,xb,f),yy=mix(y0,y1,f),base=Math.min(terrainAt(b,xx-roadX(z),z),WATER-1.7);for(const side of [-1,1])box(b,xx,(base+yy)*.5,z+side*1.04,.24,yy-base,.26,wood);}
   }
  }
  const pile=(xx,zz,w,d)=>{const base=Math.min(WATER-2.25,terrainAt(b,xx-roadX(zz),zz)-.12),top=y+.1;box(b,xx,(base+top)*.5,zz,w,top-base,d,wood);};
- for(let i=0;i<9;i++){let xx=x-i*3.18;for(const q of [-1.84,1.84])pile(xx,z+q,.29,.32);box(b,xx,y+.30,z,.075,.045,4.67,mult(timber,.78));}
- box(b,x-28.4,y,z,5.8,.48,18.1,timber);for(let i=0;i<6;i++)for(const a of [-2.24,2.24])pile(x-28.4+a,z-7.7+i*3.0,.28,.32);
+ for(let i=0;i<9;i++){let xx=x-i*3.18;for(const q of [-1.84,1.84])pile(xx,z+q,.29,.32);}
+ addPierDeck(b,x-28.4,y,z,18.1,5.8,'z',.48,pierCtx);for(let i=0;i<6;i++)for(const a of [-2.24,2.24])pile(x-28.4+a,z-7.7+i*3.0,.28,.32);
  function boat(xx,zz,paint){
   const r=3.38,w=1.33,base=WATER+.19,a=[xx,base+.38,zz-r],l=[xx-w,base+.21,zz-r*.21],rr=[xx+w,base+.21,zz-r*.21],tl=[xx-w*.82,base+.16,zz+r],tr=[xx+w*.82,base+.16,zz+r],keel=[xx,base-.42,zz+.8];
   tri(b,a,l,keel,paint);tri(b,a,keel,rr,mult(paint,.85));tri(b,l,tl,keel,mult(paint,.80));tri(b,rr,keel,tr,mult(paint,.75));b.face(tl,tr,rr,l,pale);tri(b,a,l,rr,pale);
