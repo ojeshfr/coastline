@@ -106,3 +106,6 @@ High seaward erosion benches retain their physical terrain geometry and now blen
 ## V22 - coastal cloud relief and distant limestone
 
 High sky cloud banks retain the existing atlas and sampling budget with a bounded directional light/shade response. Distant headlands use their existing terrain and material noise to distinguish exposed limestone from sheltered woodland. Original weather, haze, sky colors, horizon and Low remain intact. These are modest native-tested visual refinements, not new volumetric clouds or hardware ray tracing. Current cars and driving physics remain unchanged.
+## V23 - a founded village forecourt and real nearby woodland shrubs
+
+The first village now has a connected stone pedestrian forecourt clipped into its actual terrain, and three original grounded dry-stone terrace walls around the existing orchard. The chapel, houses, vegetation, road and coastline remain intact. High quality replaces at most the three nearest existing hazel cards with real, rooted CC0 wood and leaf geometry; the original cards remain the fallback and distant vegetation. Low is unchanged. No new car prototype or private reflection experiment is enabled.
