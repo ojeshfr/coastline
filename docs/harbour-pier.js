@@ -36,12 +36,15 @@ function ropeCoil(b,x,y,z,c,mult){
   for(let i=0;i<segments;i++)b.face(point(i,-1),point(i+1,-1),point(i+1,1),point(i,1),mult(c,.85+.13*((i%3)/2)));
 }
 // footprint identical to the pre-existing boxes, including T-junction intersection.
-export function addPierDeck(b,x,y,z,length,width,travelAxis,thickness,ctx){
+export function addPierDeck(b,x,y,z,length,width,travelAxis,thickness,ctx,hideStart=0){
   const {box,timber,mult,tint}=ctx,alongX=travelAxis==='x';
   const top=y+thickness*.5;
   box(b,x,y-CROWN/2,z,(alongX?length:width),thickness-CROWN,(alongX?width:length),mult(timber,.63));
   const point=(a,h,c)=>alongX?[x-length*.5+a,top+h,z+c]:[x+c,top+h,z-length*.5+a];
-  layBoards(b,{len:length,width,point,timber,mult,seed:alongX?17:93});
+  // The crosspiece spans the main deck's final metre. Let its own boards
+  // cap the junction: retain the buried substrate but prevent overlap at crowns.
+  const hidden=Math.min(length-.001,Math.max(0,hideStart));
+  layBoards(b,{len:length-hidden,width,point:(a,h,c)=>point(a+hidden,h,c),timber,mult,seed:alongX?17:93});
   // Open working waterfront: bollards rather than a walkway-wide decorative railing.
   const placements=alongX?[[-9.4,-1],[-2.3,1],[5.0,-1],[10.1,1]]:[[-6.65,-1],[-3.9,1],[3.8,-1],[6.6,1]];
   for(const [a,side] of placements){

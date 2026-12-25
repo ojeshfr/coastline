@@ -839,7 +839,7 @@ function harbour(b,zc,id){
  // silhouettes. Geometry stays well outside the road and traffic lanes.
  const x=roadX(zc)-cliffEdge(zc)-13.5,z=zc+4,y=WATER+.77,timber=tint(0x92795c),wood=tint(0x554f42),pale=tint(0xd5cdb6);
  const pierCtx={box,timber,mult,tint};
- addPierDeck(b,x-13,y,z,27,4.7,'x',.47,pierCtx);
+ addPierDeck(b,x-13,y,z,27,4.7,'x',.47,pierCtx,1);
  // Touch the actual coast, not a guessed point. A modest timber landing
  // connects the pier to the nearest dry shoreline with founded posts.
  const shore=shorelineOffset(z,b.surface);
