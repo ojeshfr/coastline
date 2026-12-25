@@ -1,0 +1,15 @@
+COASTLINE SWARD / PHOTOGRAPHIC LEAF AND SOIL MATERIAL
+Original CC0 1.0 Poly Haven Leafy Grass, Charlotte Baglioni, scanned 2m tile. Source page https://polyhaven.com/a/leafy_grass
+Provider license https://polyhaven.com/license
+CC0 https://creativecommons.org/publicdomain/zero/1.0/
+
+Diffuse: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_diff_1k.jpg
+MD5 0dbc071e91d6905edfcfbe8eb785a1ab (1195394 bytes)
+nor_gl: https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/leafy_grass/leafy_grass_nor_gl_1k.png
+MD5 a98f306f4dafb1e956d562b78503e174 (6111876 bytes)
+Mask: https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/leafy_grass/leafy_grass_mask_1k.png
+MD5 e6ab5b1c2c3e2f838d69d2fc08bf789c (2594062 bytes)
+
+Original derivative pack: albedo RGB plus official vegetation mask in alpha (encoded 4..255); exact 2m tile; 768x768 WebP. Matched GL normal map 512x512 resized+renormalized, lossless WebP. Mask selectively grades living grass independent of organic soil. No geometric displacement.
+sward-leaf-soil.webp: 746144 bytes, sha256 36589f70c919c369f35a3eadfdff5b60efdb00b42a8f302684e88a12773ffd19
+sward-leaf-soil-normal.webp: 569842 bytes, sha256 87c77c3d7c6e8ab6f7849ca1c962da2974ef41ab08edad8af43d8fff500e9488
