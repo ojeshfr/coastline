@@ -44,7 +44,7 @@ function follow(sim,car,facing,target,surface){
  tick(sim,car,{gas:sim.speed<target?.6:0,brake:sim.speed>target+1?.3:0,steer:clamp(2.5*wrap(sim.heading-want),-1,1)},surface);
 }
 
-test('public graph stays disabled',()=>{assert.equal(TOWN_BRANCH_DESCRIPTOR.enabled,false);assert.equal(ROUTE_GRAPH.branchEnabled,false);});
+test('static geometry graph never activates gameplay',()=>{assert.equal(TOWN_BRANCH_DESCRIPTOR.enabled,false);assert.equal(ROUTE_GRAPH.branchEnabled,false);});
 
 test('flag off keeps C1 bounds; flag on away from the town is identical',()=>{
  for(const car of CAR_TYPES){

@@ -43,8 +43,8 @@ function show(el,visible){if(el&&el.hidden===visible)el.hidden=!visible;}
 export class HudPresenter {
  constructor(doc=globalThis.document,{initialMode,storage,onModeChange}={}){
   this.doc=doc;this.storage=storageOrNull(storage);this.mode=initialMode===undefined?readMode(this.storage):normalizeHudMode(initialMode);this.onModeChange=onModeChange;
-  const byId=id=>doc?.getElementById?.(id)||null;this.elements={root:byId('driveView'),select:byId('hudSelect'),distance:byId('distance'),nearMisses:byId('nearMisses'),pauseDistance:byId('pauseDistance'),pauseNearMisses:byId('pauseNearMisses'),handbrake:byId('handbrakeBtn'),keyHint:byId('driftKeyHint'),drift:byId('driftIndicator'),toast:byId('toast'),route:byId('routePreview'),routeBase:byId('routePathBase'),routeLine:byId('routePathLine'),routePlayer:byId('routePlayer')};
-  this.inputs={cameraMode:'chase',physicalInstruments:false,handlingMode:'assisted',handbrakeAvailable:false,driftActive:false,sim:null,roadX:null,roadMetric:null};this.routeKey='';
+  const byId=id=>doc?.getElementById?.(id)||null;this.elements={root:byId('driveView'),select:byId('hudSelect'),distance:byId('distance'),nearMisses:byId('nearMisses'),pauseDistance:byId('pauseDistance'),pauseNearMisses:byId('pauseNearMisses'),handbrake:byId('handbrakeBtn'),keyHint:byId('driftKeyHint'),drift:byId('driftIndicator'),toast:byId('toast'),route:byId('routePreview'),routeLabel:byId('routeLabel'),routeBase:byId('routePathBase'),routeLine:byId('routePathLine'),routePlayer:byId('routePlayer')};
+  this.inputs={cameraMode:'chase',physicalInstruments:false,handlingMode:'assisted',handbrakeAvailable:false,driftActive:false,sim:null,roadX:null,roadMetric:null,routeName:'Road ahead'};this.routeKey='';
   this.handleSelect=()=>this.setMode(this.elements.select?.value,{notify:true});
   this.elements.select?.addEventListener?.('change',this.handleSelect);this.apply();
  }
@@ -58,8 +58,9 @@ export class HudPresenter {
   for(const [key,visible] of [['showSpeed',s.showSpeed],['showTrip',s.showTrip],['showScene',s.showScene],['showBrand',s.showBrand]])setData(e.root,key,visible?'yes':'no');
   show(e.handbrake,s.showHandbrake);show(e.keyHint,s.showHandbrake);show(e.drift,s.showDrift);
   const i=this.inputs,sim=i.sim;let routeVisible=false;
+  if(e.routeLabel&&e.routeLabel.textContent!==i.routeName)e.routeLabel.textContent=i.routeName;
   if(s.showRoute&&sim&&typeof i.roadX==='function'){
-   const key=[Math.round(sim.x*4),Math.round(sim.z*1.5),Math.round((sim.heading||0)*40)].join('/');
+   const key=[Math.round(sim.x*4),Math.round(sim.z*1.5),Math.round((sim.heading||0)*40),i.routeName].join('/');
    if(key!==this.routeKey||e.route?.hidden){const route=buildRoutePreview(i);if(route){this.routeKey=key;e.routeBase?.setAttribute?.('d',route.path);e.routeLine?.setAttribute?.('d',route.path);e.routePlayer?.setAttribute?.('transform',`rotate(${route.rotation.toFixed(1)} 66 70)`);routeVisible=true;}else this.routeKey='';}else routeVisible=true;
   }
   show(e.route,routeVisible);

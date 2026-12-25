@@ -742,7 +742,7 @@ export function selectRouteCandidate(x, z, heading, previousRouteId = null, opti
     ok: chosen !== null,
     reason: chosen ? null : 'no-candidates',
     selectedRouteId,
-    // Gameplay/runtime remains strictly C1-only in Stage 2a.
+    // The geometric query alone never authorizes a player route.
     activeBuildSafeRouteId: C1_ID,
     branchEnabled: false,
     switched,

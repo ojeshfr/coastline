@@ -1,4 +1,4 @@
-// Private Stage 2b visual geometry for the chunk -20 town service street.
+// Visual geometry for the chunk -20 town service street.
 // Pure consumer of docs/town-route-graph.js — zero independent path math.
 //
 // IMPORTANT:

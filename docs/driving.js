@@ -7,7 +7,8 @@ import {
  sampleFreeRoamSurface,sampleSurfaceHeightAtOffset,sampleGroundHeight,
  sampleGroundNormalAndSlope,checkOverlookObstacles,queryDrivability
 } from './offroad-surface.js';
-import {inTownWindow,onTownBranch,townMoveApplies,resolveTownMove} from './town-branch-physics.js';
+import {inTownWindow,onTownBranch,townMoveApplies,resolveTownMove,updateTownRoute,townNavRoute,townRouteTangent} from './town-branch-physics.js';
+export {townNavRoute};
 export {FIRST_OVERLOOK_ZONE,OVERLOOK_OBSTACLES,OFFROAD_LIMITS,queryDrivability,sampleGroundHeight};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,k)=>a+(b-a)*k;
@@ -464,10 +465,11 @@ const FREE_LOCK=.54,RAIL_HALF=7.43,REVERSE_MAX=6,REVERSE_ACCEL=2.4,REVERSE_HOLD=
 /** Travel sense along the route: +1 = original direction (z falls), -1 = back.
  * The dead band around broadside prevents flicker during a turn. */
 export function routeDirection(sim,previous=1){
- const rel=Math.cos(finite(sim?.heading)-Math.atan(roadSlope(finite(sim?.z))));
+ const rel=Math.cos(finite(sim?.heading)-(sim?.townBranchRoute?townRouteTangent(sim):Math.atan(roadSlope(finite(sim?.z)))));
  return rel>.3?1:rel<-.3?-1:previous<0?-1:1;
 }
 function clearFreeRoam(sim){
+ delete sim.townBranchRoute;
  sim.freeRoam=false;sim.reversing=false;sim.reverseHold=0;sim.railContact=false;
  sim.offroad=false;sim.offroadZone=null;sim.surfaceType='asphalt';sim.terrainSlope=0;
  sim.surfaceGripFactor=1;sim.surfaceDragFactor=1;sim.obstacleContact=null;sim.offroadRejection=null;
@@ -705,7 +707,7 @@ function stepFreeRoam(sim,car,input,dt,surface){
   sim.z=safeZ;sim.offset=safeOff;sim.x=roadX(safeZ)+safeOff;sim.heading=Math.atan(roadSlope(safeZ));
   sim.speed=0;sim.lateralSpeed=0;clearFreeRoam(sim);sim.freeRoam=true;sim.offroadRejection='recovery';
  }else sim.lateralSpeed=(sim.offset-old)/dt;
- syncRoadPose(sim);
+ updateTownRoute(sim);syncRoadPose(sim);
 }
 
 /** Existing five arguments unchanged. Pass the existing weather state via

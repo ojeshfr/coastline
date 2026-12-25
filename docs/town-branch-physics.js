@@ -1,10 +1,10 @@
-// Private Stage 2c: free-roam collision for the one town service street.
+// Free-roam collision for the one town service street.
 // Pure math. Only reached when the caller sets sim.townBranchEnabled === true.
 // The drivable area is the UNION of C1 and the branch asphalt, never the
 // envelope between them: the grass and buildings in the middle stay blocked.
-import {roadX,roadSlope,roadGrade} from './road.js';
+import {roadX,roadSlope,roadGrade,roadMetric} from './road.js';
 import {
- BRANCH_Z_START,BRANCH_Z_END,BRANCH_ASPHALT_HALF_WIDTH,branchOffset,branchOffsetDeriv
+ BRANCH_Z_START,BRANCH_Z_END,BRANCH_ASPHALT_HALF_WIDTH,C1_RIGHT_LANE_OFFSET,branchOffset,branchOffsetDeriv
 } from './town-route-graph.js';
 
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -112,3 +112,17 @@ export function resolveTownMove(move,budget,pivot){
  }
  return pose(dx*t,dz*t,turn*t,true,outward);
 }
+
+// Display providers describe the actual connected lane, not a destination
+// estimate. The street meets the C1 right lane at both endpoints.
+export function connectedTownRoadX(z){return roadX(z)+(branchOffset(z)??C1_RIGHT_LANE_OFFSET);}
+export function connectedTownRoadMetric(z){return Math.hypot(1,roadSlope(z)+(branchOffsetDeriv(z)??0),roadGrade(z));}
+export function updateTownRoute(sim){
+ const usable=sim.townBranchEnabled===true&&sim.freeRoam===true&&inTownWindow(sim.z);
+ if(usable&&sim.offset>(sim.townBranchRoute?6.9:7.5)&&onTownBranch(sim.x,sim.z))sim.townBranchRoute=true;
+ else if(sim.townBranchRoute)delete sim.townBranchRoute;
+}
+const c1Display=Object.freeze({routeName:'Road ahead',id:'c1-main',roadX,roadMetric});
+const townDisplay=Object.freeze({routeName:'Town street',id:'town-20-service-street',roadX:connectedTownRoadX,roadMetric:connectedTownRoadMetric});
+export function townNavRoute(sim){return sim?.townBranchEnabled===true&&sim?.freeRoam===true&&sim?.townBranchRoute===true?townDisplay:c1Display;}
+export function townRouteTangent(sim){return Math.atan(roadSlope(sim.z)+(townNavRoute(sim)===townDisplay?(branchOffsetDeriv(sim.z)??0):0));}
