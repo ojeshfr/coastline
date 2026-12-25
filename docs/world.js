@@ -70,13 +70,13 @@ const lookoutWeight=z=>scenicWeight(z,'overlook',22,56);
 const bridgeWeight=z=>scenicWeight(z,'viaduct',23,58);
 const cliffEdge=z=>10.2+13*noise(z*.009,9,45)+17*Math.pow(noise(z*.0035+7,7,47),3)+14*lookoutWeight(z)+3.0*scenicWeight(z,'harbour',15,45);
 const beachWidth=z=>3+13*Math.pow(noise(z*.007,3,92),2);
-function ground(o,z,high=false){const k=Math.abs(o),rx=roadX(z),g=roadY(z);if(k<7.6)return g-.07;const n=fb((rx+o)*.105,z*.105,22),big=fb(o*.016,z*.014,14),bridge=bridgeWeight(z);
+function ground(o,z,high=false,row=null){const k=Math.abs(o),rx=row?row.rx:roadX(z),g=row?row.roadY:roadY(z);if(k<7.6)return g-.07;const n=fb((rx+o)*.105,z*.105,22),big=fb(o*.016,z*.014,14),bridge=row?row.bridge:bridgeWeight(z);
 // A real sea-level inlet passes under the viaduct; its floor rises into
 // the inland ravine. The sea and offshore rocks are NOT lifted by roadY.
 const ravine=y=>mix(y,WATER-2.1+6.8*sm(8,92,Math.max(0,o))+1.8*(big-.5),bridge*(1-sm(19,96,k)));
-if(o<0){const e=cliffEdge(z),b=beachWidth(z),look=lookoutWeight(z);let top=g-.21+.72*(n-.45)*sm(8,12,k)+1.1*(big-.48)*sm(8,18,k);
+if(o<0){const e=row?row.edge:cliffEdge(z),b=row?row.beach:beachWidth(z),look=row?row.look:lookoutWeight(z);let top=g-.21+.72*(n-.45)*sm(8,12,k)+1.1*(big-.48)*sm(8,18,k);
 top=mix(top,g-.22,look*(1-sm(20,24,k)));let down=sm(e,e+4.8+3*big,k);let y=mix(top,WATER+1.25+.37*(n-.5),down);y-=sm(e+6,e+7+b,k)*(1.9+.6*n);if(k>e+8+b)y-=.22*(k-(e+8+b));return ravine(y);}
-let toe=10.5+8*noise(z*.006,1,73),s=Math.max(0,k-toe);let ridge=Math.min(s*.53,44)*(.52+1.15*big),escarp=sm(0,17,s)*(3+15*Math.pow(noise(z*.011,3,79),2));
+let toe=row?row.baseToe:10.5+8*noise(z*.006,1,73),s=Math.max(0,k-toe);let ridge=Math.min(s*.53,44)*(.52+1.15*big),escarp=sm(0,17,s)*(row?row.escarp:3+15*Math.pow(noise(z*.011,3,79),2));
 // Slowly changing hillside escarpments prevent repeating, uniformly smooth cuts.
 const shelves=sm(14,30,k)*(1-sm(70,150,k))*(1.15*Math.sin(s*.185+z*.013)+.66*Math.sin(s*.39+z*.009));
 // Near-road cut follows the grade; distant ridge landforms transition
@@ -86,7 +86,7 @@ let y=g*(1-.74*sm(85,1100,k))-.15+sm(7.75,11,k)*(.20+n*.39)+ridge+escarp+shelves
  // evaluations on the densely tessellated inner hillside; Low keeps its old path.
  +(high&&k<=95?0:sm(95,300,k)*(14+66*fb(k*.008,z*.003,31)))
  +(high&&k<=360?0:sm(360,1220,k)*(38+100*fb(k*.003,z*.002,71)));
-const village=scenicWeight(z,'village',43,75)*sm(8,12,k)*(1-sm(34,45,k));y=mix(y,g+.92,village);
+const village=(row?row.village:scenicWeight(z,'village',43,75))*sm(8,12,k)*(1-sm(34,45,k));y=mix(y,g+.92,village);
 return ravine(y);}
 // Exact elevation-dependent shoreline, recomputed from the analytical terrain.
 // Never extrapolate shoreline geometry over the open water of a bridge inlet.
@@ -110,8 +110,8 @@ function rightCut(z){
  const weight=clamp(activity*scenic*geology*(1-.97*woodlandPocket(z,village,bridgeWeight(z))),0,1);
  return {toe,height,weight};
 }
-function terrainHeight(o,z,mobile,cut=null){
- const base=ground(o,z,!mobile),village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z),g=roadY(z),old=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge);if(mobile||o<8.4||o>65)return old;
+function terrainHeight(o,z,mobile,cut=null,row=null){
+ const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),old=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge);if(mobile||o<8.4||o>65)return old;
  const m=cut||rightCut(z),t=o-m.toe,w=m.weight*sm(8.4,10.1,o)*(1-sm(8.5,39,t));
  if(w<.001)return old;
  // Successive rock beds rise steeply, with short shelves supporting moss
@@ -123,7 +123,7 @@ function terrainHeight(o,z,mobile,cut=null){
  const layers=.29*sm(-.17,.94,q)+.20*sm(1.09,1.87,q)+.31*sm(2.20,3.20,q)+.20*sm(3.63,5.83,q);
  const fracture=(noise(z*.105,Math.max(0,t)*.47,905)-.5)*3.85+
     (noise(z*.21,Math.max(0,t)*.64,906)-.5)*1.55;
- const bed=roadY(z)-.12+.24*sm(8.4,m.toe,o)+m.height*layers+fracture*sm(.05,.65,t)*(1-sm(5.3,8.5,t));
+ const bed=(row?row.roadY:roadY(z))-.12+.24*sm(8.4,m.toe,o)+m.height*layers+fracture*sm(.05,.65,t)*(1-sm(5.3,8.5,t));
  const top=mix(bed,Math.max(old,bed+Math.max(0,t-5.08)*.24),sm(4.8,6.5,t));
  return mix(old,top,w);
 }
@@ -136,9 +136,9 @@ function cliffTag(o,z,cut){
  return [mask,moss];
 }
 const highCutStone=tint(0x988c79),highCutMoss=tint(0x66764d),highShoulder=tint(0x657a44),chalkStone=tint(0xb9b2a0);
-function terrainAppearance(o,z,y,mobile,cut,tag){
- const old=landColor(o,z,y,!mobile),village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);let base=mobile?old:regionalTerrainColor(o,z,y,old,noise,village);if(!mobile&&o>8.8&&o<105&&woodlandPocket(z,village,bridge)>.00001){const slope=Math.abs(terrainHeight(o+.50,z,false,cut)-terrainHeight(o-.50,z,false,cut));base=woodlandColor(o,z,y,base,noise,slope,village,bridge);}if(mobile||o<7.5||o>43)return base;
- const t=o-cut.toe,wet=.25+.44*noise(z*.033,o*.11,909),bed=.5+.5*Math.sin((y-roadY(z))*.74+z*.017);
+function terrainAppearance(o,z,y,mobile,cut,tag,row=null){
+ const old=landColor(o,z,y,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z);let base=mobile?old:regionalTerrainColor(o,z,y,old,noise,village);if(!mobile&&o>8.8&&o<105&&(row?row.wood:woodlandPocket(z,village,bridge))>.00001){const slope=Math.abs(terrainHeight(o+.50,z,false,cut,row)-terrainHeight(o-.50,z,false,cut,row));base=woodlandColor(o,z,y,base,noise,slope,village,bridge);}if(mobile||o<7.5||o>43)return base;
+ const t=o-cut.toe,wet=.25+.44*noise(z*.033,o*.11,909),bed=.5+.5*Math.sin((y-(row?row.roadY:roadY(z)))*.74+z*.017);
  const chalk=sm(.37,.73,noise(z*.047,bed*2.2,1241)*.81+bed*.19),rock=blend(blend(highCutStone,chalkStone,chalk*.85),highCutMoss,clamp(tag[1]*.37+.13*bed,0,.62));
  const shoulder=blend(base,highShoulder,cut.weight*.56*sm(8.15,9.5,o)*(1-sm(-.4,1.0,t)));
  return blend(shoulder,mult(rock,.85+.23*wet+.11*bed),tag[0]*.86);
@@ -151,8 +151,8 @@ function reservedScenery(o,z){
  if(kind==='beacon'&&o<0&&scenicWeight(z,'beacon',17,35)>.4)return true;
  return false;
 }
-function landColor(o,z,y,high=false){let n=fb(o*.147,z*.108,99), m=fb(o*.023,z*.017,106),k=Math.abs(o);if(k<8.25)return mult(sc.gravel,.76+.34*n);if(o<0&&y<WATER+1.65)return mult(blend(sc.sand,sc.stone,n*.22),.78+.35*n);
-let slope=Math.abs(ground(o+.65,z,high)-ground(o-.65,z,high))/1.3;let grazing=blend(sc.olive,sc.straw,clamp(.26+m*.66+n*.11,0,1)), rock=blend(sc.shale,sc.stone,clamp(.23+.51*n+.19*Math.sin(y*2.2+z*.13+o*.07),0,1));let s=sm(.45,1.03,slope)+.22*sm(.54,.8,m)*sm(11,24,k);const damp=clamp(.42+.22*Math.sin(z*.0015+1)+.26*(m-.5),.10,.80);if(o>0)grazing=blend(grazing,sc.sage,.34*damp);else grazing=blend(grazing,sc.moss,.12*damp);if(k>80)grazing=blend(grazing,sc.hill,sm(80,430,k)*.74);return mult(blend(grazing,rock,clamp(s,0,1)),.78+.39*n);}
+function landColor(o,z,y,high=false,row=null){let n=fb(o*.147,z*.108,99), m=fb(o*.023,z*.017,106),k=Math.abs(o);if(k<8.25)return mult(sc.gravel,.76+.34*n);if(o<0&&y<WATER+1.65)return mult(blend(sc.sand,sc.stone,n*.22),.78+.35*n);
+let slope=Math.abs(ground(o+.65,z,high,row)-ground(o-.65,z,high,row))/1.3;let grazing=blend(sc.olive,sc.straw,clamp(.26+m*.66+n*.11,0,1)), rock=blend(sc.shale,sc.stone,clamp(.23+.51*n+.19*Math.sin(y*2.2+z*.13+o*.07),0,1));let s=sm(.45,1.03,slope)+.22*sm(.54,.8,m)*sm(11,24,k);const damp=clamp((row?row.damp:.42+.22*Math.sin(z*.0015+1))+.26*(m-.5),.10,.80);if(o>0)grazing=blend(grazing,sc.sage,.34*damp);else grazing=blend(grazing,sc.moss,.12*damp);if(k>80)grazing=blend(grazing,sc.hill,sm(80,430,k)*.74);return mult(blend(grazing,rock,clamp(s,0,1)),.78+.39*n);}
 const white=[1,1,1];
 function planeAtlas(slot,planes=3){const b=new Batch(), col=slot%4,row=Math.floor(slot/4),u0=(col+.003)/4,u1=(col+.997)/4,v0=1-(row+.998)/2,v1=1-(row+.003)/2;for(let j=0;j<planes;j++){let a=j*PI/planes,c=Math.cos(a)/2,s=Math.sin(a)/2,i=b.v([-c,0,-s],white,[u0,v0]);b.v([c,0,s],white,[u1,v0]);b.v([c,1,s],white,[u1,v1]);b.v([-c,1,-s],white,[u0,v1]);b.q(i,i+1,i+2,i+3);}return b.geo();}
 function stoneGeometry(detail=1){const g=new THREE.IcosahedronGeometry(1,detail),p=g.attributes.position,vals=[];const palette=blend(sc.shale,sc.stone,.52);for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i),v=noise(x*4+z,y*3,145);p.setXYZ(i,x*(.86+.27*v),y*(.85+.25*v),z*(.86+.27*v));vals.push(...mult(palette,.70+.36*v+.10*y));}g.setAttribute('color',new THREE.Float32BufferAttribute(vals,3));g.computeVertexNormals();return g;}
@@ -868,8 +868,8 @@ function harbour(b,zc,id){
  boat(x-21.3,z-5.7,tint(0x708b86));boat(x-32.6,z+7.3,tint(0xa8684d));const start=b.i.length;boat(x-32.6,z-3.4,tint(0xd8d0b5));const site=planYacht(id,x-32.6,z-3.4,b.surface);return site?{site,start,count:b.i.length-start}:null;
 }
 const seaSign=tint(0x467e78);
-function terrainOffsets(z,mobile,cut=null){
- const edge=cliffEdge(z),be=beachWidth(z);
+function terrainOffsets(z,mobile,cut=null,row=null){
+ const edge=row?row.edge:cliffEdge(z),be=row?row.beach:beachWidth(z);
  if(mobile)return [-edge-36,-edge-9-be,-edge-5.6,-edge-4.4,-edge-3,-edge,-8.3,-7.25,7.25,8.3,10.3,13,16,22,32,52,83,130,220,380,650,1000,1620];
  const t=(cut||rightCut(z)).toe;
  // Extra cross-sections sit where the natural rock beds actually turn.
@@ -878,25 +878,34 @@ function terrainOffsets(z,mobile,cut=null){
   7.42,8.3,mix(8.3,t,.5),t-.30,t+.20,t+.62,t+1.05,t+1.55,t+2.05,t+2.58,t+3.16,t+3.76,t+4.46,t+5.25,t+6.6,t+8.8,t+11.8,t+15.8,t+21.8,
   41,42.5,45.0,49,52.6,55.0,59.8,63.6,66.3,70,75.7,78.5,83,88,94,125,166,216,288,380,505,680,910,1250,1870];
 }
+// During High mesh construction only, reuse exact z-dependent fields
+// across the row's 55 vertices and their lateral derivative probes. No
+// interpolation, quantization, noise approximation, or caching between rows.
+function terrainRow(z,rx){
+ const bridge=bridgeWeight(z),village=scenicWeight(z,'village',43,75);
+ return {rx,roadY:roadY(z),bridge,village,look:lookoutWeight(z),edge:cliffEdge(z),beach:beachWidth(z),
+  baseToe:10.5+8*noise(z*.006,1,73),escarp:3+15*Math.pow(noise(z*.011,3,79),2),
+  damp:.42+.22*Math.sin(z*.0015+1),region:coastRegion(z),wood:woodlandPocket(z,village,bridge)};
+}
 function drawTerrain(tile,z0,mobile=false){
  const land=tile.ground,road=tile.road,count=mobile?16:96;
  if(!mobile){land.cliff=[];land.floor=[];tile.surfaceOrdered=true;}
  tile.terrainCount=count;tile.terrainStep=L/count;tile.terrainStride=terrainOffsets(z0,mobile).length;
  for(let j=0;j<=count;j++){
-  const z=z0+L*j/count,rx=roadX(z),cut=mobile?null:rightCut(z),os=terrainOffsets(z,mobile,cut);
+  const z=z0+L*j/count,rx=roadX(z),cut=mobile?null:rightCut(z),row=mobile?null:terrainRow(z,rx),os=terrainOffsets(z,mobile,cut,row);
   for(let n=0;n<os.length;n++){
-   const o=os[n],vy=terrainHeight(o,z,mobile,cut),tag=mobile?[0,0]:cliffTag(o,z,cut);
-   const i=land.v([rx+o,vy,z],terrainAppearance(o,z,vy,mobile,cut,tag));
+   const o=os[n],vy=terrainHeight(o,z,mobile,cut,row),tag=mobile?[0,0]:cliffTag(o,z,cut);
+   const i=land.v([rx+o,vy,z],terrainAppearance(o,z,vy,mobile,cut,tag,row));
    if(!mobile){land.cliff.push(...tag);
     // Both construction doubles and the resident Float32 mesh must be ordered.
     if(n&&!(Math.fround(rx+o)>Math.fround(rx+os[n-1])))tile.surfaceOrdered=false;
-    const k=Math.abs(o),bridge=bridgeWeight(z),village=scenicWeight(z,'village',43,75),c=coastRegion(z),coarse=noise(k*.147,z*.039,9551),patch=noise(o*.078,z*.051,9552);
+    const k=Math.abs(o),bridge=row.bridge,c=row.region,coarse=noise(k*.147,z*.039,9551),patch=noise(o*.078,z*.051,9552);
     // Exact along-road gravel shoulder, taper naturally and never paint
     // over asphalt/water or under a viaduct. Forest litter remains in the
     // physically recessed habitat rather than painting every hillside.
     const safe=sm(7.55,8.3,k)*sm(WATER+.2,WATER+1.3,vy)*(1-sm(.01,.16,bridge));
     const gravel=safe*(1-sm(9.25+1.05*coarse,11.35+1.65*coarse,k))*(.58+.42*patch)*(.72+.28*c.exposure);
-    const forest=o>0?woodlandPocket(z,village,bridge)*sm(9.65,14.4,o)*(1-sm(58,105,o))*(.72+.28*patch):0;
+    const forest=o>0?row.wood*sm(9.65,14.4,o)*(1-sm(58,105,o))*(.72+.28*patch):0;
     land.floor.push(clamp(forest,0,1),clamp(gravel,0,1));
    }
    if(j&&n&&!(os[n-1]<0&&o>0))land.q(i-os.length-1,i-1,i,i-os.length);

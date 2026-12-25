@@ -8,7 +8,7 @@ const deps=process.argv[3]?pathToFileURL(resolve(process.argv[3])):worldFile;
 const source=readFileSync(worldFile,'utf8');
 async function loadWorld(text){
  text=text.replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g,(_,a,p,b)=>a+new URL(p,deps).href+b).replaceAll('import.meta.url',JSON.stringify(deps.href));
- return import('data:text/javascript;base64,'+Buffer.from(text+'\nexport {Batch,drawTerrain,tileSurface,terrainHeight,roadY,roadX,ground,L};').toString('base64'));
+ return import('data:text/javascript;base64,'+Buffer.from(text+'\nexport {Batch,drawTerrain,tileSurface,terrainHeight,terrainRow,terrainOffsets,terrainAppearance,cliffTag,rightCut,roadY,roadX,ground,L};').toString('base64'));
 }
 const m=await loadWorld(source);
 const mix=(a,b,f)=>a+(b-a)*f,clamp01=x=>Math.min(1,Math.max(0,x));
@@ -51,6 +51,21 @@ for(const id of [-261,-14,-11,-8,-5,-1,0,129,1024])for(const mobile of [false,tr
   assert.ok(Object.is(m.ground(o,z,false),m.ground(o,z,true)),'analytic hillside parity');checks++;
  }
 }
+// Exact High per-row field reuse must produce the same analytic geometry,
+ // undergrowth floor colors and cross-section offsets without context.
+let rowChecks=0;
+for(const id of [-311,-14,-11,-8,-5,-1,0,129,1024])for(const d of [0,.1,15.24,48,71.3,137.63,191.99,192]){
+ const z=id*m.L+d,row=m.terrainRow(z,m.roadX(z)),cut=m.rightCut(z);
+ const offsets=m.terrainOffsets(z,false,cut);
+ assert.deepEqual(m.terrainOffsets(z,false,cut,row),offsets);
+ for(const o of [...offsets,-95,-8.3,95-1e-9,95,95+1e-9,360-1e-9,360,360+1e-9]){
+  assert.ok(Object.is(m.ground(o,z,true),m.ground(o,z,true,row)),'row ground parity');
+  const y=m.terrainHeight(o,z,false,cut);assert.ok(Object.is(y,m.terrainHeight(o,z,false,cut,row)),'row height parity');
+  const tag=m.cliffTag(o,z,cut);assert.deepEqual(m.terrainAppearance(o,z,y,false,cut,tag),m.terrainAppearance(o,z,y,false,cut,tag,row),'row color parity');
+  rowChecks++;
+ }
+}
+console.log('PASS '+rowChecks+' exact cached-vs-analytic row points/terrain colors.');
 // Deliberately reverse an authored row: building the tile must DISABLE the search,
 // not merely perform a scan when a test manually sets the flag.
 const needle='const i=land.v([rx+o,vy,z]';
