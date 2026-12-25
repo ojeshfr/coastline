@@ -481,8 +481,349 @@ function nearTrafficGeometry(id){
  return {paint:P.geo(),trim:D.geo(),tails:T.geo()};
 }
 
+// Sculpted player-only Marée GT coupe geometry.
+// Keeps DATA.gt physics bounds, wheel animation, material contract, draw count,
+// other player classes, and all AI traffic LODs unchanged.
+function playerGtGeometry(){
+ const d=DATA.gt,P=new Batch(),B=new Batch(),D=new Batch(),L=new Batch(),T=new Batch();
+ const bodyCol='#ffffff',w=d.w*.5,half=d.l*.5,rr=d.r+.056;
+ const frontWrap=.175,rearWrap=.135,frontStart=d.front-rr,rearStart=d.rear+rr;
+ const zs=new Set();
+ for(let i=0;i<=20;i++)zs.add(-half+d.l*i/20);
+ for(const z of [-half+.04,-half+.10,-half+.19,-half+.32,half-.32,half-.19,half-.10,half-.04])zs.add(z);
+ for(const wz of [d.front,d.rear]){
+  zs.add(wz-rr-.020);zs.add(wz+rr+.020);
+  for(let i=0;i<=12;i++)zs.add(wz-rr*Math.cos(i*Math.PI/12));
+ }
+ const zlist=[...new Set([...zs].map(z=>Math.round(clamp(z,-half,half)*1e5)/1e5))].sort((a,b)=>a-b);
+ const gtProfile=(z)=>{
+  const q=profile(d,z);
+  const fSwell=Math.exp(-Math.pow((z-d.front)/.44,2));
+  const waist=Math.exp(-Math.pow((z+.20)/.58,2));
+  const haunch=Math.exp(-Math.pow((z-1.24)/.56,2));
+  const haunchLift=Math.exp(-Math.pow((z-1.16)/.55,2));
+  const duck=Math.exp(-Math.pow((z-(half-.15))/.27,2));
+  const noseDrop=Math.pow(clamp((-1.82-z)/Math.max(.01,half-1.82),0,1),1.8);
+  const width=q.w+.016*fSwell-.016*waist+.036*haunch;
+  const shoulder=q.s+.014*fSwell+.028*haunchLift+.040*duck-.022*noseDrop;
+  return {w:width,s:shoulder,haunch:haunchLift,fSwell,duck};
+ };
+ const frontW=gtProfile(-half).w,rearW=gtProfile(half).w;
+ const endZ=(face,x,off=0)=>{
+  const wrap=face<0?frontWrap:rearWrap,refW=face<0?frontW:rearW;
+  const xf=clamp(Math.abs(x)/Math.max(.01,refW),0,1);
+  return face*(half-wrap*Math.pow(xf,1.9)+off);
+ };
+ const frontZ=(x,off=0)=>endZ(-1,x,off),backZ=(x,off=0)=>endZ(1,x,off);
+ const ringWrap=(z,x,halfW)=>{
+  if(z<frontStart){
+   const fz=clamp((frontStart-z)/Math.max(.01,half+frontStart),0,1);
+   return z+frontWrap*Math.pow(fz,1.85)*Math.pow(clamp(Math.abs(x)/Math.max(.01,halfW),0,1),1.9);
+  }
+  if(z>rearStart){
+   const rz=clamp((z-rearStart)/Math.max(.01,half-rearStart),0,1);
+   return z-rearWrap*Math.pow(rz,1.80)*Math.pow(clamp(Math.abs(x)/Math.max(.01,halfW),0,1),1.9);
+  }
+  return z;
+ };
+ function gtRing(z,sgn){
+  const q=gtProfile(z),a=q.w;
+  const wheelZ=Math.min(Math.abs(z-d.front),Math.abs(z-d.rear));
+  const inArch=wheelZ<rr;
+  const arch=inArch?d.r+Math.sqrt(Math.max(0,rr*rr-wheelZ*wheelZ)):d.base;
+  const b=Math.max(d.base,arch),s=Math.max(q.s,arch+.048),gap=Math.max(.050,s-b);
+  const archFlare=inArch?.016*Math.sin(Math.acos(clamp(wheelZ/rr,-1,1))):0;
+  const sillTuck=inArch?0:.026;
+  const midSpan=1-clamp(Math.abs(z+.05)/.88,0,1);
+  const scallop=inArch?0:.020*midSpan*midSpan;
+  const haunchShelf=.015*q.haunch;
+  const hoodT=z<d.glassF?clamp((d.glassF-z)/Math.max(.01,half+d.glassF),0,1):0;
+  const hoodDome=hoodT>0?.020*Math.sin(hoodT*Math.PI):0;
+  const fenderRidge=hoodT>0?.012*Math.sin(clamp((d.glassF-z)/Math.max(.01,1.62),0,1)*Math.PI)*q.fSwell:0;
+  const pts=[
+   [0,d.base+.014],
+   [a*.72,d.base+.014],
+   [a*.84,b],
+   [a*(.950-sillTuck)+archFlare,b+gap*.22],
+   [a*(.978-scallop*.75+archFlare*.85),b+gap*.50],
+   [a*(1.002+archFlare*.40),b+gap*.78],
+   [a*(.992+archFlare*.22),s-gap*.04],
+   [a*.915,s+.028+haunchShelf],
+   [a*.755,s+.050+fenderRidge*.7],
+   [a*.440,s+.062+hoodDome*.65],
+   [0,s+.080+hoodDome]
+  ];
+  return pts.map(([x,y])=>[sgn*x,y,ringWrap(z,x,a)]);
+ }
+ // Coach-built side body in 3 crease groups (underbody, sculpted flank/haunch, upper deck/hood).
+ for(const sgn of [-1,1]){
+  const rows=zlist.map(z=>gtRing(z,sgn)),last=rows.length-1;
+  P.patch(last,2,(u,v)=>rows[Math.round(u*last)][Math.round(v*2)],[0,-1,0],'#aba79c');
+  P.patch(last,4,(u,v)=>rows[Math.round(u*last)][2+Math.round(v*4)],[sgn,0,0],bodyCol);
+  P.patch(last,4,(u,v)=>rows[Math.round(u*last)][6+Math.round(v*4)],[sgn*.20,1,0],bodyCol);
+  // Smooth curved 3D front and rear bumper caps sharing exact ring vertices & endZ curve.
+  for(const [face,idx] of [[-1,0],[1,last]]){
+   const a=rows[idx],midY=mix(d.base,a[6][1],.46);
+   const b=a.map(([x,y],k)=>{
+    const nx=x*.72,out=k<=1?-.016:k<=4?.012:k<=7?.008:.002;
+    const ny=k>=5?mix(y,midY,.14):mix(y,midY,.22);
+    return [nx,ny,endZ(face,nx,out*.60)];
+   });
+   const c=a.map(([x,y],k)=>{
+    const nx=x*.34,out=k<=1?-.012:k<=4?.012:k<=7?.008:.002;
+    return [nx,mix(y,midY,.54),endZ(face,nx,out*.85)];
+   });
+   const ctr=[0,midY,face*(half+.009)];
+   for(let k=0;k<10;k++){
+    const col=k<2?'#b4b2a8':bodyCol;
+    P.q(a[k],a[k+1],b[k+1],b[k],col,[0,0,face]);
+    P.q(b[k],b[k+1],c[k+1],c[k],col,[0,0,face]);
+    P.tri(ctr,c[k],c[k+1],col,[0,0,face]);
+   }
+  }
+  // Curved painted return arch lip + closed dark inner wheel-well liner.
+  for(const wz of [d.front,d.rear]){
+   const steps=14,inX=sgn*w*.62;
+   const lipPt=(k,inner)=>{
+    const ang=k*Math.PI/steps,pz=wz-rr*Math.cos(ang),py=d.r+rr*Math.sin(ang),px=gtProfile(pz).w;
+    return [sgn*px*(inner?.835:.958),py,pz];
+   };
+   const wellPt=(k)=>{const ang=k*Math.PI/steps;return [inX,d.r+rr*Math.sin(ang),wz-rr*Math.cos(ang)];};
+   for(let k=0;k<steps;k++){
+    const ang=(k+.5)*Math.PI/steps;
+    D.q(lipPt(k,false),lipPt(k+1,false),lipPt(k+1,true),lipPt(k,true),'#1b2125',[sgn*.25,-Math.sin(ang),Math.cos(ang)]);
+    D.q(lipPt(k,true),lipPt(k+1,true),wellPt(k+1),wellPt(k),'#13181b',[sgn,0,0]);
+    D.tri([inX,d.r,wz],wellPt(k),wellPt(k+1),'#111619',[sgn,0,0]);
+   }
+   // Vertical lower arch skirt closures bridging wheel springline down to sill base.
+   for(const [k,dir] of [[0,1],[steps,-1]]){
+    const a=lipPt(k,false),b=lipPt(k,true),e=wellPt(k);
+    D.q(a,[a[0],d.base,a[2]],[b[0],d.base,b[2]],b,'#1b2125',[0,0,dir]);
+    D.q(b,[b[0],d.base,b[2]],[inX,d.base,e[2]],e,'#13181b',[sgn,0,0]);
+   }
+  }
+  // Sculpted lower rocker blade with subtle rear aero kick ahead of rear wheel.
+  const rz1=d.front+rr-.01,rz2=d.rear-rr+.01,skX=w*.945;
+  D.patch(4,1,(u,v)=>{
+   const fin=Math.pow(clamp((u-.72)/.28,0,1),2)*.018;
+   return [sgn*(skX+(v===0?-.022:.016+fin)),d.base+.012+v*(.050+fin*.8),mix(rz1,rz2,u)];
+  },[sgn,-.25,0],'#1a2125');
+ }
+ // Fastback curved glasshouse, tapered rear plan-view & sculpted C-pillar sail panels.
+ const F=d.glassF,A=d.roofF,R=d.roofR,E=1.26;
+ const low=d.belt+.08,top=d.roof+.02,bw=w*.865,rw=bw*.77;
+ const canopyPt=(u,t,sgn)=>{
+  const pinch=.058*Math.pow(clamp((u-.32)/.68,0,1),1.55)*(.42+.58*t);
+  const hx=mix(bw,rw,Math.pow(t,1.15))+.026*Math.sin(t*Math.PI)-pinch;
+  const yBase=low+.024*Math.pow(u,2.2);
+  const y=mix(yBase,top-.024,t)+.018*Math.sin(t*Math.PI)+.016*Math.sin(u*Math.PI);
+  const z=mix(mix(F,E,u),mix(A,R,u),t);
+  return [sgn*hx,y,z];
+ };
+ const endGlass=(fr,u,t,recess=0)=>{
+  const x=u*2-1,edge=canopyPt(fr?0:1,t,1),arch=1-x*x;
+  const bow=(fr?.068:.062)*(1-(fr?.65:.55)*t)*arch;
+  return [x*(edge[0]-recess*.30),edge[1]+.030*arch*t,edge[2]+(fr?-1:1)*(bow-recess)];
+ };
+ const deckY=(x,z)=>{
+  const q=gtRing(clamp(z,-half,half),1);
+  for(let i=q.length-1;i>5;i--){
+   const hi=q[i],lo=q[i-1];
+   if(x<=lo[0]&&x>=hi[0])return mix(hi[1],lo[1],(x-hi[0])/Math.max(.001,lo[0]-hi[0]));
+  }
+  return q[6][1]-.012;
+ };
+ const seal=(p,t)=>[p[0],mix(deckY(Math.abs(p[0]),p[2])-.020,p[1],t),p[2]];
+ for(const sgn of [-1,1])P.patch(10,1,(u,v)=>seal(canopyPt(u,0,sgn),v),[sgn,.15,0],bodyCol);
+ for(const fr of [true,false])P.patch(10,1,(u,v)=>seal(endGlass(fr,u,0),v),[0,.35,fr?-1:1],bodyCol);
+ const glassCol=(u,v)=>{const a=color('#132834'),b=color('#527285'),k=.10+.74*v+.06*Math.cos((u-.5)*3.4);return a.map((c,i)=>mix(c,b[i],clamp(k,0,1)));};
+ // Smooth fastback roof flowing into both curved headers + subtle central shark-fin.
+ P.patch(10,6,(u,v)=>{
+  const x=u*2-1,a=endGlass(true,u,1),b=endGlass(false,u,1);
+  return [mix(a[0],b[0],v),mix(a[1],b[1],v)+.014*Math.sin(v*Math.PI)*(1-x*x),mix(a[2],b[2],v)];
+ },[0,1,0],bodyCol);
+ const finY=top+.014;
+ D.q([-.012,finY-.012,.38],[.012,finY-.012,.38],[.008,finY+.028,.47],[-.008,finY+.028,.47],'#1a2227',[0,.3,-1]);
+ D.q([-.012,finY-.012,.38],[0,finY+.028,.47],[0,finY-.010,.50],[-.012,finY-.012,.49],'#1a2227',[-1,.2,0]);
+ D.q([.012,finY-.012,.38],[.012,finY-.012,.49],[0,finY-.010,.50],[0,finY+.028,.47],'#1a2227',[1,.2,0]);
+ // Recessed curved front windshield & fastback rear glass with dark frit border & painted pillars.
+ for(const fr of [true,false]){
+  const n=[0,.72,fr?-1:1];
+  const uLo=fr?.065:.085,uHi=fr?.935:.915;
+  B.patch(8,4,(u,v)=>{
+   const uu=mix(uLo,uHi,u),rec=(.012+.006*(1-v))*(1-Math.pow(u*2-1,6))*(1-Math.pow(v,5));
+   return endGlass(fr,uu,v,rec);
+  },n,(u,v)=>{
+   const rim=Math.min(u,1-u)<.07||v<.06||v>.93;
+   return rim?'#111c23':glassCol(u,v);
+  });
+  for(const [a0,a1] of [[0,uLo+.010],[uHi-.010,1]])P.patch(1,4,(u,v)=>endGlass(fr,mix(a0,a1,u),v),n,bodyCol);
+ }
+ // Side glazing: painted A-pillar, door glass, gloss B-pillar, tapering quarter window, sculpted C-pillar.
+ for(const sgn of [-1,1]){
+  const spans=[[0,.075,'paint'],[.075,.61,'glass'],[.61,.665,'trim'],[.665,.87,'glass'],[.87,1,'paint']];
+  for(const [u0,u1,kind] of spans){
+   const nx=kind==='glass'?4:1;
+   (kind==='paint'?P:kind==='trim'?D:B).patch(nx,3,(u,v)=>{
+    const uu=mix(u0,u1,u);
+    const p=canopyPt(uu,v,sgn);
+    if(kind==='glass'){
+     if(u0>.6&&v===0)p[1]+=.048*Math.pow(u,1.6);
+     const bevel=clamp(Math.min(u,1-u)*7,0,1)*clamp(Math.min(v,1-v)*6,0,1);
+     p[0]-=sgn*.014*bevel;
+    }
+    return p;
+   },[sgn,.25,0],kind==='paint'?bodyCol:kind==='trim'?INK:(u,v)=>{
+    const rim=Math.min(u,1-u)<.08||v<.07||v>.92;
+    return rim?'#132028':glassCol(1-u,.68*v);
+   });
+   // Painted door-line kick closing the tapered bottom edge under the rear quarter window.
+   if(kind==='glass'&&u0>.6){
+    P.patch(4,1,(u,v)=>{
+     const uu=mix(u0,u1,u),p=canopyPt(uu,0,sgn);
+     p[1]+=v*.050*Math.pow(u,1.6);
+     return p;
+    },[sgn,.25,0],bodyCol);
+   }
+  }
+  // Curved brushed-alloy beltline and upper window arch trim following the canopy contour.
+  for(let i=0;i<6;i++){
+   const u0=i/6,u1=(i+1)/6;
+   D.tube(canopyPt(u0,.028,sgn),canopyPt(u1,.028,sgn),.010,CHROME,5);
+   D.tube(canopyPt(u0,.985,sgn),canopyPt(u1,.985,sgn),.009,'#263036',5);
+  }
+  // Aerodynamic teardrop wing mirrors hugging the door shoulder.
+  const mx=w+.088,my=low+.115,mz=-.55;
+  D.tube([sgn*(bw-.025),low+.030,-.49],[sgn*mx,my,mz],.020,INK,5);
+  const mir=(u,v)=>{
+   const a=u*Math.PI*2,t=1-.22*Math.pow(1-v,2);
+   return [sgn*(mx+.072*Math.cos(a)*t),my+.044*Math.sin(a)*t,mz+mix(-.075,.075,v)];
+  };
+  P.patch(8,2,mir,u=>[sgn*Math.cos(u*Math.PI*2),Math.sin(u*Math.PI*2),-.15],bodyCol);
+  for(let k=0;k<8;k++){
+   const a=k/8,b=(k+1)/8;
+   P.tri([sgn*mx,my,mz-.078],mir(a,0),mir(b,0),bodyCol,[0,0,-1]);
+   B.tri([sgn*mx,my,mz+.075],mir(a,1),mir(b,1),'#7e95a1',[0,0,1]);
+  }
+  // Flush door handles & subtle curved door shut lines.
+  const hz=.56,hq=gtProfile(hz),hy=hq.s-.070;
+  D.box(sgn*(hq.w+.002),hy,hz,.014,.024,.132,INK);
+  D.box(sgn*(hq.w+.006),hy+.002,hz,.006,.009,.102,CHROME);
+  for(const sz of [-.58,.68]){
+   const sq=gtRing(sz,sgn);
+   for(let k=3;k<6;k++)D.tube([sq[k][0]+sgn*.003,sq[k][1],sq[k][2]],[sq[k+1][0]+sgn*.003,sq[k+1][1],sq[k+1][2]],.004,SEAM,4);
+  }
+ }
+ // Front fascia: curved splitter, wide low GT grille, brake-duct intakes & wraparound headlamps.
+ D.patch(8,1,(u,v)=>{
+  const x=(u*2-1)*frontW*.90*mix(1,.96,v),y=mix(.168,.210,v),off=mix(.048,.020,v);
+  return [x,y,frontZ(x,off)];
+ },[0,-.28,-1],'#161d22');
+ const gW=frontW*.52,gLo=.220,gHi=.415;
+ D.patch(6,1,(u,v)=>{
+  const x=(u*2-1)*gW*mix(1,.89,v),y=mix(gLo,gHi,v);
+  return [x,y,frontZ(x,.020)];
+ },[0,0,-1],'#12181c');
+ for(let k=0;k<3;k++){
+  const gy=mix(gLo+.032,gHi-.030,k/2);
+  D.patch(6,1,(u,v)=>{const x=(u*2-1)*gW*.88;return [x,gy+v*.010,frontZ(x,.027)];},[0,0,-1],'#414e54');
+ }
+ for(const sgn of [-1,1]){
+  const dIn=frontW*.58,dOut=frontW*.88;
+  D.patch(2,1,(u,v)=>{const x=sgn*mix(dIn,dOut,u);return [x,mix(.238,.382,v)+u*.012,frontZ(x,.020)];},[0,0,-1],'#13191d');
+  D.patch(2,1,(u,v)=>{const x=sgn*mix(dIn,dOut,u);return [x,mix(.305,.316,v)+u*.012,frontZ(x,.026)];},[0,0,-1],'#333d42');
+  // Recessed wraparound headlamp housings with swept DRL brow & dual projector optics.
+  const hIn=frontW*.50,hOut=frontW*.93,n=[sgn*.18,0,-1];
+  const hPt=(u,v,off)=>[(sgn*mix(hIn,hOut,u)),mix(.432,.508,v)+.026*u,frontZ(mix(hIn,hOut,u),off)];
+  D.patch(4,1,(u,v)=>hPt(u,v,.021),n,'#141c22');
+  D.patch(4,1,(u,v)=>hPt(mix(.06,.94,u),mix(.16,.84,v),.026),n,'#728590');
+  L.patch(4,1,(u,v)=>hPt(mix(.06,.96,u),mix(.68,.92,v),.031),n,'#e1f4f7');
+  for(const cu of [.34,.66]){
+   const px=sgn*mix(hIn,hOut,cu),py=.466+.026*cu,pz=frontZ(mix(hIn,hOut,cu),.033);
+   L.q([px-.028,py-.018,pz],[px+.028,py-.018,pz],[px+.028,py+.018,pz],[px-.028,py+.018,pz],'#fff5d6',n);
+  }
+ }
+ // Sculpted integrated rear ducktail rising smoothly along the curved rear deck wrap.
+ const dkPt=(u,v)=>{
+  const ax=Math.abs(u*2-1),x=(u*2-1)*rearW*.88,edge=1-Math.pow(ax,3.2);
+  const zBack=backZ(x,.010),zBase=zBack-.29,z=mix(zBase,zBack,v);
+  const deckDrop=.044*Math.pow(ax,2.1);
+  const baseY=gtProfile(clamp(z,-half,half)).s+.076-deckDrop;
+  const rise=.044*Math.pow(v,1.4)*edge;
+  return [x,baseY+rise,z];
+ };
+ P.patch(10,3,dkPt,[0,.92,.38],bodyCol);
+ P.patch(10,1,(u,v)=>{
+  const p=dkPt(u,1),drop=mix(.002,.042,v)*(1-.55*Math.pow(Math.abs(u*2-1),3.0));
+  return [p[0],p[1]-drop,p[2]+v*.008];
+ },[0,.2,1],bodyCol);
+ D.patch(10,1,(u,v)=>{
+  const p=dkPt(u,1);
+  return [p[0],p[1]-.042*(1-.55*Math.pow(Math.abs(u*2-1),3.0))-v*.009,p[2]+.010];
+ },[0,0,1],'#151c20');
+ // Hero rear fascia: smoked lightbar recess, continuous LED blade + twin corner wings (T batch for braking).
+ const lSpan=rearW*.86,lBaseY=.648;
+ D.patch(10,1,(u,v)=>{
+  const x=(u*2-1)*lSpan,arch=.008*(1-Math.pow(u*2-1,2)),y=lBaseY+mix(-.048,.048,v)+arch;
+  return [x,y,backZ(x,.020)];
+ },[0,0,1],'#14191e');
+ T.patch(10,1,(u,v)=>{
+  const x=(u*2-1)*rearW*.78,arch=.009*Math.pow(u*2-1,2),y=lBaseY+.008+arch+mix(-.008,.008,v);
+  return [x,y,backZ(x,.029)];
+ },[0,0,1],'#ff3c2a');
+ for(const sgn of [-1,1]){
+  for(const [yo,h] of [[.034,.016],[-.027,.016]]){
+   T.patch(4,1,(u,v)=>{
+    const x=sgn*mix(rearW*.47,rearW*.82,u),y=lBaseY+yo+mix(-h*.5,h*.5,v)+.005*u;
+    return [x,y,backZ(x,.031)];
+   },[sgn*.16,0,1],'#ff4a36');
+  }
+  // Steady low-profile white reverse bar nestled cleanly between the red blade and lower wing.
+  D.patch(2,1,(u,v)=>{
+   const x=sgn*mix(rearW*.50,rearW*.68,u),y=lBaseY-.005+mix(-.0045,.0045,v);
+   return [x,y,backZ(x,.028)];
+  },[sgn*.1,0,1],'#d6e5ea');
+  // Subtle non-flashing corner bumper reflectors.
+  D.patch(2,1,(u,v)=>{
+   const x=sgn*mix(rearW*.71,rearW*.83,u),y=mix(.336,.352,v);
+   return [x,y,backZ(x,.022)];
+  },[sgn*.18,0,1],'#6c221e');
+ }
+ // Recessed rear license plate cove + neutral coastal registration plate.
+ D.patch(4,1,(u,v)=>{
+  const x=(u*2-1)*mix(.23,.26,v),y=mix(.365,.545,v);
+  return [x,y,backZ(x,.018)];
+ },[0,0,1],'#182024');
+ D.box(0,.455,backZ(0,.026),.37,.110,.012,'#d6d4b8');
+ for(let j=0;j<5;j++)D.box((j-2)*.036,.455,backZ(0,.034),.012+(j%2)*.005,.032,.006,'#455663');
+ // Sculpted lower rear diffuser valance, 4 vertical strakes & quad round bevelled exhausts.
+ D.patch(8,1,(u,v)=>{
+  const x=(u*2-1)*rearW*.86*mix(.96,1,v),y=mix(.182,.314,v);
+  return [x,y,backZ(x,mix(.018,.026,v))];
+ },[0,-.22,1],'#181f24');
+ for(const fx of [-.26,-.10,.10,.26]){
+  const x=rearW*fx,z1=backZ(x,.016),z2=backZ(x,.044);
+  D.box(x,.246,(z1+z2)*.5,.018,.112,Math.max(.020,z2-z1),'#12171b');
+ }
+ for(const sgn of [-1,1]){
+  for(const fx of [.48,.62]){
+   const ex=sgn*rearW*fx,ey=.250,z0=backZ(ex,.008),z1=backZ(ex,.048),er=.036,ir=.027;
+   D.tube([ex,ey,z0],[ex,ey,z1],er,CHROME,8,er*.96);
+   for(let j=0;j<8;j++){
+    const a0=j*Math.PI/4,a1=(j+1)*Math.PI/4;
+    D.tri([ex,ey,z1-.006],[ex+ir*Math.cos(a0),ey+ir*Math.sin(a0),z1],[ex+ir*Math.cos(a1),ey+ir*Math.sin(a1),z1],'#111619',[0,0,1]);
+   }
+  }
+ }
+ // Reuse exact wheel geometry & axle locations so rolling, steering and ground contact stay intact.
+ const tyre=wheelBatch(d.r,false,'gt'),track=w-d.r*.335-d.track;
+ const locs=[[-track,d.r,d.front],[track,d.r,d.front],[-track,d.r,d.rear],[track,d.r,d.rear]];
+ const left=new Batch();left.append(tyre,[0,0,0],-1);
+ return {paint:P.geo(),glass:B.geo(),trim:D.geo(),bulbs:L.geo(),tails:T.geo(),locs,wheel:tyre.geo(),wheelL:left.geo()};
+}
+
 export function createCar(typeId='gt',tint,opts={}){
- const id=DATA[typeId]?typeId:'gt',traffic=!!opts?.traffic,key=id+(traffic?'L':'H');if(!G.has(key))G.set(key,traffic?nearTrafficGeometry(id):make(id,false));let spec=G.get(key),o=new THREE.Group();
+ const id=DATA[typeId]?typeId:'gt',traffic=!!opts?.traffic,key=id+(traffic?'L':'H');if(!G.has(key))G.set(key,traffic?nearTrafficGeometry(id):(id==='gt'?playerGtGeometry():make(id,false)));let spec=G.get(key),o=new THREE.Group();
  const preset=CAR_TYPES.find(x=>x.id===id),paint=tint??preset?.color??'#c8c8ba';
  o.name=preset?.name??'Coastal delivery van';o.userData.typeId=id;o.userData.wheels=[];
  o.userData.width=DATA[id].w;o.userData.length=DATA[id].l;o.userData.height=DATA[id].h;
