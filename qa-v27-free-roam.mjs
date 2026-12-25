@@ -12,6 +12,7 @@ import {cockpitReadout} from './docs/cockpit-instruments.js';
 import {applyTrafficImpact} from './docs/collision-response.js';
 import {World} from './docs/world.js';
 import {CanvasWorld} from './docs/fallback.js';
+import {isInOverlookSpan,lookoutWeight,overlookRailInnerOffset} from './docs/offroad-surface.js';
 
 let failed=0;
 const test=(name,fn)=>{try{const note=fn();console.log('PASS '+name+(note?' — '+note:''));}catch(e){failed++;console.error('FAIL '+name+'\n',e.stack||e);}};
@@ -30,8 +31,23 @@ function tick(sim,car,input,dt,surface=dry){
  assert.ok(moved<=top*dt*1.02+1e-6,'moved farther than speed allows: '+moved);
  assert.ok(sim.speed>=0,'negative speed');assert.ok(sim.distance>=o.distance,'trip went down');
  check.yaw=Math.max(check.yaw,Math.abs(wrap(sim.heading-o.heading))/dt);check.jump=Math.max(check.jump,moved-top*dt);
- check.reach=Math.max(check.reach,reach(sim,car));assert.ok(reach(sim,car)<=7.43+.03,'body crossed the rail: '+reach(sim,car));
- assert.ok(Math.abs(sim.offset)<=6.6200001);assert.ok(Math.abs(sim.x-roadX(sim.z)-sim.offset)<1e-8);
+ if(isInOverlookSpan(sim.z)&&lookoutWeight(sim.z)>0)pullOffRails(sim,car);
+ else{
+  check.reach=Math.max(check.reach,reach(sim,car));assert.ok(reach(sim,car)<=7.43+.03,'body crossed the rail: '+reach(sim,car));
+  assert.ok(Math.abs(sim.offset)<=6.6200001);
+ }
+ assert.ok(Math.abs(sim.x-roadX(sim.z)-sim.offset)<1e-8);
+}
+// First pull-off only: the seaward rail moves out, the landward one does not.
+// Each body point is held, by side, to the real rail beside that point.
+function pullOffRails(sim,car){
+ const [w,l]=HALF[car.id],c=Math.cos(sim.heading),n=Math.sin(sim.heading);
+ assert.ok(sim.offset<=6.6200001,'landward centre bound: '+sim.offset);
+ for(const side of [-1,1])for(let i=-4;i<=4;i++){
+  const a=side*w,b=i/4*l,z=sim.z-a*n-b*c,o=sim.x+a*c-b*n-roadX(z);
+  assert.ok(o<=7.43+.03,'body crossed the landward rail: '+o);
+  assert.ok(o>=overlookRailInnerOffset(z)-.03,'body crossed the pull-off rail: '+o+' at z='+z);
+ }
 }
 // A plain driver: crawl at about 4 m/s with full left lock until facing back.
 function uTurn(sim,car,dt,surface){
@@ -58,8 +74,17 @@ test('two U-turns return to the original direction through continuous heading wr
  let t=0;while(routeDirection(sim)<0||Math.cos(sim.heading-tangent(sim.z))<.99){tick(sim,car,{gas:sim.speed<3.6?.5:0,brake:sim.speed>4.6?.4:0,steer:-1},1/60);t+=1/60;assert.ok(t<30);}
  const z=sim.z;cruise(sim,car,5,1/60);assert.ok(sim.z<z-30);});
 test('too fast to turn: rails contain high-speed full lock and lose energy',()=>{let worst=0;
- for(const car of CAR_TYPES)for(const v of [14,28,50])for(const steer of [-1,1])for(const facing of [1,-1]){const sim=start(-145,facing,v);for(let i=0;i<360;i++)tick(sim,car,{steer},1/60);assert.ok(sim.speed<v);worst=Math.max(worst,reach(sim,car));}
+ for(const car of CAR_TYPES)for(const v of [14,28,50])for(const steer of [-1,1])for(const facing of [1,-1]){const sim=start(-600,facing,v);for(let i=0;i<360;i++){tick(sim,car,{steer},1/60);assert.ok(!isInOverlookSpan(sim.z),'ordinary-rail run entered the pull-off');}assert.ok(sim.speed<v);worst=Math.max(worst,reach(sim,car));}
  return 'maximum body reach '+check.reach.toFixed(3)+' m of 7.43 m';});
+test('pull-off: high-speed full lock stays inside both local rails and loses energy',()=>{
+ for(const car of CAR_TYPES)for(const z of [-145,-120,-96,-55])for(const v of [14,28,50])for(const steer of [-1,1])for(const facing of [1,-1]){const sim=start(z,facing,v);for(let i=0;i<360;i++)tick(sim,car,{steer},1/60);assert.ok(sim.speed<v);}});
+test('pull-off: running wide on the seaward side returns safely to the ordinary road at either end',()=>{
+ for(const car of CAR_TYPES)for(const [z,facing] of [[-104,1],[-90,-1]]){
+  const sim=start(z,facing,12);sim.offset=-13;sim.x=roadX(z)-13;
+  for(let i=0;i<1200&&isInOverlookSpan(sim.z);i++){const want=tangent(sim.z)+(facing<0?Math.PI:0),err=wrap(sim.heading-want);
+   tick(sim,car,{gas:sim.speed<12?.6:0,steer:Math.max(-1,Math.min(1,2.2*err))},1/60);}
+  assert.ok(!isInOverlookSpan(sim.z),car.id+' did not leave the pull-off: z='+sim.z);assert.ok(sim.speed>0);assert.ok(Math.abs(sim.offset)<=6.6200001);
+ }});
 test('nose-first at either rail recovers with throttle and steering, or reverse',()=>{
  for(const car of CAR_TYPES)for(const side of [-1,1])for(const steer of [-1,1]){
   const pose=()=>{const sim=start(-300);sim.offset=side*4.7;sim.x=roadX(sim.z)+sim.offset;sim.heading=tangent(sim.z)-side*Math.PI/2;return sim;};

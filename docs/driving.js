@@ -1,6 +1,13 @@
 // Coastline — deterministic arcade-sim dynamics, SI units throughout. The
 // renderer cannot alter steering, speed, road limits or the simulation clock.
 import {roadX,roadSlope,roadY,roadGrade,roadPitch,roadRoll} from './road.js';
+import {
+ FIRST_OVERLOOK_ZONE,OVERLOOK_OBSTACLES,OFFROAD_LIMITS,
+ isInOverlookSpan,isInOverlookZone,lookoutWeight,cliffEdge,
+ sampleFreeRoamSurface,sampleSurfaceHeightAtOffset,sampleGroundHeight,
+ sampleGroundNormalAndSlope,checkOverlookObstacles,queryDrivability
+} from './offroad-surface.js';
+export {FIRST_OVERLOOK_ZONE,OVERLOOK_OBSTACLES,OFFROAD_LIMITS,queryDrivability,sampleGroundHeight};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,k)=>a+(b-a)*k;
 const ease=(rate,dt)=>1-Math.exp(-rate*dt);
@@ -54,7 +61,7 @@ export function axleLoadGripFactor(load,staticLoad,transfer){
 }
 
 
-function acceleration(profile,limit,v,gas,brake,gripScale=1){
+function acceleration(profile,limit,v,gas,brake,gripScale=1,dragScale=1){
  const {traction,power,rolling,brakeG}=profile;
  // F = P/v in the power band; torque/traction limits dominate low speeds.
  // A gentle 0–18 km/h launch ramp avoids delivering peak force from rest.
@@ -63,7 +70,7 @@ function acceleration(profile,limit,v,gas,brake,gripScale=1){
  const pedal=gas*(1-brake), // Brake overrides opposing throttle at full input.
        drive=wheelForce*pedal;
  const k=Math.max(0,(power/limit-rolling)/(limit*limit));
- const drag=rolling+k*v*v;
+ const drag=rolling*dragScale+k*v*v;
  // Closed-throttle engine braking is modest; no speed hold or hidden boost.
  const engine=(.16+.004*v)*(1-pedal);
  const tireBrake=G*brakeG*gripScale;
@@ -73,15 +80,15 @@ function acceleration(profile,limit,v,gas,brake,gripScale=1){
 /** v and return value are m/s, dt in seconds, pedals in [0,1].
  * Midpoint integration keeps response consistent at the simulation's 60 Hz
  * and alternate 30/120 Hz test rates. A single tick is bounded to 100 ms. */
-function speedCore(car,v,gas,brake,dt,wet=0,scale=1,gravity=0){
+function speedCore(car,v,gas,brake,dt,wet=0,scale=1,gravity=0,dragScale=1){
  const limit=maxFor(car),profile=profileFor(car),seconds=clamp(finite(dt),0,MAX_STEP);
  v=clamp(finite(v),0,limit);gas=unit(gas);brake=unit(brake);
  // Explicit automatic hill hold at standstill; no reverse or creeping
  // away after Reset. Once rolling, grade can accelerate a coast downhill.
  if(v===0&&gas===0&&gravity!==0)return 0;
- const a=acceleration(profile,limit,v,gas,brake,scale*wetGripFactor(v,wet))+gravity;
+ const a=acceleration(profile,limit,v,gas,brake,scale*wetGripFactor(v,wet),dragScale)+gravity;
  const mid=clamp(v+a*seconds*.5,0,limit);
- return clamp(v+(acceleration(profile,limit,mid,gas,brake,scale*wetGripFactor(mid,wet))+gravity)*seconds,0,limit);
+ return clamp(v+(acceleration(profile,limit,mid,gas,brake,scale*wetGripFactor(mid,wet),dragScale)+gravity)*seconds,0,limit);
 }
 /** Optional surface test/telemetry conditions in the longitudinal-only API:
  * {wetness, grade: dy/dz, heading, gradeGravity:true, shoulderGrip}. Existing
@@ -106,6 +113,21 @@ export function gearForSpeed(car,v){
  * order for vehicle children and contact shadows is YXZ. */
 export function syncRoadPose(sim){
  const z=finite(sim.z),heading=finite(sim.heading,Math.atan(roadSlope(z)));
+ if(sim.freeRoam===true){
+  const x=finite(sim.x,roadX(z)+finite(sim.offset)),off=x-roadX(z);
+  if(isInOverlookZone(off,z)&&off<-OFFROAD_LIMITS.roadEdge){
+   const surf=sampleFreeRoamSurface(off,z),ns=sampleGroundNormalAndSlope(x,z);
+   const nLen=Math.hypot(ns.gx,1,ns.gz)||1;
+   sim.y=surf.y;sim.roadGrade=ns.gz;
+   sim.roadPitch=Math.atan(-ns.gx*Math.sin(heading)-ns.gz*Math.cos(heading));
+   sim.roadRoll=Math.asin(clamp((ns.gx*Math.cos(heading)-ns.gz*Math.sin(heading))/nLen,-.99,.99));
+   sim.offroad=true;sim.offroadZone=FIRST_OVERLOOK_ZONE.id;sim.surfaceType=surf.surfaceType;
+   sim.terrainSlope=ns.slope;sim.surfaceGripFactor=surf.grip;sim.surfaceDragFactor=surf.rollingDrag;
+   return sim;
+  }
+  sim.offroad=false;sim.offroadZone=null;sim.surfaceType='asphalt';
+  sim.terrainSlope=Math.abs(roadGrade(z));sim.surfaceGripFactor=1;sim.surfaceDragFactor=1;
+ }
  sim.y=roadY(z);sim.roadGrade=roadGrade(z);
  sim.roadPitch=roadPitch(z,heading);sim.roadRoll=roadRoll(z,heading);
  return sim;
@@ -444,8 +466,35 @@ export function routeDirection(sim,previous=1){
  const rel=Math.cos(finite(sim?.heading)-Math.atan(roadSlope(finite(sim?.z))));
  return rel>.3?1:rel<-.3?-1:previous<0?-1:1;
 }
-function clearFreeRoam(sim){sim.freeRoam=false;sim.reversing=false;sim.reverseHold=0;sim.railContact=false;}
+function clearFreeRoam(sim){
+ sim.freeRoam=false;sim.reversing=false;sim.reverseHold=0;sim.railContact=false;
+ sim.offroad=false;sim.offroadZone=null;sim.surfaceType='asphalt';sim.terrainSlope=0;
+ sim.surfaceGripFactor=1;sim.surfaceDragFactor=1;sim.obstacleContact=null;sim.offroadRejection=null;
+}
 const freeBound=(profile,z,heading)=>Math.min(ROAD_EDGE,RAIL_HALF-sportFootprint(profile,heading,roadSlope(z)));
+const sportLongFootprint=(profile,heading)=>Math.abs(Math.sin(heading))*profile.halfW+Math.abs(Math.cos(heading))*profile.halfL;
+function freeLeftBound(profile,z,heading){
+ const latHalf=sportFootprint(profile,heading,roadSlope(z));
+ const base=Math.min(ROAD_EDGE,RAIL_HALF-latHalf);
+ if(!isInOverlookSpan(z)||lookoutWeight(z)<=0)return base;
+ // The displaced rail tapers along z, so every part of the body is held to the
+ // rail beside it, not to the rail beside the centre.
+ const c=Math.cos(heading),s=Math.sin(heading),centreX=roadX(z);
+ let limit=Infinity;
+ for(const side of [-1,1])for(let i=-2;i<=2;i++){
+  const w=side*profile.halfW,l=i*.5*profile.halfL,pz=z-w*s-l*c;
+  limit=Math.min(limit,seawardLimit(pz)+w*c-l*s+centreX-roadX(pz));
+ }
+ return Math.max(base,limit);
+}
+/** Seaward distance from the road centre that bodywork may reach beside z. */
+function seawardLimit(z){
+ const look=lookoutWeight(z);
+ if(look<=0)return RAIL_HALF;
+ const railInner=OFFROAD_LIMITS.railInnerBase+OFFROAD_LIMITS.railExtraOverlook*look;
+ return Math.min(mix(RAIL_HALF,railInner,smooth(look/.15)),cliffEdge(z)-OFFROAD_LIMITS.cliffMargin);
+}
+function freeBounds(profile,z,heading){return {left:-freeLeftBound(profile,z,heading),right:freeBound(profile,z,heading)};}
 function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  const physical=realSurface(surface),x=sim.x,z=sim.z,heading=sim.heading,off=x-roadX(z),grade=physical?roadGrade(z):0;
  sim.steer=mix(sim.steer,steer,ease(7,h));
@@ -455,10 +504,18 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
   sim.reverseHold+=h;if(sim.reverseHold>=REVERSE_HOLD){sim.reversing=true;sim.reverseHold=0;}
  }else if(brake<=.5||speed>0)sim.reverseHold=0;
  if(sim.reversing&&speed===0&&gas>.1)sim.reversing=false;
- const dir=sim.reversing?-1:1,wetness=physical?unit(surface.wetness):0,normal=1/Math.hypot(1,grade);
- const wet=physical?wetGripFactor(speed,wetness):1,shoulder=1-.28*smooth((Math.abs(off)-5.9)/.72),scale=normal*shoulder;
+ const dir=sim.reversing?-1:1,wetness=physical?unit(surface.wetness):0;
+ const surf=isInOverlookZone(off,z)&&off<-6.62?sampleFreeRoamSurface(off,z):null;
+ const offroadSample=surf&&surf.drivable?surf:null;
+ const ns=offroadSample&&off<-OFFROAD_LIMITS.roadEdge?sampleGroundNormalAndSlope(x,z):null;
+ const localGrade=ns?ns.gz:grade,normal=ns?ns.ny:1/Math.hypot(1,grade);
+ const wet=physical?wetGripFactor(speed,wetness):1;
+ const shoulder=offroadSample?offroadSample.grip:1-.28*smooth((Math.abs(off)-5.9)/.72);
+ const dragScale=offroadSample?offroadSample.rollingDrag:1;
+ const scale=normal*shoulder;
  const travelHeading=heading+(dir<0?Math.PI:0),gravityOn=physical&&surface.gradeGravity===true;
- const gravity=gravityOn?gradeAlongAcceleration(grade,travelHeading):0,sideGravity=gravityOn?gradeSideAcceleration(grade,travelHeading):0;
+ const gravity=gravityOn?(ns?G*(ns.gx*Math.sin(travelHeading)+ns.gz*Math.cos(travelHeading))*ns.ny:gradeAlongAcceleration(localGrade,travelHeading)):0;
+ const sideGravity=gravityOn?gradeSideAcceleration(localGrade,travelHeading):0;
  // Full mechanical lock when manoeuvring; less rack at speed, then tyre grip.
  const wheelbase=profile.a+profile.b,delta=sim.steer*FREE_LOCK/(1+(speed/16)**2);sim.wheelSteer=delta;
  const grip=G*profile.mu*scale*wet,yawCap=.94*grip/Math.max(1,speed);
@@ -467,29 +524,44 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  let nextSpeed;
  if(sim.reversing){
   const push=brake*(1-gas)*REVERSE_ACCEL*unit((REVERSE_MAX-speed)*2),stop=Math.min(G*profileFor(car).brakeG,grip*left)*gas;
-  nextSpeed=speed===0&&push===0?0:clamp(speed+(push-stop-(speed>0?.5+.12*speed:0)+gravity)*h,0,REVERSE_MAX);
- }else nextSpeed=speedCore(car,speed,gas,brake,h,wetness,scale*left,gravity);
+  nextSpeed=speed===0&&push===0?0:clamp(speed+(push-stop-(speed>0?.5*dragScale+.12*speed:0)+gravity)*h,0,REVERSE_MAX);
+ }else nextSpeed=speedCore(car,speed,gas,brake,h,wetness,scale*left,gravity,dragScale);
  const travel=(speed+nextSpeed)*.5*h,slide=.6*travel;
- let turn=-dir*yawRate*h,nextHeading=heading+turn,contact=false;
+ let turn=-dir*yawRate*h,nextHeading=heading+turn,contact=false,railHit=false,obsHit=null,rejectReason=null;
  // A bumper swinging into the rail must pivot the centre inward. Never use
  // more inward movement than this tick's own travel can physically provide.
- const inward=a=>Math.abs(off)-freeBound(profile,z,a),allowance=Math.max(slide,inward(heading));
+ const boundAt=a=>{const b=freeBounds(profile,z,a);return off<0?-b.left:b.right;};
+ const inward=a=>Math.abs(off)-boundAt(a),allowance=Math.max(slide,inward(heading));
  if(inward(nextHeading)>allowance){
   let lo=0,hi=1;for(let i=0;i<9;i++){const m=(lo+hi)*.5;if(inward(heading+turn*m)<=allowance)lo=m;else hi=m;}
-  turn*=lo;nextHeading=heading+turn;contact=true;
+  turn*=lo;nextHeading=heading+turn;contact=true;railHit=true;rejectReason='guardrail';
+ }
+ // Prevent rotating in place through solid pull-off structures.
+ if(off<-10&&isInOverlookSpan(z)){
+  const hitAt=a=>{const lh=sportFootprint(profile,a,roadSlope(z)),zh=sportLongFootprint(profile,a);return checkOverlookObstacles(off-lh,off+lh,z-zh,z+zh);};
+  const prevObs=hitAt(heading),nextObs=hitAt(nextHeading);
+  if(nextObs&&!prevObs){
+   let lo=0,hi=1;for(let i=0;i<9;i++){const m=(lo+hi)*.5;if(!hitAt(heading+turn*m))lo=m;else hi=m;}
+   turn*=lo;nextHeading=heading+turn;contact=true;obsHit=nextObs.id;rejectReason='obstacle:'+nextObs.id;
+  }
  }
  const mid=heading+turn*.5,cos=dir*Math.cos(mid),sin=dir*Math.sin(mid),run=manualRun(z,cos,travel);
  const dx=-sin*run,dz=-cos*run;let nextZ=z+dz,nextOff=x+dx-roadX(nextZ);
- const bound=freeBound(profile,nextZ,nextHeading);
- if(Math.abs(nextOff)>bound){
-  contact=true;
-  const s=roadSlope(z),along=(dx*s+dz)/(1+s*s),side=Math.sign(nextOff);
+ const bounds=freeBounds(profile,nextZ,nextHeading);
+ const overLeft=nextOff<bounds.left,overRight=nextOff>bounds.right;
+ if(overLeft||overRight){
+  contact=true;railHit=true;rejectReason='guardrail';
+  const side=overRight?1:-1,bound=overRight?bounds.right:-bounds.left;
+  const s=roadSlope(z),along=(dx*s+dz)/(1+s*s);
   const room=bound-side*off,out=side*(nextOff-off);
   if(room>=0){
    // Keep only the part of the outward motion that reaches the rail.
    const f=out>1e-12?clamp(room/out,0,1):0;nextZ=z+along+(dz-along)*f;nextOff=side*Math.min(bound,side*off+out*f);
   }else{
-   const pull=Math.min(-room,slide),keep=travel>0?Math.sqrt(1-(pull/travel)**2):0;
+   // The pull-off taper narrows while the car advances, so allow the whole
+   // tick's travel to go inward there; elsewhere the usual slide limit holds.
+   const cap=side<0&&isInOverlookSpan(z)?travel:slide;
+   const pull=Math.min(-room,cap),keep=travel>0?Math.sqrt(Math.max(0,1-(pull/travel)**2)):0;
    nextZ=z+along*keep;nextOff=off-side*pull;
   }
   // Absorb outward energy only; scraping never adds speed. The nose is eased
@@ -504,14 +576,84 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
    let more=clamp(turn+pivot,-1.8*h,1.8*h)-turn;
    // From broadside a front corner must first swing past the bumper line. Let
    // it load the rail by millimetres; the next tick moves the centre inward.
-   const floor=Math.min(Math.abs(nextOff)-Math.min(slide,.006),freeBound(profile,nextZ,nextHeading));
-   for(let i=0;i<8;i++,more*=.5)if(freeBound(profile,nextZ,nextHeading+more)>=floor){nextHeading+=more;break;}
+   const currentBound=side<0?-freeBounds(profile,nextZ,nextHeading).left:freeBounds(profile,nextZ,nextHeading).right;
+   const floor=Math.min(Math.abs(nextOff)-Math.min(slide,.006),currentBound);
+   for(let i=0;i<8;i++,more*=.5){
+    const nb=freeBounds(profile,nextZ,nextHeading+more);
+    const check=side<0?-nb.left:nb.right;
+    if(check>=floor){nextHeading+=more;break;}
+   }
   }
   sim.shake=Math.max(sim.shake,.05+.10*smooth(outward/6));
  }
+ // Solid obstacle rejection inside the scenic pull-off (pavilion, benches, plaque, bin, telescope).
+ if(nextOff<-10&&isInOverlookSpan(nextZ)){
+  const latH=sportFootprint(profile,nextHeading,roadSlope(nextZ)),longH=sportLongFootprint(profile,nextHeading);
+  const obs=checkOverlookObstacles(nextOff-latH,nextOff+latH,nextZ-longH,nextZ+longH);
+  if(obs){
+   contact=true;obsHit=obs.id;rejectReason='obstacle:'+obs.id;
+   const prevLatH=sportFootprint(profile,heading,roadSlope(z)),prevLongH=sportLongFootprint(profile,heading);
+   const rawOff=nextOff,rawZ=nextZ;
+   const fromRoad=off>=obs.maxO+prevLatH-1e-4;
+   const fromSea=off<=obs.minO-prevLatH+1e-4;
+   const fromNorth=z<=obs.minZ-prevLongH+1e-4;
+   const fromSouth=z>=obs.maxZ+prevLongH-1e-4;
+   if(fromRoad)nextOff=Math.max(nextOff,obs.maxO+latH);
+   else if(fromSea)nextOff=Math.min(nextOff,obs.minO-latH);
+   else if(fromNorth)nextZ=Math.min(nextZ,obs.minZ-longH);
+   else if(fromSouth)nextZ=Math.max(nextZ,obs.maxZ+longH);
+   else{nextOff=off;nextZ=z;}
+   // Rail pivoting can rotate a corner into a structure after the earlier
+   // rotation check; if still overlapping, keep the last clear pose.
+   const endLat=sportFootprint(profile,nextHeading,roadSlope(nextZ)),endLong=sportLongFootprint(profile,nextHeading);
+   if(checkOverlookObstacles(nextOff-endLat,nextOff+endLat,nextZ-endLong,nextZ+endLong)){nextOff=off;nextZ=z;nextHeading=heading;}
+   const outSpeed=Math.hypot(nextOff-rawOff,nextZ-rawZ)/h;
+   nextSpeed=Math.max(0,nextSpeed-(.4+8*Math.min(12,outSpeed))*h);
+   sim.shake=Math.max(sim.shake,.07+.10*smooth(outSpeed/6));
+  }
+ }
+ // Defense-in-depth drivability check (slope, water, cliff edge, zone boundary).
+ if(nextOff<-OFFROAD_LIMITS.roadEdge){
+  const nextX=roadX(nextZ)+nextOff;
+  const nextSurf=sampleFreeRoamSurface(nextOff,nextZ);
+  const nextSlope=sampleGroundNormalAndSlope(nextX,nextZ).slope;
+  if(!nextSurf.drivable||nextSlope>OFFROAD_LIMITS.maxSlope){
+   contact=true;rejectReason=nextSurf.reason||'slope';
+   nextOff=off;nextZ=z;nextSpeed=Math.max(0,nextSpeed-4*h);
+  }
+ }
+ const heightAt=(o,zz)=>o<-OFFROAD_LIMITS.roadEdge&&isInOverlookSpan(zz)?sampleSurfaceHeightAtOffset(o,zz):roadY(zz);
+ const prevY=heightAt(off,z);
+ let nextY=heightAt(nextOff,nextZ);
+ // Rail taper/collision resolution must not create extra physical movement:
+ // interpolate in world coordinates, including actual terrain height.
+ const proposedX=roadX(nextZ)+nextOff;
+ const displacement=Math.hypot(proposedX-x,nextY-prevY,nextZ-z);
+ if((contact||isInOverlookSpan(z)||isInOverlookSpan(nextZ))&&displacement>travel+1e-8){
+  let lo=0,hi=1;
+  const pos=t=>{const zz=mix(z,nextZ,t),xx=mix(x,proposedX,t),oo=xx-roadX(zz),yy=heightAt(oo,zz);return {zz,oo,yy,xx};};
+  for(let i=0;i<12;i++){const m=(lo+hi)*.5,p=pos(m);if(Math.hypot(p.xx-x,p.yy-prevY,p.zz-z)<=travel)lo=m;else hi=m;}
+  const p=pos(lo),candidateHeading=heading+wrap(nextHeading-heading)*lo;
+  const b=freeBounds(profile,p.zz,candidateHeading);
+  let safe=p.oo>=b.left-.002&&p.oo<=b.right+.002;
+  if(safe&&p.oo<-OFFROAD_LIMITS.roadEdge){
+   const surf=sampleFreeRoamSurface(p.oo,p.zz);
+   safe=surf.drivable&&sampleGroundNormalAndSlope(p.xx,p.zz).slope<=OFFROAD_LIMITS.maxSlope;
+   if(safe&&p.oo<-10&&isInOverlookSpan(p.zz)){
+    const lat=sportFootprint(profile,candidateHeading,roadSlope(p.zz)),lon=sportLongFootprint(profile,candidateHeading);
+    safe=!checkOverlookObstacles(p.oo-lat,p.oo+lat,p.zz-lon,p.zz+lon);
+   }
+  }
+  if(safe){nextZ=p.zz;nextOff=p.oo;nextY=p.yy;nextHeading=candidateHeading;}
+  else{nextZ=z;nextOff=off;nextY=prevY;nextHeading=heading;nextSpeed=Math.max(0,nextSpeed-3*h);}
+ }
+
  sim.z=nextZ;sim.x=roadX(nextZ)+nextOff;sim.offset=nextOff;sim.heading=wrap(nextHeading);sim.speed=nextSpeed;
- sim.velocityHeading=wrap(sim.heading+(dir<0?Math.PI:0));sim.railContact=sim.railContact||contact;
- sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(sim.x-x,roadY(sim.z)-roadY(z),sim.z-z);
+ sim.velocityHeading=wrap(sim.heading+(dir<0?Math.PI:0));
+ sim.railContact=sim.railContact||railHit;
+ if(obsHit)sim.obstacleContact=obsHit;
+ if(rejectReason)sim.offroadRejection=rejectReason;
+ sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(sim.x-x,nextY-prevY,sim.z-z);
  if(physical){
   const a=clamp((nextSpeed-speed)/h-gravity,-grip,grip),load=clamp(profile.b/wheelbase-dir*a/(G*normal)*profile.cg/wheelbase,.34,.72);
   recordSurface(sim,wetness,wet,scale*wet,gravity,sideGravity,load,0,1,1,a,yawRate*speed,grip);
@@ -521,12 +663,25 @@ function stepFreeRoam(sim,car,input,dt,surface){
  const profile=SPORT[car?.id]||SPORT.sedan;
  if(sim.driftActive)resetDriftState(sim);
  if(!sim.freeRoam){clearFreeRoam(sim);sim.freeRoam=true;}
+ if(!Number.isFinite(sim.x)||!Number.isFinite(sim.z)||!Number.isFinite(sim.offset)){
+  const safeZ=0,safeOff=5.25;
+  sim.z=safeZ;sim.offset=safeOff;sim.x=roadX(safeZ)+safeOff;sim.heading=Math.atan(roadSlope(safeZ));
+  sim.speed=0;sim.lateralSpeed=0;clearFreeRoam(sim);sim.freeRoam=true;sim.offroadRejection='recovery';
+  syncRoadPose(sim);return;
+ }
  sim.z=finite(sim.z);sim.x=finite(sim.x,roadX(sim.z)+finite(sim.offset));sim.heading=wrap(finite(sim.heading,Math.atan(roadSlope(sim.z))));
- sim.speed=clamp(finite(sim.speed),0,maxFor(car));sim.steer=clamp(finite(sim.steer),-1,1);sim.shake=Math.max(0,finite(sim.shake));sim.railContact=false;
+ sim.speed=clamp(finite(sim.speed),0,maxFor(car));sim.steer=clamp(finite(sim.steer),-1,1);sim.shake=Math.max(0,finite(sim.shake));
+ sim.railContact=false;sim.obstacleContact=null;sim.offroadRejection=null;
  const old=sim.x-roadX(sim.z),gas=unit(input?.gas),brake=unit(input?.brake),steer=clamp(finite(input?.steer),-1,1);
  const n=Math.max(1,Math.ceil(dt/SPORT_STEP-1e-9));
  for(let i=0;i<n;i++)freeRoamSubstep(sim,car,profile,gas,brake,steer,dt/n,surface);
- sim.lateralSpeed=(sim.offset-old)/dt;syncRoadPose(sim);
+ // Safe recovery guard if any step ever produces non-finite coordinates.
+ if(!Number.isFinite(sim.x)||!Number.isFinite(sim.z)||!Number.isFinite(sim.offset)){
+  const safeZ=0,safeOff=5.25;
+  sim.z=safeZ;sim.offset=safeOff;sim.x=roadX(safeZ)+safeOff;sim.heading=Math.atan(roadSlope(safeZ));
+  sim.speed=0;sim.lateralSpeed=0;clearFreeRoam(sim);sim.freeRoam=true;sim.offroadRejection='recovery';
+ }else sim.lateralSpeed=(sim.offset-old)/dt;
+ syncRoadPose(sim);
 }
 
 /** Existing five arguments unchanged. Pass the existing weather state via

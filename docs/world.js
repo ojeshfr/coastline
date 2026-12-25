@@ -49,12 +49,10 @@ import * as THREE from './vendor/three.module.js';
 import {createCoastalWater,readyWater} from './coastal-water.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { roadX, roadY, roadSlope, roadGrade } from './road.js';
-const L=192, WATER=-11.6, PI=Math.PI, TAU=2*PI, clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), mix=(a,b,t)=>a+(b-a)*t;
+import { L, WATER, SCENIC, scenicKind, scenicWeight, lookoutWeight, bridgeWeight, cliffEdge, beachWidth, ground, overlookSurface, h2, noise, fb } from './offroad-surface.js';
+const PI=Math.PI, TAU=2*PI, clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), mix=(a,b,t)=>a+(b-a)*t;
 const sm=(a,b,v)=>{let t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
-function h2(i,j=0,k=0){let n=Math.imul(i,1597334677)^Math.imul(j,3812015801)^Math.imul(k+131,2798796415);n=Math.imul(n^(n>>>16),2246822507);n=Math.imul(n^(n>>>13),3266489909);return ((n^(n>>>16))>>>0)/4294967296;}
 function rng(k,n=0){let i=0;return ()=>h2(k,++i,n);}
-function noise(x,z,k=1){const i=Math.floor(x),j=Math.floor(z);let a=x-i,b=z-j;a=a*a*(3-2*a);b=b*b*(3-2*b);return mix(mix(h2(i,j,k),h2(i+1,j,k),a),mix(h2(i,j+1,k),h2(i+1,j+1,k),a),b);}
-function fb(x,z,k){return .57*noise(x,z,k)+.27*noise(x*2.16+4,z*2.16-7,k+1)+.115*noise(x*4.37,z*4.37,k+2)+.045*noise(x*9.1,z*9.1,k+3);}
 const tint=(hex)=>{const c=new THREE.Color(hex);return [c.r,c.g,c.b];};
 const mult=(a,x)=>[a[0]*x,a[1]*x,a[2]*x]; const blend=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
 const sc={sage:tint(0x88916a),olive:tint(0x657549),straw:tint(0xb2a46b),moss:tint(0x576846),sand:tint(0xc3aa89),shale:tint(0x766e63),stone:tint(0xa99a82),soil:tint(0xa39070),gravel:tint(0x938d80),hill:tint(0x636e55),steel:tint(0xa3a8a6),post:tint(0x8c8980),white:tint(0xe6dfc7),amber:tint(0xe28a34),dark:tint(0x455247),pine:tint(0x3d5146)};
@@ -94,33 +92,7 @@ function box(batch,x,y,z,sx,sy,sz,c,turn=0,masonry=false){const a=Math.cos(turn)
 const faceUV=plane=>masonry===true?plane:masonry===3?{plane,scale:1,tag:3}:masonry===5?{plane,scale:1,tag:5}:null;
 batch.face(D,C,G,H,c,masonry===3?faceUV('xz'):null);batch.face(E,F,G,H,mult(c,.94),faceUV('xy'));batch.face(B,A,D,C,mult(c,.93),faceUV('xy'));batch.face(A,E,H,D,mult(c,.88),faceUV('zy'));batch.face(F,B,C,G,mult(c,.91),faceUV('zy'));}
 // A hand-paced coastal tour: one modest landmark every few hundred metres.
-// The entire influence fades inside its 192m chunk, so terrain never jumps at
-// a recycled seam; the driving centreline and lane limits remain untouched.
-const SCENIC=['','overlook','','village','','arch','','viaduct','','beacon','','grove','','harbour','','overlook','',''];
-const scenicKind=id=>SCENIC[((-id%SCENIC.length)+SCENIC.length)%SCENIC.length];
-const scenicWeight=(z,kind,inner=29,outer=66)=>{const id=Math.floor(z/L);return scenicKind(id)===kind?1-sm(inner,outer,Math.abs(z-(id+.5)*L)):0;};
-const lookoutWeight=z=>scenicWeight(z,'overlook',22,56);
-const bridgeWeight=z=>scenicWeight(z,'viaduct',23,58);
-const cliffEdge=z=>10.2+13*noise(z*.009,9,45)+17*Math.pow(noise(z*.0035+7,7,47),3)+14*lookoutWeight(z)+3.0*scenicWeight(z,'harbour',15,45);
-const beachWidth=z=>3+13*Math.pow(noise(z*.007,3,92),2);
-function ground(o,z,high=false,row=null){const k=Math.abs(o),rx=row?row.rx:roadX(z),g=row?row.roadY:roadY(z);if(k<7.6)return g-.07;const n=fb((rx+o)*.105,z*.105,22),big=fb(o*.016,z*.014,14),bridge=row?row.bridge:bridgeWeight(z);
-// A real sea-level inlet passes under the viaduct; its floor rises into
-// the inland ravine. The sea and offshore rocks are NOT lifted by roadY.
-const ravine=y=>mix(y,WATER-2.1+6.8*sm(8,92,Math.max(0,o))+1.8*(big-.5),bridge*(1-sm(19,96,k)));
-if(o<0){const e=row?row.edge:cliffEdge(z),b=row?row.beach:beachWidth(z),look=row?row.look:lookoutWeight(z);let top=g-.21+.72*(n-.45)*sm(8,12,k)+1.1*(big-.48)*sm(8,18,k);
-top=mix(top,g-.22,look*(1-sm(20,24,k)));let down=sm(e,e+4.8+3*big,k);let y=mix(top,WATER+1.25+.37*(n-.5),down);y-=sm(e+6,e+7+b,k)*(1.9+.6*n);if(k>e+8+b)y-=.22*(k-(e+8+b));return ravine(y);}
-let toe=row?row.baseToe:10.5+8*noise(z*.006,1,73),s=Math.max(0,k-toe);let ridge=Math.min(s*.53,44)*(.52+1.15*big),escarp=sm(0,17,s)*(row?row.escarp:3+15*Math.pow(noise(z*.011,3,79),2));
-// Slowly changing hillside escarpments prevent repeating, uniformly smooth cuts.
-const shelves=sm(14,30,k)*(1-sm(70,150,k))*(1.15*Math.sin(s*.185+z*.013)+.66*Math.sin(s*.39+z*.009));
-// Near-road cut follows the grade; distant ridge landforms transition
-// towards their own broad elevation rather than undulating with the pavement.
-let y=g*(1-.74*sm(85,1100,k))-.15+sm(7.75,11,k)*(.20+n*.39)+ridge+escarp+shelves+sm(18,70,k)*(11*big-4)
- // Those weights are exactly zero below their first breakpoint. Avoid four-octave
- // evaluations on the densely tessellated inner hillside; Low keeps its old path.
- +(high&&k<=95?0:sm(95,300,k)*(14+66*fb(k*.008,z*.003,31)))
- +(high&&k<=360?0:sm(360,1220,k)*(38+100*fb(k*.003,z*.002,71)));
-const village=(row?row.village:scenicWeight(z,'village',43,75))*sm(8,12,k)*(1-sm(34,45,k));y=mix(y,g+.92,village);
-return ravine(y);}
+// Shared analytic terrain & landmark definitions live in ./offroad-surface.js.
 // Exact elevation-dependent shoreline, recomputed from the analytical terrain.
 // Never extrapolate shoreline geometry over the open water of a bridge inlet.
 function shorelineOffset(z,surface=null){
@@ -932,7 +904,7 @@ function coastalHouse(b,o,z,w,d,h,wall,roof,seed,shop=false){
   for(const k of [-d*.28,d*.28])bx(-w*.5-1.46,2.68,k,.16,.34,d*.43,tint(seed%2?0xa85f45:0x52716a));
  }else if(h>4.6){bx(-w*.5-.43,h*.51,d*.12,.93,.19,2.72,stone);for(const k of [-1.24,-.62,0,.62,1.24])bx(-w*.5-.89,h*.51+.52,d*.12+k,.08,.91,.08,trim);bx(-w*.5-.89,h*.51+.98,d*.12,.095,.105,2.68,trim);}
 }
-const overlookSurface=(o,z)=>Math.max(roadY(z)-.018,ground(o,z)+.061);
+// overlookSurface is imported from ./offroad-surface.js.
 import {addViewPavilion,addVistaFurniture} from './vista-pavilion.js';
 function overlook(b,zc,mobile){
  const a=zc-54,end=zc+54,pave=tint(0x92918b);

@@ -255,17 +255,18 @@ export class CanvasWorld {
       }
     }
   }
-  car(x,z,type,paint,front=false,isPlayer=false,brake=false,signalSide=0,bodyHeading=null){
+  car(x,z,type,paint,front=false,isPlayer=false,brake=false,signalSide=0,bodyHeading=null,surfaceY=null){
     const g=this.ctx,spec=CARS[type]||CARS.gt;
-    let p=this.project(x,roadY(z),z),ww=spec.w*p.s,hh=spec.h*p.s,yawSkew=null;
+    let p=this.project(x,isPlayer&&Number.isFinite(surfaceY)?surfaceY:roadY(z),z),ww=spec.w*p.s,hh=spec.h*p.s,yawSkew=null;
     if(isPlayer&&Number.isFinite(bodyHeading)){
       // The 2D sprite depicts the visible rear of the player, not a billboard
       // pinned at an arbitrary size. Project the actual rear plane and body
       // heading; close feels close, and drift shifts perspective only when
       // the actual body/camera headings differ.
       const a=Math.sin(bodyHeading),b=Math.cos(bodyHeading),rear=spec.l*.47,rx=x+a*rear,rz=z+b*rear,half=spec.w*.5;
-      p=this.project(rx,roadY(rz),rz);
-      const left=this.project(rx-b*half,roadY(rz+a*half),rz+a*half),right=this.project(rx+b*half,roadY(rz-a*half),rz-a*half);
+      const baseY=Number.isFinite(surfaceY)?surfaceY:roadY(rz);
+      p=this.project(rx,baseY,rz);
+      const left=this.project(rx-b*half,Number.isFinite(surfaceY)?surfaceY:roadY(rz+a*half),rz+a*half),right=this.project(rx+b*half,Number.isFinite(surfaceY)?surfaceY:roadY(rz-a*half),rz-a*half);
       if(left.d>NEAR&&right.d>NEAR)ww=Math.abs(right.x-left.x);else ww=spec.w*p.s;
       hh=spec.h*p.s;const delta=Math.atan2(Math.sin(bodyHeading-this.cameraYaw),Math.cos(bodyHeading-this.cameraYaw));yawSkew=clamp(Math.sin(delta)*.34,-.21,.21);
     }
@@ -356,7 +357,7 @@ export class CanvasWorld {
     // incorrectly paint over the bumper and tyres in close mode.
     if(!cockpit)props.push({z:sim.z+Math.cos(heading)*spec.l*.47+way*(Math.abs(Math.sin(heading))*spec.w*.5+.08),player:true});
     props.sort((a,b)=>(a.z-b.z)*way);
-    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,spec.color,false,true,Number.isFinite(sim.handbrake)&&sim.handbrake>.1,0,heading);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir*way>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
+    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,spec.color,false,true,Number.isFinite(sim.handbrake)&&sim.handbrake>.1,0,heading,sim.offroad&&Number.isFinite(sim.y)?sim.y:null);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir*way>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
     // Terrain, lane paint and props are depth-ordered together. A nearer
     // sloped road band naturally obscures lower parts of a distant car or tree
     // beyond a crest instead of drawing the billboard through solid terrain.

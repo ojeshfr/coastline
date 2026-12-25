@@ -23,6 +23,7 @@
  */
 import * as THREE from './vendor/three.module.js';
 import {roadY,roadSlope,roadPitch,roadRoll} from './road.js';
+import {sampleGroundHeight} from './offroad-surface.js';
 
 const TAU=Math.PI*2, DEG=Math.PI/180;
 const cap=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
@@ -66,7 +67,7 @@ export class CameraRig {
     if(mode==='garage'){this.reset();return false;}
     if(mode!=='chase'&&mode!=='cockpit')return false;
     const dt=cap(finite(options.dt,1/60),0,.10);
-    const {x,z}=sim,y=roadY(z),heading=angle(finite(sim.heading,Math.atan(roadSlope(z))));
+    const {x,z}=sim,offroad=sim.freeRoam===true&&sim.offroad===true,y=offroad&&Number.isFinite(sim.y)?sim.y:roadY(z),heading=angle(finite(sim.heading,Math.atan(roadSlope(z))));
     const speed=cap(finite(sim.speed),0,125),steer=cap(finite(sim.steer),-1,1);
     const lateral=cap(finite(sim.lateralSpeed),-14,14);
     const carHeight=cap(finite(options.carHeight,1.25),.75,2.5);
@@ -168,10 +169,12 @@ export class CameraRig {
     const shRoll=(impact*Math.sin(this._clock*38.6)*(cockpit?.16:.53)+kickX*(cockpit?.11:.31))*DEG;
     let terrainRoll=0;
     if(cockpit){
-      // Seat transform matches the vehicle's road-plane YXZ yaw/pitch/roll.
-      // Eye height is relative to the actual sloped road, not the global plane.
+      // Seat transform matches the vehicle's surface-plane YXZ yaw/pitch/roll.
+      // Eye height is relative to the actual terrain/road, not the global plane.
       // The cabin remains unchanged in camera-local coordinates.
-      this._seatRotation.set(roadPitch(z,heading),heading,roadRoll(z,heading),'YXZ');
+      const seatPitch=offroad&&Number.isFinite(sim.roadPitch)?sim.roadPitch:roadPitch(z,heading);
+      const seatRoll=offroad&&Number.isFinite(sim.roadRoll)?sim.roadRoll:roadRoll(z,heading);
+      this._seatRotation.set(seatPitch,heading,seatRoll,'YXZ');
       this._seat.set(-.29+side+shX,height+bob+shY,-.12).applyEuler(this._seatRotation);
       camera.position.set(x+this._seat.x,y+this._seat.y,z+this._seat.z);
       const lookX=camera.position.x-34*Math.sin(yaw),lookZ=camera.position.z-34*Math.cos(yaw);
@@ -180,19 +183,21 @@ export class CameraRig {
       // artificial acceleration or motion lag; reduced motion still follows hills.
       const dy=roadY(lookZ)-roadY(camera.position.z);
       this._look.set(lookX,camera.position.y+dy-.10+pitch,lookZ);
-      terrainRoll=roadRoll(z,yaw);
+      terrainRoll=offroad&&Number.isFinite(sim.roadRoll)?sim.roadRoll:roadRoll(z,yaw);
     }else{
       const sy=Math.sin(yaw),cy=Math.cos(yaw),camX=x+range*sy+(side+shX)*cy,camZ=z+range*cy-(side+shX)*sy;
       // Anchor the chase camera to the actual surface below its own location,
-      // so crest and grade changes can't lower it through the road mesh.
-      camera.position.set(camX,roadY(camZ)+height+bob+shY,camZ);
+      // clamping off-road samples so looking seaward over the guardrail never plunges down a cliff.
+      const camGround=offroad?Math.max(sampleGroundHeight(camX,camZ),y-.65):roadY(camZ);
+      camera.position.set(camX,camGround+height+bob+shY,camZ);
       const ahead=mix(13.5+motion*expansion*5.5,5.1+motion*expansion*1.2,close);
       const route=Math.atan(roadSlope(z-Math.cos(heading)*ahead)),back=sim.freeRoam===true&&Math.cos(heading-route)<0?Math.PI:0;
       const preview=cap(angle(route+back-heading),-.32,.32);
       const lookHeading=heading+.28*angle(yaw-heading)+.19*driftBias+motion*expansion*.12*preview;
       const lookX=x-Math.sin(lookHeading)*ahead,lookZ=z-Math.cos(lookHeading)*ahead;
       const lookHeight=mix(.86+.18*carHeight-motion*.10+pitch,.33+.15*(carHeight-1.27)+pitch*.7,close);
-      this._look.set(lookX,roadY(lookZ)+lookHeight,lookZ);
+      const lookGround=offroad?Math.max(sampleGroundHeight(lookX,lookZ),y-1.2):roadY(lookZ);
+      this._look.set(lookX,lookGround+lookHeight,lookZ);
       // Level chase horizon; the elevation itself conveys the hill.
     }
     camera.up?.set(0,1,0);camera.lookAt(this._look);
