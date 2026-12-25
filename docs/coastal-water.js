@@ -92,6 +92,8 @@ void main(){
  float white=smoothstep(.61,.86,a.b)*smoothstep(.70,.91,b.a)*waveResolve;
  surf=mix(surf,mix(body,uSky,.56),white*(.035+.24*uRain));
  float haze=(1.-exp(-dist*(.00090+.0022*uMist)))*.96;
+ // Finish at the atmospheric horizon before the travelling ocean plane ends.
+ haze=mix(haze,1.,smoothstep(1550.,2480.,dist));
  surf=mix(surf,uSky,haze);
  gl_FragColor=vec4(max(surf,vec3(0.)),1.);
  #include <tonemapping_fragment>
@@ -166,6 +168,8 @@ void main(){
  float white=smoothstep(.61,.86,a.b)*smoothstep(.70,.91,b.a)*waveResolve;
  surf=mix(surf,mix(body,uSky,.56),white*(.035+.24*uRain));
  float haze=(1.-exp(-dist*(.00090+.0022*uMist)))*.96;
+ // Finish at the atmospheric horizon before the travelling ocean plane ends.
+ haze=mix(haze,1.,smoothstep(1550.,2480.,dist));
  surf=mix(surf,uSky,haze);
  gl_FragColor=vec4(max(surf,vec3(0.)),1.);
  #include <tonemapping_fragment>
@@ -176,7 +180,7 @@ export function setPlanarWater(water,enabled){
 }
 
 export const surfFragment=`
-uniform sampler2D uWindAtlas;uniform float uTime,uDay,uRain,uCloud,uMist;uniform vec3 uSky,uSolar,uTint;varying vec2 fUV;varying vec3 fW;
+uniform sampler2D uWindAtlas;uniform float uTime,uDay,uRain,uCloud,uMist;uniform vec3 uSky,uSolar,uTint;varying vec2 fUV;varying vec3 fW,fBed;
 void main(){
  vec2 p=fW.xz;float x=clamp(fUV.x,0.,1.);
  vec4 t=texture2D(uWindAtlas,p*vec2(.092,.054)+vec2(.013,.003)*uTime);
@@ -192,7 +196,12 @@ void main(){
  float envelope=smoothstep(.00,.105,x)*(1.-smoothstep(.77,.99,x));
  float range=1.-smoothstep(105.,345.,length(cameraPosition-fW));
  float alpha=envelope*range*clamp((crest*.78+tail)*(.12+.88*pores)*(.81+.14*uRain),0.,.93);
- vec3 foam=mix(uSky,vec3(.62,.72,.70)*uDay,.50);
+ // Foam scatters skylight at night; it should not draw a white emissive line.
+ float foamDay=smoothstep(-.11,.19,uSolar.y);
+ float foamWarm=(1.-smoothstep(.22,.70,uSolar.y))*foamDay*(1.-.84*uCloud);
+ vec3 foamDiffuse=vec3(.62,.72,.70)*uDay*mix(.28,1.,foamDay);
+ foamDiffuse=mix(foamDiffuse,foamDiffuse*clamp(uTint*1.16,vec3(.32),vec3(1.2)),foamWarm*.53);
+ vec3 foam=mix(uSky,foamDiffuse,.50);
  // Sunlight focused over the actually shallow coastal shelf. This one-pass
  // overlaid surrogate does not claim traced optical rays or transparent
  // underwater geometry. Preserve existing wash where scattered light fades.
@@ -218,6 +227,28 @@ void main(){
    foam=(foam*alpha+light*ca*(1.-alpha))/max(.0001,total);
    alpha=total;
  }
+ // Approximate light transmission from the actual terrain-colored shelf.
+ // Bottom reflection diminishes at grazing angles, in weather, and with depth.
+ float eyeD=max(length(cameraPosition-fW),.001);
+ float mu=clamp((cameraPosition.y-fW.y)/eyeD,0.,1.);
+ float edge=1.-mu,edge2=edge*edge;
+ float F=.0204+.9796*edge2*edge2*edge;
+ float daylight=smoothstep(-.09,.19,uSolar.y);
+ float visibleShelf=smoothstep(.025,.16,depth)*(1.-smoothstep(.77,1.75,depth))*
+   smoothstep(.035,.17,x)*(1.-smoothstep(.68,.98,x));
+ float shallowAlpha=visibleShelf*daylight*(1.-F)*(1.-.78*uRain)*(1.-.48*uMist)*
+   (1.-smoothstep(48.,106.,eyeD))*.42;
+ if(shallowAlpha>.001){
+   float optical=depth/(.38+.62*mu);
+   vec3 transmission=exp(-optical*vec3(1.18,.56,.30));
+   vec3 illumination=(uSky*.33+uTint*(.29+.25*max(0.,uSolar.y))*(1.-.80*uCloud))*daylight;
+   vec3 waterScatter=mix(vec3(.022,.105,.117),vec3(.036,.083,.079),uCloud)*daylight;
+   vec3 shelfColor=max(fBed,vec3(0.))*illumination*transmission+waterScatter*(1.-transmission);
+   float total=alpha+shallowAlpha*(1.-alpha);
+   // Wash stays in front. No new texture read or underwater render pass.
+   foam=(foam*alpha+shelfColor*shallowAlpha*(1.-alpha))/max(.0001,total);
+   alpha=total;
+ }
  gl_FragColor=vec4(foam,alpha);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -229,8 +260,8 @@ export function createCoastalWater(road) {
     uCloud:road.uRoadCloud,uRain:road.uRoadRain,uMist:road.uRoadMist,uSolar:road.uRoadSunDir,uZenith:road.uRoadSkyZenith,uTint:road.uRoadSkySun};
   const water=new T.ShaderMaterial({uniforms:u,vertexShader:waterVertex,fragmentShader:waterFragment});
   water.name='Continental shelf / directional ocean';
-  const surf=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{uWindAtlas:source,uTime:u.uTime,uDay:u.uDay,uRain:u.uRain,uSky:u.uSky,uSolar:u.uSolar,uCloud:u.uCloud,uMist:u.uMist,uTint:u.uTint},vertexShader:`
-    varying vec2 fUV;varying vec3 fW;void main(){fUV=uv;fW=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(fW,1.);}`,fragmentShader:surfFragment});
+  const surf=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,vertexColors:true,uniforms:{uWindAtlas:source,uTime:u.uTime,uDay:u.uDay,uRain:u.uRain,uSky:u.uSky,uSolar:u.uSolar,uCloud:u.uCloud,uMist:u.uMist,uTint:u.uTint},vertexShader:`
+    varying vec2 fUV;varying vec3 fW,fBed;void main(){fUV=uv;fBed=color;fW=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(fW,1.);}`,fragmentShader:surfFragment});
   surf.name='Rock shelf surf';
   // Coplanar shore wash (front/back have identical output), so one pass.
   surf.forceSinglePass=true;

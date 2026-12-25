@@ -962,8 +962,11 @@ if(!mobile){let prev=-1;
   const x=roadX(z)-shore,near=x+.46*fade,off=x-4.6*fade;
   // Shore strip remains geometrically unchanged; unused second UV carries
   // the actual sampled seabed depth for the shallow-light surrogate.
-  const i=foam.v([near,WATER+.08,z],white,[0,Math.max(0,WATER-tile.prop.surface(near,z))]);
-  foam.v([off,WATER+.08,z],white,[1,Math.max(0,WATER-tile.prop.surface(off,z))]);if(prev>=0)foam.q(prev,prev+1,i+1,i);prev=i;
+  const nearY=tile.prop.surface(near,z),offY=tile.prop.surface(off,z);
+  // Reuse the strip's color attribute for the same local seabed material as
+  // the coastal terrain. The strip positions, triangulation and depth stay fixed.
+  const i=foam.v([near,WATER+.08,z],landColor(near-roadX(z),z,nearY),[0,Math.max(0,WATER-nearY)]);
+  foam.v([off,WATER+.08,z],landColor(off-roadX(z),z,offY),[1,Math.max(0,WATER-offY)]);if(prev>=0)foam.q(prev,prev+1,i+1,i);prev=i;
  }
 }
 const props=tile.prop,pr=rng(id,33);rail(props,z0,z1,-8.38,mobile);
