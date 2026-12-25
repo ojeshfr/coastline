@@ -3,6 +3,7 @@
    a per-instance UV row, not a material/mesh draw split or runtime sampler. */
 import * as T from './vendor/three.module.js';
 import {coastRegion,terraceBreaks} from './coast-regions.js';
+import {MAX_VISIBLE_SUCCESSION} from './succession-pockets.js';
 const TAU=Math.PI*2,PI=Math.PI,SIZE=192,ROWS=6,POOL=1024;
 export const COVER_WIDTH=768,COVER_HEIGHT=1536;
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -144,6 +145,16 @@ export class GroundCover{
      this.obj.position.set(x,y,z);this.obj.rotation.set(0,a,0);this.obj.scale.set(width,height,width);this.obj.updateMatrix();
      const i=m.count++;m.setMatrixAt(i,this.obj.matrix);m.geometry.attributes.coverRow.setX(i,slot/ROWS);this.col.setRGB(k,k*.994,k*.98);m.setColorAt(i,this.col);
     }
+   }
+  }
+  // Keep every original visible instance first; authored near pockets
+  // disappear before baseline plants when the existing pool is full.
+  let extra=0;
+  near:for(const tileId of [id,id-1,id+1]){
+   for(const [slot,x,y,z,width,height,a,k] of w.tiles.get(tileId)?.successionCover?.members||[]){
+    if(extra>=MAX_VISIBLE_SUCCESSION||m.count>=POOL)break near;
+    this.obj.position.set(x,y,z);this.obj.rotation.set(0,a,0);this.obj.scale.set(width,height,width);this.obj.updateMatrix();
+    const i=m.count++;m.setMatrixAt(i,this.obj.matrix);m.geometry.attributes.coverRow.setX(i,slot/ROWS);this.col.setRGB(k,k*.994,k*.98);m.setColorAt(i,this.col);extra++;
    }
   }
   m.instanceMatrix.needsUpdate=true;m.geometry.attributes.coverRow.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;

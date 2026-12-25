@@ -6,6 +6,7 @@ import { GroundCover, plantCover } from './groundcover.js';
 import {FoliageViews} from './foliage-views.js';
 import {OliveHero,planOliveAnchor} from './olive-hero.js';
 import {createLandmarkGroves,appendGrovePool} from './landmark-groves.js';
+import {successionPockets} from './succession-pockets.js';
 import {coastalCandidates,createStemIndex} from './coastal-planting.js';
 import { VergeDetail } from './verge-detail.js';
 import {setCanopyLight} from './canopy-light.js';
@@ -1219,6 +1220,11 @@ if(!mobile)tile.landmarkGroves=createLandmarkGroves({id,z0,plants:tile.plants,gr
  surface:(x,z)=>tileSurface(tile,z0,x,z),
  zoneAt:z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),village,bridge,cut:rightCut(z).weight};},
  allowed:(o,z,w,h)=>!reservedScenery(o,z)
+});
+if(!mobile&&tile.landmarkGroves?.groups?.length)tile.successionCover=successionPockets({id,z0,h2,grove:tile.landmarkGroves,plants:tile.plants,cover:tile.groundcover,rocks:tile.rocks,retainingSite:tile.retainingSite,roadX,water:WATER,
+ surface:(x,z)=>tileSurface(tile,z0,x,z),
+ zoneAt:z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),r:coastRegion(z),village,bridge,cut:rightCut(z).weight};},
+ allowed:(o,z)=>!reservedScenery(o,z)
 });
 tile.heroes=heroSites(tile,z0);mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:w.landMat);mesh(tile.road,w.roadMat);mesh(tile.prop,mobile?w.propMat:w.propMatHigh);mesh(tile.sign,mobile?w.signMat:w.signMatHigh);delete tile.ground;delete tile.road;delete tile.prop;delete tile.sign;return tile;}
 import { CoastalCrags } from './coastal-crags.js';
