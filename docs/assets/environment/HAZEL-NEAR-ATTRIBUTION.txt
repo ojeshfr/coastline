@@ -1,0 +1,7 @@
+Hazel Shrub v1 LOD1 by Tevy (CC0-1.0)
+https://tevy.dev/models/hazel-shrub.json
+https://tevy.dev/models/hazel-shrub/v1/lod1.glb
+https://creativecommons.org/publicdomain/zero/1.0/
+Original SHA-256 f99a1c396f82d554b88dc51cc05856f3abeb27c0f07664e4e0f31896bb225c91 (253452 bytes). Verified publisher metadata SHA f851b833f8c231df4d7b603052780c18b38c49348117d92c4e466ba12606f551.
+Coastline offline decodes source quantization/meshopt/Basis, preserves all 2554 source triangles, normals, UVs, leaf alpha, trunk/stool geometry, bakes the twig material base-color factor into vertex tint, merges opaque wood, and embeds source albedos as PNGs. No runtime decoder or external host. Original dynamic wind, normals texture and specular BRDF omitted for bounded near-LOD cost.
+Runtime derived GLB SHA-256 7549138e7a397f0cd0d940051aca6017b40e160eb703986f02df8d4b5eeedcec (286440 bytes).

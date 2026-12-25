@@ -5,6 +5,7 @@ import {swardTag,createSwardUniforms,SWARD_FILES,SWARD_GLSL} from './sward-mater
 import { GroundCover, plantCover } from './groundcover.js';
 import {FoliageViews} from './foliage-views.js';
 import {OliveHero,planOliveAnchor} from './olive-hero.js';
+import {HazelNear} from './hazel-near.js';
 import {createLandmarkGroves,appendGrovePool} from './landmark-groves.js';
 import {successionPockets} from './succession-pockets.js';
 import {refineWoodlandSubstrate} from './woodland-ground-fields.js';
@@ -1348,7 +1349,7 @@ export class World{
  this._roadRetroUniforms={uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0}};
  const coastWater=createCoastalWater(this._roadWetUniforms);this.foamMat=coastWater.surf;this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this.landMatLow=new THREE.MeshLambertMaterial({vertexColors:true});this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.propMatHigh=masonryMaterial(this._masonryUniforms,this._photoUniforms,this._houseUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});this.signMatHigh=new THREE.MeshLambertMaterial({map:this.signMapHigh,color:this.signMapHigh?0xffffff:0x315846,side:THREE.DoubleSide});
  this.foliageMat=new THREE.MeshBasicMaterial({map:this.foliageMap,side:THREE.DoubleSide,alphaTest:.43,color:this.foliageMap?0xffffff:0x55684a});this.foliageMat.forceSinglePass=true;
- this._foliageViews=new FoliageViews();this._oliveHero=new OliveHero(this);this._groundCover=new GroundCover();this.foliage=[];this.foliageHigh=[];this.foliageLow=[];for(let s=0;s<8;s++){const hi=planeAtlas(s),lo=s<5?planeAtlas(s,2):null;this.foliageHigh.push(hi);this.foliageLow.push(lo);const im=new THREE.InstancedMesh(quality==='low'&&lo?lo:hi,this.foliageMat,s<5?400:1250);im.count=0;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.frustumCulled=false;this.root.add(im);this.foliage.push(im);}
+ this._foliageViews=new FoliageViews();this._oliveHero=new OliveHero(this);this._hazelNear=new HazelNear(this);this._groundCover=new GroundCover();this.foliage=[];this.foliageHigh=[];this.foliageLow=[];for(let s=0;s<8;s++){const hi=planeAtlas(s),lo=s<5?planeAtlas(s,2):null;this.foliageHigh.push(hi);this.foliageLow.push(lo);const im=new THREE.InstancedMesh(quality==='low'&&lo?lo:hi,this.foliageMat,s<5?400:1250);im.count=0;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.frustumCulled=false;this.root.add(im);this.foliage.push(im);}
  this.rockHigh=stoneGeometry();this.rockLow=stoneGeometry(0);this.rocks=new THREE.InstancedMesh(quality==='low'?this.rockLow:this.rockHigh,this.propMat,450);this.rocks.count=0;this.rocks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.rocks.frustumCulled=false;this.root.add(this.rocks);
  const wg=new THREE.PlaneGeometry(5400,5400);wg.rotateX(-PI/2);
  this.waterGeo=wg;
@@ -1537,7 +1538,7 @@ export class World{
   m.instanceMatrix.needsUpdate=true;
  }
  _configureQuality(){
- if(this.quality==='low'){this._oliveHero.suspend();this._crags.sync(this.zone);}
+ if(this.quality==='low'){this._oliveHero.suspend();this._hazelNear.suspend();this._crags.sync(this.zone);}
  const mobile=this.quality==='low';if(!mobile&&!this.signMapHigh){this.signMapHigh=createWayfindingAtlas(makeCanvas);this.signMatHigh.map=this.signMapHigh;this.signMatHigh.color.setHex(this.signMapHigh?0xffffff:0x315846);this.signMatHigh.needsUpdate=true;}if(mobile){this._photoUniforms.uCoastFloorMix.value=0;this._photoUniforms.uCoastSwardMix.value=0;}if(mobile){this._cottage?.suspend();this._beacon?.suspend();this._yacht?.suspend();}if(this.heroes){this.heroes.visible=!mobile;if(mobile)this.heroes.count=0;}if(mobile)this._clearMassif();if(mobile)for(const tile of this.tiles.values())for(const mesh of tile.group.children){mesh.castShadow=false;if(mesh.material===this.propMatHigh)mesh.material=this.propMat;if(mesh.material===this.landMat){mesh.material=this.landMatLow;mesh.receiveShadow=false;}}
  const nextRoad=mobile?this.roadMatLow:this.roadMatHigh;if(nextRoad!==this.roadMat){const oldRoad=this.roadMat;for(const tile of this.tiles.values())for(const mesh of tile.group.children)if(mesh.material===oldRoad){mesh.material=nextRoad;mesh.receiveShadow=!mobile;}this.roadMat=nextRoad;}
  for(let s=0;s<this.foliage.length;s++){const m=this.foliage[s];m.geometry=mobile&&this.foliageLow[s]?this.foliageLow[s]:this.foliageHigh[s];m.visible=!mobile||s<5;m.castShadow=!mobile&&s<5;}
@@ -1596,7 +1597,7 @@ export class World{
  setQuality(v){v=v==='low'?'low':'high';if(v===this.quality)return;this.quality=v;this._configureQuality();this.zone=Infinity;if(v==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadMasonryPhoto();this._loadCliffPhotos();this._loadHousePhotos();this._loadHero();}}
  refill(z){
  let id=Math.floor(z/L),mobile=this.quality==='low',far=mobile?3:6,back=mobile?1:2;
- this._oliveHero.beginRefill();
+ this._oliveHero.beginRefill();this._hazelNear.beginRefill();
  for(const [i,t] of this.tiles){if(t.mobile!==mobile||i<id-far||i>id+back){this._cottage?.beforeEvict(t);this._beacon?.beforeEvict(t);this._yacht?.beforeEvict(t);this.root.remove(t.group);for(const m of t.group.children)m.geometry.dispose();this.tiles.delete(i);}}
  for(let i=id-far;i<=id+back;i++)if(!this.tiles.has(i)){const t=makeTile(this,i);this.tiles.set(i,t);this.root.add(t.group);}
  if(!mobile)this._rebuildMassif(id);
@@ -1611,7 +1612,7 @@ export class World{
    this.obj.position.set(x,y,z0);this.obj.rotation.set(0,a,0);this.obj.scale.set(w,h,w);this.obj.updateMatrix();m.setMatrixAt(m.count,this.obj.matrix);this.col.setRGB(k,k*.994,k*.981);m.setColorAt(m.count++,this.col);if(olive?.plantIndex===j)this._oliveHero.register(olive,m.count-1);}
    for(let ri=0;ri<t.rocks.length;ri++){if(mobile&&(d>1||ri%4!==0))continue;const [x,y,zz,w,h,len,a,q]=t.rocks[ri],m=this.rocks;this.obj.position.set(x,y,zz);this.obj.rotation.set(q*.36,a,q*.27);this.obj.scale.set(w,h,len);this.obj.updateMatrix();m.setMatrixAt(m.count++,this.obj.matrix);}
  }
- appendGrovePool(this,id);
+ appendGrovePool(this,id);this._hazelNear.collect();
  for(const m of this.foliage){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}this.rocks.instanceMatrix.needsUpdate=true;this.zone=id;this._groundCover.refill(this,id);this._refreshHeroes();this._crags.sync(id);
  }
  update(z,dt=0,phase=.57){if(!Number.isFinite(z))z=0;if(!Number.isFinite(dt))dt=0;if(!Number.isFinite(phase))phase=.57;
@@ -1624,7 +1625,7 @@ export class World{
    return y>WATER+.6&&Math.abs(s-r)<half*.9?[x,y]:null;
   });
  }
- this.vergeDetail?.update(z,this.quality==='high');this._oliveHero.sync(z);this._cottage.sync(z);this._beacon.sync(z);this._yacht.sync(z,this.elapsed);
+ this.vergeDetail?.update(z,this.quality==='high');this._oliveHero.sync(z);this._hazelNear.sync(z);this._cottage.sync(z);this._beacon.sync(z);this._yacht.sync(z,this.elapsed);
  if(this._massif)this._updateMassifAir();
  const photoTarget=this.quality==='high'&&this._photoUniforms.uCoastRock.value&&this._photoUniforms.uCoastGround.value?1:0;
  const elapsedDelta=Math.min(.12,Math.max(0,dt));
@@ -1645,7 +1646,7 @@ export class World{
  if(this.quality==='high')this._foliageViews.updateLight(sun,this._canopyHemi,phase,u.uSun.value);
  if(this.quality==='low')this.waterMatLow.color.setScalar(clamp(light*.84,.22,.93));
  }
- dispose(){if(this._disposed)return;this._disposed=true;this._oliveHero.dispose();this._foliageViews.sync({...this,quality:'low'});this._foliageViews.dispose();this._groundCover.dispose(this);this._cottage.dispose();this._beacon.dispose();this._yacht.dispose();this._crags.dispose();this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
+ dispose(){if(this._disposed)return;this._disposed=true;this._oliveHero.dispose();this._hazelNear.dispose();this._foliageViews.sync({...this,quality:'low'});this._foliageViews.dispose();this._groundCover.dispose(this);this._cottage.dispose();this._beacon.dispose();this._yacht.dispose();this._crags.dispose();this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
  for(const t of this._assetTextures)t.dispose();this._assetTextures.clear();this._photoUniforms.uCoastRock.value=null;this._photoUniforms.uCoastGround.value=null;this._photoUniforms.uCoastCliffAlbedo.value=null;this._photoUniforms.uCoastCliffNormal.value=null;this._photoUniforms.uCoastCliffMix.value=0;this._photoUniforms.uCoastFloorMix.value=0;this._photoUniforms.uCoastSwardMix.value=0;this._photoUniforms.uCoastSwardColor.value=this._photoUniforms.uCoastSwardNormal.value=null;for(const k of ['uCoastForest','uCoastMineral','uCoastForestNormal','uCoastMineralNormal'])this._photoUniforms[k].value=null;this._masonryUniforms.uMasonryMap.value=null;this._masonryUniforms.uMasonryMix.value=0;this._houseUniforms.uHousePlaster.value=null;this._houseUniforms.uHouseRoof.value=null;this._houseUniforms.uHouseMix.value=0;
  const geometries=new Set([...this.foliageHigh,...this.foliageLow,this.rockHigh,this.rockLow,this.waterGeo,this.waterGeoLow]);
  this.root.traverse(m=>{if(m.geometry)geometries.add(m.geometry);if(m.isInstancedMesh)m.dispose();});for(const g of geometries)g?.dispose();
