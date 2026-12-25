@@ -23,10 +23,26 @@ function validClip(clip,engine=false){
       typeof clip.author!=='string'||!clip.author.trim()||typeof clip.title!=='string'||!clip.title.trim()||
       typeof clip.source!=='string'||!/^https:\/\//.test(clip.source)||
       clip.recorded!==true||(engine&&!validRPM(clip.rpm)))return null;
-  // Copy only defined fields; malformed loop points are not guessed.
+  // Copy only defined fields; malformed loop points or incompatible crossfade
+  // bounds are rejected rather than guessed or silently overridden.
   const start=Number.isFinite(clip.loopStart)?clip.loopStart:0,end=Number.isFinite(clip.loopEnd)?clip.loopEnd:null;
+  const crossfade=clip.crossfade==null?0:clip.crossfade;
+  if(!Number.isFinite(crossfade)||crossfade<0||crossfade>5)return null;
   if(start<0||(end!==null&&end<=start))return null;
-  return Object.freeze({path:clip.path,sha256:clip.sha256.toLowerCase(),license:clip.license,author:clip.author,title:clip.title,source:clip.source,recorded:true,rpm:engine?clip.rpm:null,loopStart:start,loopEnd:end,trimGain:cap(num(clip.trimGain,1),0,1)});
+  if(crossfade>0&&(end!==null||Math.abs(start-crossfade)>1e-6))return null;
+  return Object.freeze({path:clip.path,sha256:clip.sha256.toLowerCase(),license:clip.license,author:clip.author,title:clip.title,source:clip.source,recorded:true,rpm:engine?clip.rpm:null,loopStart:start,loopEnd:end,crossfade,trimGain:cap(num(clip.trimGain,1),0,1)});
+}
+/** Equal-power blend of the recording's head into its tail, in place. The last
+ * sample becomes head[f-1], so looping back to sample f has no splice. Returns
+ * the loop start in seconds. */
+function blendLoopSeam(buffer,seconds){
+  const f=Math.round(seconds*buffer.sampleRate),n=buffer.length;
+  if(!(f>0&&n>2*f))throw Error('invalid crossfade');
+  for(let ch=0;ch<buffer.numberOfChannels;ch++){
+    const data=buffer.getChannelData(ch);
+    for(let i=0;i<f;i++){const t=(i+1)/f*Math.PI*.5;data[n-f+i]=data[n-f+i]*Math.cos(t)+data[i]*Math.sin(t);}
+  }
+  return f/buffer.sampleRate;
 }
 /** Trusted build-time manifest validation; not a public URL loader. */
 export function validateAudioBank(bank=AUDIO_BANK){
@@ -107,7 +123,8 @@ export class CarAudio {
     this.bank=validateAudioBank(bank);this.fetcher=fetcher;this.Context=Context;this.subtle=subtle;this.baseURL=baseURL;this.onChange=onChange;
     this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.failed=new Set();this.volume=.56;
     this.enabled=false;this.driving=false;this.hidden=false;this.loading=false;this.disposed=false;this.epoch=0;this.carId='default';this.frame=0;
-    this.reason=this.bank.count?'Enable recorded effects':'No verified recordings packaged';
+    const rainOnly=this.bank.rain&&this.bank.count===1;
+    this.reason=rainOnly?'Rain recording only · heard while driving in rain':this.bank.count?'Enable recorded effects':'No verified recordings packaged';
   }
   status(){return Object.freeze({available:this.bank.count>0,enabled:this.enabled,loading:this.loading,driving:this.driving,
     hidden:this.hidden,loaded:this.buffers.size,failed:this.failed.size,volume:this.volume,
@@ -168,9 +185,12 @@ export class CarAudio {
       if(this.disposed||token!==this.epoch)return;
       const b=await this.context.decodeAudioData(bytes.slice(0));
       const end=clip.loopEnd??b.duration;
-      if(!Number.isFinite(b.duration)||b.duration<=0||b.duration>65||end>b.duration+.002||end-clip.loopStart<.16)throw Error('invalid loop');
+      if(!Number.isFinite(b.duration)||b.duration<=0||b.duration>90||end>b.duration+.002||end-clip.loopStart<.16)throw Error('invalid loop');
+      if(clip.crossfade>0&&(clip.loopEnd!==null||Math.abs(clip.loopStart-clip.crossfade)>1e-6||b.duration<=2*clip.crossfade))throw Error('invalid crossfade');
       if(this.disposed||token!==this.epoch)return;
-      this.buffers.set(clip.path,{clip,buffer:b,start:clip.loopStart,end:Math.min(end,b.duration)});this.failed.delete(clip.path);
+      // Crossfaded loops require loopStart === crossfade and loopEnd === null.
+      const start=clip.crossfade?blendLoopSeam(b,clip.crossfade):clip.loopStart;
+      this.buffers.set(clip.path,{clip,buffer:b,start,end:Math.min(end,b.duration)});this.failed.delete(clip.path);
     }catch{
       if(!this.disposed&&token===this.epoch)this.failed.add(clip.path);
     }

@@ -47,7 +47,7 @@ The original Alta Trail SUV has refined lamps and panel seams; the original Vela
 
 On wide desktop chase view, the RPM sweep and redline follow the automatic powertrain. In Display settings, the optional local Performance inspector reports active-frame cadence and latency, CPU callback/submit time and GPU timing only when the browser provides the required extension. It sends nothing. Pause/Resume and pointer camera controls return focus to the road so Space works for driving; keyboard menu activation remains accessible.
 
-Settings > Sound & local radio accepts audio files you are authorized to play. The native local playlist stays in memory and is not uploaded or saved. No songs, streams, or recorded engine effects are packaged in V10; effect controls remain disabled until suitably licensed recordings are actually available.
+Settings > Sound & local radio accepts audio files you are authorized to play. The native local playlist stays in memory and is not uploaded or saved. No songs or streams are packaged. V27 packages one recorded effect, rain on a car windshield ([Rain on car windshield #2](https://bigsoundbank.com/rain-on-car-windshield-2-s1297.html) by Joseph SARDIN, BigSoundBank, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)), heard after Enable sound while driving in rain. No engine, tyre, or wind recordings are packaged.
 
 Additional QA: `node qa-hero.mjs`, `node qa-v9-added.mjs`, `node qa-render-perf.mjs`, `node qa-audio.mjs`, `node qa-chase-instrument.mjs`. GPU-specific and owner-device audio playback still require browser testing.
 

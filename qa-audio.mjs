@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash,webcrypto} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {AUDIO_BANK} from './docs/audio-assets.js';
 import {CarAudio,LocalRadio,engineWeights,effectTargets,validateAudioBank} from './docs/car-audio.js';
 import {bindAudioControls} from './docs/audio-ui.js';
 
@@ -16,7 +18,8 @@ const clip=(id,rpm)=>({path:'./assets/audio/'+id+'.wav',rpm,sha256:hash,source:'
 const bank={engines:{gt:[clip('low',900),clip('medium',3000),clip('high',6000)]},tyre:clip('tyre'),wind:clip('wind'),rain:clip('rain')};
 const fetcher=async(url,options)=>{calls.push([url,options]);return {ok:true,headers:{get:()=>String(opaque.length)},arrayBuffer:async()=>opaque.buffer.slice(0)};};
 const opts={Context:MockContext,fetcher,subtle:webcrypto.subtle,baseURL:'https://local.example/game/car-audio.js'};
-const empty=new CarAudio(opts);
+const emptyBank={engines:{},tyre:null,wind:null,rain:null};
+const empty=new CarAudio({...opts,bank:emptyBank});
 eq(empty.status().available,false);check(!(await empty.enable()));eq(MockContext.created,0);eq(calls.length,0);
 empty.dispose();
 const malformed=validateAudioBank({engines:{gt:[
@@ -24,9 +27,17 @@ const malformed=validateAudioBank({engines:{gt:[
  {...clip('x',900),path:'./assets/audio/../secret.wav'},
  {...clip('x',900),license:'CC-BY-NC-4.0'},
  {...clip('x',900),recorded:false},
- {...clip('x',900),sha256:'xxxx'}
+ {...clip('x',900),sha256:'xxxx'},
+ {...clip('x',900),crossfade:3,loopStart:1,loopEnd:null},
+ {...clip('x',900),crossfade:3,loopStart:3,loopEnd:10},
+ {...clip('x',900),crossfade:-1,loopStart:0,loopEnd:null},
+ {...clip('x',900),crossfade:6,loopStart:6,loopEnd:null},
+ {...clip('x',900),crossfade:NaN,loopStart:0,loopEnd:null}
 ]}});
 eq(malformed.count,0);
+eq(validateAudioBank({rain:{...clip('rain'),crossfade:3,loopStart:3,loopEnd:null}}).count,1);
+eq(validateAudioBank({rain:{...clip('rain'),crossfade:3,loopStart:0,loopEnd:null}}).count,0);
+eq(validateAudioBank({rain:{...clip('rain'),crossfade:3,loopStart:3,loopEnd:12}}).count,0);
 eq(validateAudioBank(bank).count,6);
 let a=engineWeights(bank.engines.gt,900);eq(a,[{path:clip('low').path,rate:1,weight:1}]);
 let b=engineWeights(bank.engines.gt,4000);eq(b.length,2);check(Math.abs(b.reduce((sum,x)=>sum+x.weight*x.weight,0)-1)<1e-8,'equal power');
@@ -84,11 +95,53 @@ radio.dispose();eq(media.listeners.size,0);
 class El{constructor(){this.textContent='';this.disabled=false;this.value='';this.map=new Map();this.attrs={};}addEventListener(k,v){this.map.set(k,v);}removeEventListener(k){this.map.delete(k);}setAttribute(k,v){this.attrs[k]=v;}dispatch(k){this.map.get(k)?.();}}
 const ids=['driveAudioToggle','driveAudioStatus','driveAudioVolume','localRadioFiles','localRadioName','localRadioStatus','localRadioPlay','localRadioPrev','localRadioNext','localRadioClear','localRadioVolume'];
 const els=Object.fromEntries(ids.map(x=>[x,new El()]));const doc={getElementById:id=>els[id]};
-const uiEffects=new CarAudio(opts),uiMedia=new FakeMedia(),uiRadio=new LocalRadio({audioFactory:()=>uiMedia,urlAPI,FileType:File});
+const uiEffects=new CarAudio({...opts,bank:emptyBank}),uiMedia=new FakeMedia(),uiRadio=new LocalRadio({audioFactory:()=>uiMedia,urlAPI,FileType:File});
 const ui=bindAudioControls(doc,uiEffects,uiRadio);
 check(els.driveAudioToggle.disabled);check(els.driveAudioStatus.textContent.includes('No verified'));check(els.localRadioPlay.disabled);
 els.localRadioFiles.files=files;els.localRadioFiles.dispatch('change');check(!els.localRadioPlay.disabled);check(els.localRadioName.textContent.includes('track-a.mp3'));eq(uiMedia.playCalls,0);
 els.localRadioPlay.dispatch('click');await Promise.resolve();await Promise.resolve();eq(els.localRadioPlay.textContent,'Pause');
 els.localRadioClear.dispatch('click');check(els.localRadioPlay.disabled);eq(els.localRadioName.textContent,'No files selected');
 ui.dispose();check(Object.values(els).every(el=>el.map.size===0));uiEffects.dispose();uiRadio.dispose();
-console.log('PASS',assertions,'assertions; mock API and deterministic numerical checks only; no audio produced, downloaded, or played.');
+
+// The packaged bank: real file bytes against the manifest. Reads MP3
+// (MPEG-1 Layer III) headers only; nothing is decoded or played.
+const packaged=validateAudioBank(AUDIO_BANK);
+eq(packaged.count,1);check(packaged.rain&&!packaged.tyre&&!packaged.wind&&!Object.keys(packaged.engines).length,'rain only');
+const raw=AUDIO_BANK.rain,bytes=readFileSync(new URL('./docs/'+raw.path.slice(2),import.meta.url));
+eq(createHash('sha256').update(bytes).digest('hex'),raw.sha256);eq(bytes.length,raw.bytes);
+let offset=0;
+if(bytes.length>10&&bytes.subarray(0,3).toString('latin1')==='ID3'){
+  offset=10+(((bytes[6]&0x7f)<<21)|((bytes[7]&0x7f)<<14)|((bytes[8]&0x7f)<<7)|(bytes[9]&0x7f));
+}
+const bitratesV1L3=[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320,0],ratesV1=[44100,48000,32000,0];
+let mp3=null;
+for(let i=offset;i<Math.min(bytes.length-4,offset+65536);i++){
+  if(bytes[i]===0xff&&(bytes[i+1]&0xe0)===0xe0){
+    const ver=(bytes[i+1]>>3)&0x03,layer=(bytes[i+1]>>1)&0x03,brIdx=(bytes[i+2]>>4)&0x0f,srIdx=(bytes[i+2]>>2)&0x03,chMode=(bytes[i+3]>>6)&0x03;
+    if(ver===3&&layer===1&&brIdx>0&&brIdx<15&&srIdx<3){
+      const bitrateKbps=bitratesV1L3[brIdx],sampleRate=ratesV1[srIdx],channels=chMode===3?1:2;
+      const duration=((bytes.length-i)*8)/(bitrateKbps*1000);
+      mp3={frameOffset:i,bitrateKbps,sampleRate,channels,duration};break;
+    }
+  }
+}
+check(mp3&&mp3.bitrateKbps===320,'valid MPEG-1 Layer III 320kbps stream');
+const {channels,sampleRate,duration}=mp3;
+console.log('measured',{bytes:bytes.length,channels,sampleRate,bitrateKbps:mp3.bitrateKbps,duration});
+eq(channels,raw.channels);eq(sampleRate,raw.sampleRate);check(Math.abs(duration-raw.duration)<.25,'measured CBR duration');
+check(duration<=90&&raw.crossfade===raw.loopStart&&raw.loopEnd===null);
+
+// Seam blend on a mock PCM buffer, loaded through the runtime with the real bytes.
+const sr=100,pcm=Float32Array.from({length:1000},(_,i)=>Math.sin(i*.07)+i/1000),before=pcm.slice();
+class SeamContext extends MockContext{decodeAudioData(){return Promise.resolve({duration:10,length:1000,sampleRate:sr,numberOfChannels:1,getChannelData:()=>pcm});}}
+const rainOnly=new CarAudio({...opts,bank:AUDIO_BANK,Context:SeamContext,fetcher:async()=>({ok:true,headers:{get:()=>String(bytes.length)},arrayBuffer:async()=>Uint8Array.from(bytes).buffer})});
+check(rainOnly.status().reason.startsWith('Rain recording only'));eq(rainOnly.context,null,'no audio context before consent');
+check(await rainOnly.enable());eq(rainOnly.status().loaded,1);
+const loop=rainOnly.buffers.get(raw.path),f=raw.crossfade*sr;eq([loop.start,loop.end],[raw.crossfade,10]);
+eq(pcm[pcm.length-1],before[f-1],'last sample leads straight into the loop start');
+check(Math.abs(pcm[1000-f]-before[1000-f])<.02,'blend begins at the original tail');
+eq(pcm.slice(0,1000-f),before.slice(0,1000-f),'audio before the blend untouched');
+rainOnly.setDriving(true);rainOnly.update({...steady,weather:{rain:0}},.04);eq(rainOnly.voices.size,0,'dry weather is silent');
+rainOnly.update({...steady,weather:{rain:1}},.04);eq(rainOnly.voices.size,1);
+rainOnly.setHidden(true);eq(rainOnly.voices.size,0);eq(rainOnly.context.state,'suspended');rainOnly.dispose();
+console.log('PASS',assertions,'assertions; mock audio API plus packaged file header/hash checks; no audio decoded or played.');
