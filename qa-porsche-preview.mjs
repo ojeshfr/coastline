@@ -387,6 +387,13 @@ await test('synthetic Porsche rig preserves caster, stationary calipers, steerin
   const screenMat = new T.MeshStandardMaterial({ name: 'cluster_screen', color: '#222222', roughness: 0.2 });
   const tailMat = new T.MeshStandardMaterial({ name: 'taillight_red', color: '#880000', emissive: '#330000', emissiveIntensity: 0.5 });
   const calMat = new T.MeshStandardMaterial({ name: 'brake_caliper', color: '#ddaa00', roughness: 0.3 });
+  const lampCoverMat = new T.MeshPhysicalMaterial({ name: 'mat_body_lamp_glass', color: '#ffffff', transmission: 0.9, roughness: 0.04 });
+  const mirrorMat = new T.MeshStandardMaterial({ name: 'side_mirror', color: '#dce4ec', metalness: 0.5, roughness: 0.12 });
+  const rubberMat = new T.MeshStandardMaterial({ name: 'tire_rubber', color: '#1b1b1b', roughness: 0.5, metalness: 0.25 });
+  const trimMat = new T.MeshStandardMaterial({ name: 'front_grille_trim', color: '#161616', roughness: 0.3, metalness: 0.35 });
+  const chromeMat = new T.MeshStandardMaterial({ name: 'chrome_exhaust', color: '#d0d0d0', roughness: 0.25, metalness: 0.6 });
+  const cabPlasticMat = new T.MeshStandardMaterial({ name: 'mat_cab_plastic_trim', color: '#222222', roughness: 0.42, metalness: 0.18 });
+  const cabLampMat = new T.MeshStandardMaterial({ name: 'mat_body_lamp_brake', color: '#660000', emissive: '#000000', emissiveIntensity: 0.5 });
 
   const body = mkBox(1.8, 0.8, 4.4, paintMat);
   body.position.set(0, 0.65, 0);
@@ -395,6 +402,13 @@ await test('synthetic Porsche rig preserves caster, stationary calipers, steerin
   host.add(mkBox(0.4, 0.1, 0.3, carbonMat));
   host.add(mkBox(1.4, 0.4, 0.05, glassMat));
   host.add(mkBox(0.3, 0.12, 0.02, screenMat));
+  host.add(mkBox(0.25, 0.10, 0.02, lampCoverMat));
+  host.add(mkBox(0.12, 0.08, 0.02, mirrorMat));
+  host.add(mkBox(0.20, 0.20, 0.10, rubberMat));
+  host.add(mkBox(0.60, 0.12, 0.04, trimMat));
+  host.add(mkBox(0.18, 0.08, 0.12, chromeMat));
+  host.add(mkBox(0.25, 0.10, 0.10, cabPlasticMat));
+  host.add(mkBox(0.30, 0.06, 0.03, cabLampMat));
   const tail = mkBox(1.2, 0.08, 0.05, tailMat);
   tail.position.set(0, 0.72, 2.15);
   host.add(tail);
@@ -442,6 +456,43 @@ await test('synthetic Porsche rig preserves caster, stationary calipers, steerin
   assert.equal(instGlass.transparent, true);
   const instPaint = detail.ownedMaterials.find(m => m.name === 'car_paint');
   assert.equal(instPaint.userData.exteriorRole, 'paint');
+  assert.equal(instPaint.clearcoat, 1);
+  assert.ok(instPaint.clearcoatRoughness <= 0.075);
+  assert.ok(instPaint.metalness >= 0.42);
+  assert.ok(instPaint.envMapIntensity >= 1.15);
+
+  // Exterior lamp covers, mirrors, rubber, dark trim and bare metal are cleanly separated
+  // while interior mat_cab_* trim remains unaffected and exact mat_body_lamp_brake responds.
+  assert.ok(detail.materialReport.lampCover.includes('mat_body_lamp_glass'));
+  assert.ok(detail.materialReport.mirror.includes('side_mirror'));
+  assert.ok(detail.materialReport.rubber.includes('tire_rubber'));
+  assert.ok(detail.materialReport.darkTrim.includes('front_grille_trim'));
+  assert.ok(detail.materialReport.metal.includes('chrome_exhaust'));
+  assert.ok(detail.materialReport.brakeLamp.includes('mat_body_lamp_brake'));
+  assert.ok(detail.materialReport.other.includes('mat_cab_plastic_trim'));
+
+  const instLampCover = detail.ownedMaterials.find(m => m.name === 'mat_body_lamp_glass');
+  assert.equal(instLampCover.transmission, 0);
+  assert.equal(instLampCover.transparent, true);
+  assert.equal(instLampCover.depthWrite, false);
+  assert.ok(instLampCover.opacity <= 0.18 && instLampCover.clearcoat >= 0.92);
+  const instMirror = detail.ownedMaterials.find(m => m.name === 'side_mirror');
+  assert.ok(instMirror.metalness >= 0.96 && instMirror.roughness <= 0.05);
+  const instRubber = detail.ownedMaterials.find(m => m.name === 'tire_rubber');
+  assert.ok(instRubber.roughness >= 0.68 && instRubber.metalness <= 0.04);
+  const instTrim = detail.ownedMaterials.find(m => m.name === 'front_grille_trim');
+  assert.ok(instTrim.roughness >= 0.44 && instTrim.roughness <= 0.66 && instTrim.metalness <= 0.08);
+  const instChrome = detail.ownedMaterials.find(m => m.name === 'chrome_exhaust');
+  assert.ok(instChrome.metalness >= 0.96 && instChrome.roughness <= 0.16);
+  const instCabPlastic = detail.ownedMaterials.find(m => m.name === 'mat_cab_plastic_trim');
+  assert.equal(instCabPlastic.roughness, 0.42, 'interior mat_cab_* roughness must remain untouched');
+  assert.equal(instCabPlastic.metalness, 0.18, 'interior mat_cab_* metalness must remain untouched');
+  assert.equal(instCabPlastic.userData.exteriorRole, undefined);
+  assert.equal(instGlass.depthWrite, false);
+  assert.equal(instGlass.color.getHexString(), 'aaddff', 'cabin glass must not be re-tinted');
+
+  // Shared material reuse across multiple meshes with the same source material.
+  const ownedBeforeUpdate = [...detail.ownedMaterials];
 
   // Calipers protected on all 4 wheels; rolling moves tyre/rim, not calipers.
   assert.equal(detail.wheels.reduce((s, w) => s + w.caliperCount, 0), 4);
@@ -454,7 +505,10 @@ await test('synthetic Porsche rig preserves caster, stationary calipers, steerin
   assert.ok(rear.node.quaternion.angleTo(rearCalQ) < 1e-6, 'rear caliper must stay stationary');
   assert.ok(rear.rollNode.quaternion.angleTo(rearRollBefore) > 0.1, 'rear tyre/rim must roll');
   assert.ok(detail.steering.node.quaternion.angleTo(steerBefore) > 0.5, 'steering wheel must turn');
-  assert.ok(detail.tailLamps[0].emissiveIntensity >= 2.4, 'brake lamp must brighten when braking');
+  assert.ok(detail.tailLamps.every(lamp => lamp.emissiveIntensity >= 2.4), 'brake lamps must brighten when braking');
+  for (let i = 0; i < ownedBeforeUpdate.length; i++) {
+    assert.equal(detail.ownedMaterials[i], ownedBeforeUpdate[i], 'update must not reallocate materials');
+  }
   assert.ok(detail.body.group.rotation.x < 0, 'braking must pitch nose (-Z) down');
   assert.ok(detail.body.group.rotation.z > 0, 'right turn must roll roof left (-X)');
 

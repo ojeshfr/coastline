@@ -105,6 +105,15 @@ const PAINT_RE = /paint|carpaint|car_body|body_paint|exterior_paint|coat/i;
 const LEATHER_RE = /leather|skin|alcantara|suede|hide|upholst/i;
 const CARBON_RE = /carbon|(^|[^a-z])cf([^a-z]|$)/i;
 const GLASS_RE = /glass|windshield|windscreen|window|glazing|lens/i;
+const LAMP_COVER_RE = /lens|lamp_?glass|lamp_?cover|headlight_?glass|head_?lamp_?glass|tail_?glass|tail_?lens|brake_?glass|brake_?lens|light_?glass|light_?cover|clear_?lens|lens_?clear|mat_body_lamp_(?:glass|cover|lens)/i;
+const LAMP_MESH_HINT_RE = /lamp|light|headlight|taillight|brake_?light|signal|indicator/i;
+const CABIN_GLASS_RE = /windshield|windscreen|window|rear_?glass|side_?glass/i;
+const MIRROR_RE = /mirror/i;
+const MIRROR_HOUSING_RE = /housing|cap|arm|base|mount|cover|frame/i;
+const INTERIOR_PROTECT_RE = /(^mat_cab_|interior|cabin|cockpit|dash|console|seat|carpet|headliner|roof_?liner|door_?card|stitch|rear_?view)/i;
+const RUBBER_RE = /rubber|tyre|tire|weatherstrip|seal|gasket|mudflap/i;
+const DARK_TRIM_RE = /trim|plastic|matte_?black|black_?plastic|grille|grill|vent|splitter|diffuser|bezel|moulding|molding|wiper|underbody|wheel_?well|arch_?liner|skirt/i;
+const METAL_RE = /chrome|metal|alum|alloy|steel|silver|exhaust|muffler|(?:^|_)rim(?:_|$)|spoke|disc|rotor|lug|bolt/i;
 const SCREEN_RE = /screen|display|cluster|infotain|gauge|meter|dial|cockpit_ui|lcd|oled/i;
 const TAIL_LAMP_RE = /tail|brake_?light|brake_?lamp|rear_?light|stop_?light|taillight/i;
 const TAIL_EXCLUDE_RE = /caliper|disc|rotor|pad|hood|body|glass|clear|lens_clear|carbon|leather/i;
@@ -607,21 +616,36 @@ export function loadPorschePreviewAsset({ retry = false } = {}) {
 
 function classifyMaterialRole(mat, meshName, meshCenter) {
   const matName = String(mat?.name || '');
-  const label = matName + ' ' + String(meshName || '');
+  const meshLabel = String(meshName || '');
+  const label = matName + ' ' + meshLabel;
 
   if (SCREEN_RE.test(label)) return 'screen';
   if (/^mat_body_lamp_(?:brake|tail)$/.test(matName)) return 'brakeLamp';
+  if (LAMP_COVER_RE.test(matName) && !INTERIOR_PROTECT_RE.test(matName)) return 'lampCover';
   if (TAIL_LAMP_RE.test(label) && !TAIL_EXCLUDE_RE.test(label)) return 'brakeLamp';
   if (RED_LAMP_HINT_RE.test(label) && !TAIL_EXCLUDE_RE.test(label) && meshCenter.z > 1.2 && meshCenter.y > 0.35) {
     return 'brakeLamp';
   }
-  if (GLASS_RE.test(matName) && !/mirror/i.test(matName)) return 'glass';
+  if (MIRROR_RE.test(matName) && !MIRROR_HOUSING_RE.test(label) && !INTERIOR_PROTECT_RE.test(label)) {
+    return 'mirror';
+  }
+  if (GLASS_RE.test(matName) && !MIRROR_RE.test(matName)) {
+    if (LAMP_MESH_HINT_RE.test(meshLabel) && !CABIN_GLASS_RE.test(label)) return 'lampCover';
+    return 'glass';
+  }
   if (CARBON_RE.test(matName)) return 'carbon';
   if (LEATHER_RE.test(matName)) return 'leather';
-  if (PAINT_RE.test(matName) && !/leather|carbon|glass|screen|rubber|tire|tyre|caliper|interior/i.test(matName)) {
+  if (PAINT_RE.test(matName) && !INTERIOR_PROTECT_RE.test(matName) && !/leather|carbon|glass|screen|rubber|tire|tyre|caliper/i.test(matName)) {
     return 'paint';
   }
-  if (GLASS_RE.test(meshName) && !/mirror|screen|cluster|display/i.test(meshName)) return 'glass';
+  if (GLASS_RE.test(meshLabel) && !MIRROR_RE.test(meshLabel) && !SCREEN_RE.test(meshLabel)) {
+    if (LAMP_MESH_HINT_RE.test(meshLabel) && !CABIN_GLASS_RE.test(label)) return 'lampCover';
+    return 'glass';
+  }
+  if (INTERIOR_PROTECT_RE.test(matName) || INTERIOR_PROTECT_RE.test(meshLabel)) return 'other';
+  if (RUBBER_RE.test(matName)) return 'rubber';
+  if (METAL_RE.test(matName) && !/caliper|brake_?pad|backing|plastic/i.test(matName)) return 'metal';
+  if (DARK_TRIM_RE.test(matName) && !/caliper|brake/i.test(matName)) return 'darkTrim';
   return 'other';
 }
 
@@ -661,16 +685,21 @@ function refinePorscheMaterial(sourceMat, role) {
     return sourceMat?.clone ? sourceMat.clone() : sourceMat;
   }
   const hasRoughMap = !!sourceMat.roughnessMap;
+  const hasMetalMap = !!sourceMat.metalnessMap;
   let copy;
 
   if (role === 'paint') {
     copy = cloneAsPhysical(sourceMat);
-    copy.clearcoat = Math.max(copy.clearcoat || 0, 0.92);
-    copy.clearcoatRoughness = Math.min(Number.isFinite(copy.clearcoatRoughness) ? copy.clearcoatRoughness : 0.12, 0.11);
+    copy.clearcoat = Math.max(copy.clearcoat || 0, 1.0);
+    copy.clearcoatRoughness = Math.min(Number.isFinite(copy.clearcoatRoughness) ? copy.clearcoatRoughness : 0.08, 0.075);
     copy.ior = 1.5;
-    copy.envMapIntensity = 1.0;
+    copy.specularIntensity = Math.max(Number.isFinite(copy.specularIntensity) ? copy.specularIntensity : 0.95, 0.95);
+    copy.envMapIntensity = 1.15;
+    if (!hasMetalMap) {
+      copy.metalness = Math.min(Math.max(Number.isFinite(copy.metalness) ? copy.metalness : 0, 0.42), 0.72);
+    }
     if (!hasRoughMap) {
-      copy.roughness = Math.min(Math.max(copy.roughness, 0.18), 0.34);
+      copy.roughness = Math.min(Math.max(copy.roughness, 0.16), 0.28);
     }
     copy.userData = { ...(copy.userData || {}), exteriorRole: 'paint' };
   } else if (role === 'carbon') {
@@ -699,17 +728,86 @@ function refinePorscheMaterial(sourceMat, role) {
       copy.transparent = true;
       copy.opacity = Math.min(Number.isFinite(copy.opacity) ? copy.opacity : 0.22, 0.24);
       copy.depthWrite = false;
+    } else if (copy.transparent && Number.isFinite(copy.opacity)) {
+      copy.opacity = Math.min(copy.opacity, 0.42);
+      copy.depthWrite = false;
     }
     if (!hasRoughMap) {
-      copy.roughness = Math.min(copy.roughness || 0.08, 0.11);
+      copy.roughness = Math.min(Number.isFinite(copy.roughness) ? copy.roughness : 0.05, 0.06);
     }
-    copy.metalness = Math.min(copy.metalness || 0, 0.08);
-    copy.clearcoat = Math.max(copy.clearcoat || 0, 0.55);
-    copy.clearcoatRoughness = 0.08;
-    copy.envMapIntensity = 0.95;
-    if (!copy.transparent && copy.opacity >= 0.98) {
-      copy.userData = { ...(copy.userData || {}), exteriorRole: 'glass' };
+    copy.metalness = Math.min(copy.metalness || 0, 0.06);
+    copy.ior = 1.52;
+    copy.clearcoat = Math.max(copy.clearcoat || 0, 0.85);
+    copy.clearcoatRoughness = 0.05;
+    copy.specularIntensity = 1.0;
+    copy.envMapIntensity = 1.08;
+    copy.userData = { ...(copy.userData || {}), exteriorRole: 'glass' };
+  } else if (role === 'lampCover') {
+    copy = cloneAsPhysical(sourceMat);
+    if (copy.transmission > 0) {
+      copy.transmission = 0;
+      copy.transparent = true;
+      copy.opacity = Math.min(Number.isFinite(copy.opacity) ? copy.opacity : 0.16, 0.18);
+      copy.depthWrite = false;
+    } else if (copy.transparent && Number.isFinite(copy.opacity)) {
+      copy.opacity = Math.min(copy.opacity, 0.28);
+      copy.depthWrite = false;
     }
+    if (!hasRoughMap) {
+      copy.roughness = Math.min(Number.isFinite(copy.roughness) ? copy.roughness : 0.04, 0.05);
+    }
+    copy.metalness = Math.min(copy.metalness || 0, 0.04);
+    copy.ior = 1.5;
+    copy.clearcoat = Math.max(copy.clearcoat || 0, 0.92);
+    copy.clearcoatRoughness = 0.04;
+    copy.specularIntensity = 1.0;
+    copy.envMapIntensity = 1.15;
+    copy.userData = { ...(copy.userData || {}), exteriorRole: 'lampCover' };
+  } else if (role === 'mirror') {
+    copy = cloneAsPhysical(sourceMat);
+    if (!hasMetalMap) {
+      copy.metalness = Math.max(Number.isFinite(copy.metalness) ? copy.metalness : 0, 0.96);
+    }
+    if (!hasRoughMap) {
+      copy.roughness = Math.min(Number.isFinite(copy.roughness) ? copy.roughness : 0.04, 0.05);
+    }
+    copy.clearcoat = Math.max(copy.clearcoat || 0, 0.8);
+    copy.clearcoatRoughness = 0.04;
+    copy.envMapIntensity = 1.25;
+    copy.userData = { ...(copy.userData || {}), exteriorRole: 'mirror' };
+  } else if (role === 'rubber') {
+    copy = sourceMat.clone();
+    if (!hasMetalMap) {
+      copy.metalness = Math.min(Number.isFinite(copy.metalness) ? copy.metalness : 0, 0.04);
+    }
+    if (!hasRoughMap) {
+      copy.roughness = Math.min(Math.max(Number.isFinite(copy.roughness) ? copy.roughness : 0.72, 0.68), 0.88);
+    }
+    copy.envMapIntensity = 0.65;
+    copy.userData = { ...(copy.userData || {}), exteriorRole: 'rubber' };
+  } else if (role === 'darkTrim') {
+    copy = sourceMat.clone();
+    if (!hasMetalMap) {
+      copy.metalness = Math.min(Number.isFinite(copy.metalness) ? copy.metalness : 0, 0.08);
+    }
+    if (!hasRoughMap) {
+      copy.roughness = Math.min(Math.max(Number.isFinite(copy.roughness) ? copy.roughness : 0.56, 0.44), 0.66);
+    }
+    copy.envMapIntensity = 0.75;
+    copy.userData = { ...(copy.userData || {}), exteriorRole: 'darkTrim' };
+  } else if (role === 'metal') {
+    copy = sourceMat.clone();
+    const isChrome = /chrome/i.test(String(sourceMat.name || ''));
+    if (!hasMetalMap) {
+      copy.metalness = Math.max(Number.isFinite(copy.metalness) ? copy.metalness : 0, isChrome ? 0.96 : 0.85);
+    }
+    if (!hasRoughMap) {
+      copy.roughness = isChrome
+        ? Math.min(Math.max(Number.isFinite(copy.roughness) ? copy.roughness : 0.10, 0.06), 0.16)
+        : Math.min(Math.max(Number.isFinite(copy.roughness) ? copy.roughness : 0.24, 0.18), 0.36);
+    }
+    copy.envMapIntensity = isChrome ? 1.15 : 1.0;
+    copy.userData = { ...(copy.userData || {}), exteriorRole: 'metal' };
   } else if (role === 'screen') {
     copy = sourceMat.clone();
     copy.metalness = 0;
@@ -718,13 +816,17 @@ function refinePorscheMaterial(sourceMat, role) {
     }
     copy.envMapIntensity = 0.5;
   } else if (role === 'brakeLamp') {
-    copy = sourceMat.clone();
+    copy = cloneAsPhysical(sourceMat);
     const isBlack = (copy.emissive.r + copy.emissive.g + copy.emissive.b) < 0.01;
     if (isBlack && !copy.emissiveMap) {
       copy.emissive.set('#e62012');
     }
+    copy.clearcoat = Math.max(copy.clearcoat || 0, 0.75);
+    copy.clearcoatRoughness = Math.min(Number.isFinite(copy.clearcoatRoughness) ? copy.clearcoatRoughness : 0.06, 0.06);
+    copy.envMapIntensity = 0.95;
     copy.userData = {
       ...(copy.userData || {}),
+      exteriorRole: 'brakeLamp',
       baseEmissiveIntensity: Number.isFinite(copy.emissiveIntensity) && copy.emissiveIntensity > 0 ? copy.emissiveIntensity : 0.5,
     };
     copy.emissiveIntensity = copy.userData.baseEmissiveIntensity;
@@ -1117,6 +1219,11 @@ export function buildPorschePreviewInstance(group, asset, { canvasFactory } = {}
     leather: [],
     carbon: [],
     glass: [],
+    lampCover: [],
+    mirror: [],
+    darkTrim: [],
+    rubber: [],
+    metal: [],
     screen: [],
     brakeLamp: [],
     other: [],
@@ -1156,7 +1263,7 @@ export function buildPorschePreviewInstance(group, asset, { canvasFactory } = {}
       const role = classifyMaterialRole(mat, node.name, meshCenter);
       const refined = cloneVariant(mat, role);
       if (role === 'paint' || role === 'carbon') castsShadow = true;
-      if (role !== 'glass' && role !== 'screen') receivesShadow = true;
+      if (role !== 'glass' && role !== 'lampCover' && role !== 'screen') receivesShadow = true;
       return refined;
     };
 
