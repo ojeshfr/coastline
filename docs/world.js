@@ -268,6 +268,7 @@ function lowRoadMaterial(roadMap,uniforms){
 // normal atlas remain unchanged; use GGX dielectric clear coat, no geometry
 // offset, metallic asphalt or falsely claimed object reflection.
 import {dryRoadWearGLSL} from './road-wear.js';
+import {wetRoadMaskGLSL} from './road-wet.js';
 function wetRoadMaterial(roadMap,uniforms,retroUniforms){
  const mat=new THREE.MeshPhysicalMaterial({map:roadMap,color:roadMap?0xe4e4df:0x535657,roughness:.91,metalness:0,ior:1.46,specularIntensity:.65,clearcoat:1,clearcoatRoughness:.38});
  mat.onBeforeCompile=s=>{
@@ -286,32 +287,7 @@ float roadWetNoise(vec2 p){
 float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,width*.5+max(fwidth(x),.012),abs(x-pos));}
 `+s.fragmentShader;
   s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
- // WET-MASK-BEGIN
- float wetFilm=0.,wetPuddle=0.,wetPaint=0.;
- float wetOffset=(vWetUv.x-.5)*15.;
- float wetZ=vWetWorld.z;
- if(uRoadWetness>.002){
-   float broad=roadWetNoise(vec2(wetOffset*.19,wetZ*.041)+vec2(17.1,21.4));
-   float patchNoise=roadWetNoise(vec2(wetOffset*.51,wetZ*.125)+vec2(3.2,6.1));
-   float edgeNoise=roadWetNoise(vec2(wetOffset*1.03+wetZ*.016,wetZ*.31)+vec2(44.,7.));
-   float basin=.52*patchNoise+.19*broad+.29*edgeNoise;
-   // Steeper grades drain most water; local depressions can still pool.
-   float absGrade=abs(.03125*sin(wetZ/240.)+.0125*sin(wetZ/160.));
-   float flatness=1.-smoothstep(.007,.04375,absGrade);
-   float threshold=mix(.84,.515,pow(uRoadWetness,1.55))+.075*(1.-flatness);
-   wetFilm=smoothstep(.035,.82,uRoadWetness)*(.73+.27*broad);
-   wetPuddle=smoothstep(threshold,threshold+.072,basin)*smoothstep(.28,.88,uRoadWetness)*mix(.68,1.,flatness);
-   // Protect visible paint and the exact original line dimensions/atlas phase.
-   float edgePaint=max(roadWetLine(wetOffset,-7.02,.13),roadWetLine(wetOffset,7.02,.13));
-   float centerPaint=max(roadWetLine(wetOffset,-.13,.12),roadWetLine(wetOffset,.13,.12));
-   float dash=smoothstep(.735,.755,fract(vWetUv.y*4.));
-   float lanePaint=dash*max(roadWetLine(wetOffset,-3.5,.115),roadWetLine(wetOffset,3.5,.115));
-   float paintLuma=smoothstep(.24,.54,dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)));
-   wetPaint=clamp(max(max(edgePaint,centerPaint),max(lanePaint,paintLuma)),0.,1.);
- }
- float wetDark=1.-wetFilm*mix(.34,.105,wetPaint)-wetPuddle*mix(.17,.045,wetPaint);
- diffuseColor.rgb*=wetDark;
- // WET-MASK-END
+ ${wetRoadMaskGLSL}
  float roadWood=coastWoodCorridor(wetZ);
  if(roadWood>.001){
   float rSunOpen=smoothstep(.05,.28,uRoadSunDir.y)*(1.-.82*uRoadCloud);
@@ -322,13 +298,18 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
  ${dryRoadWearGLSL}
 `);
   s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
- float dryRough=mix(.91,.76,wetPaint),filmRough=mix(.49,.40,wetPaint);
- roughnessFactor=clamp(mix(mix(dryRough,filmRough,wetFilm),.105,wetPuddle),.078,1.);
+ float dryRough=mix(.91,.76,wetPaint),filmRough=mix(.55,.44,wetPaint);
+ // Under standing water the mirror is the water surface (coat below), not
+ // the submerged stones; keep the base rough so highlights are not doubled.
+ roughnessFactor=clamp(mix(mix(mix(dryRough,filmRough,wetFilm),.42,wetDamp),.46,wetPuddle),.078,1.);
 `);
   const normals=THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;','mapN.xy *= normalScale * mix(1.0,.80,wetFilm) * mix(1.0,.15,wetPuddle);');
   s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',normals);
   s.fragmentShader=s.fragmentShader.replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>
  #ifdef USE_CLEARCOAT
+ // A thin film follows the aggregate relief, so its sheen stays broken;
+ // only pooled water levels out to the flat road tangent.
+ if(uRoadWetness>.002)clearcoatNormal=normalize(mix(clearcoatNormal,normal,.65*(1.-wetPuddle)));
  // Tiny raindrop rings perturb only near pooled water, not the dry asphalt.
  if(uRoadRain>.025&&wetPuddle>.015){
   float close=1.-smoothstep(18.,68.,length(cameraPosition-vWetWorld));
@@ -346,11 +327,14 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
 `);
   s.fragmentShader=s.fragmentShader.replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
  #ifdef USE_CLEARCOAT
- material.clearcoat=clamp(wetFilm*.31+wetPuddle*.69,0.,1.);
- material.clearcoatRoughness=clamp(mix(.36,.073,wetPuddle)+geometryRoughness,.0525,1.);
+ material.clearcoat=clamp(wetFilm*.26+wetDamp*.12+wetPuddle,0.,1.);
+ material.clearcoatRoughness=clamp(mix(mix(.30,.20,wetDamp),.075,wetPuddle)+geometryRoughness,.0525,1.);
  // F0=((1.333-1)/(1.333+1))^2 for a dielectric air-water interface.
  material.clearcoatF0=vec3(.0204);
  #endif
+ // Water-immersed stone has far less index contrast than stone in air.
+ material.specularColor*=mix(1.,.3,wetPuddle);
+ material.specularF90*=mix(1.,.3,wetPuddle);
 `);
   // Weather-dependent sky/environment specular; not reflections of nearby
   // objects. Preserve PMREM roughness and blend its colour toward live sky.
@@ -358,7 +342,11 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
     float h=pow(clamp(mix(max(reflectVec.y,0.),.31,roughness*.64),0.,1.),.45);
     vec3 weatherSky=mix(uRoadSkyHorizon,uRoadSkyZenith,h);
     weatherSky+=uRoadSkySun*.115*(1.-uRoadCloud)*pow(max(dot(reflectVec,uRoadSunDir),0.),mix(56.,8.,roughness));
-    return mix(envMapColor.rgb,weatherSky,clamp(uRoadWetness*(.63+.25*uRoadCloud),0.,.88))*envMapIntensity;
+    // Bound the sky-only mirror contribution to approximate sky occlusion.
+    // Rough wet asphalt keeps the scene's environment level.
+    float water=(1.-smoothstep(.08,.30,roughness))*clamp(uRoadWetness*4.,0.,1.);
+    float skyMix=max(clamp(uRoadWetness*(.63+.25*uRoadCloud),0.,.88),water);
+    return mix(envMapColor.rgb,weatherSky,skyMix)*mix(envMapIntensity,max(envMapIntensity,.68),water);
   `);
   s.fragmentShader=s.fragmentShader.replace('#include <envmap_physical_pars_fragment>',env);
   s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
@@ -375,7 +363,7 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
   `);
   addRoadRetro(s,retroUniforms,'vWetWorld','vWetUv');
  };
- mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-2-retro-drywear-v18';return mat;
+ mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-3-retro-drywear-v46';return mat;
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});
