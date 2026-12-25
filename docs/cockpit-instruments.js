@@ -116,13 +116,13 @@ export function createCockpitInstruments(typeId='gt',{quality='high',canvasFacto
  const geo=new THREE.PlaneGeometry(WIDTH,HEIGHT),faceMaterial=new THREE.MeshBasicMaterial({map:textureFor(face),alphaTest:.08,toneMapped:false,fog:false});const surface=new THREE.Mesh(geo,faceMaterial);surface.name='coastlineInstrumentFace';surface.position.z=.0008;surface.frustumCulled=false;group.add(surface);
  const dynamic=dynamicRect(spec),w=spec.variant==='analog'?(high?256:160):(high?576:384),h=Math.round(w*dynamic.h/dynamic.w),canvas=canvasFactory(w,h),display=makeDisplayMesh(canvas,dynamic,.0025);display.name='coastlineInstrumentLCD';group.add(display);const panelLight=high?{face:installInstrumentLight(faceMaterial,false),display:installInstrumentLight(display.material,true),value:0}:null;
  const needles=[];if(spec.variant==='analog'){for(const slot of ANALOG){const n=makeNeedle(slot,spec);group.add(n.needle,n.disk);needles.push(n.needle);}}
- const state={typeId:SPEC[typeId]?typeId:'gt',spec,quality:high?'high':'low',face,canvas,display,needles,panelLight,elapsed:1e4,stamp:'',readout:null};group.userData.instrumentState=state;
+ const state={typeId:SPEC[typeId]?typeId:'gt',spec,quality:high?'high':'low',face,canvas,display,needles,panelLight,elapsed:1e4,stamp:'',readout:null,paintedReadout:null};group.userData.instrumentState=state;
  updateCockpitInstruments(group,{speed:0,dt:1,phase:.5,force:true});return group;
 }
 /** Updates physical needles every frame; LCD only when speed/gear/tach display
  * actually changes, with a rate limit to minimize mobile texture uploads.
  */
-export function updateCockpitInstruments(group,{speed=0,gear,rpm,throttle=0,phase=.5,night,atmosphereNight,cloudCover=0,dt=1/60,force=false}={}){
+export function updateCockpitInstruments(group,{speed=0,gear,rpm,throttle=0,phase=.5,night,atmosphereNight,cloudCover=0,dt=1/60,force=false,forceDisplay=false}={}){
  const state=group?.userData?.instrumentState;if(!state)return null;
  const {spec,canvas,display,needles,typeId}=state,readout=cockpitReadout(typeId,{speed,gear,rpm,throttle});state.readout=readout;
  if(needles.length){needles[0].rotation.z=-(START+SWEEP*readout.speedFraction);needles[1].rotation.z=-(START+SWEEP*readout.rpmFraction);}
@@ -139,9 +139,12 @@ export function updateCockpitInstruments(group,{speed=0,gear,rpm,throttle=0,phas
   group.children[0].material.color.setScalar(dim);display.material.color.setScalar(1-.16*nightness);for(const n of needles)n.material.color.set(spec.needle).multiplyScalar(1-.07*nightness);
  }
  const stamp=`${readout.kmh}/${readout.gear}/${spec.variant==='analog'?'':Math.round(readout.rpmFraction*40)}`;state.elapsed+=clamp(number(dt,1/60),0,1);
- if(force||(stamp!==state.stamp&&state.elapsed>=1/(state.quality==='low'?9:14))){makeDisplay(canvas,spec,readout);display.material.map.needsUpdate=true;state.elapsed=0;state.stamp=stamp;}
+ if(force||(stamp!==state.stamp&&(forceDisplay||state.elapsed>=1/(state.quality==='low'?9:14)))){makeDisplay(canvas,spec,readout);display.material.map.needsUpdate=true;state.elapsed=0;state.stamp=stamp;state.paintedReadout=Object.freeze({...readout});}
  return readout;
 }
+// A duplicate digital HUD must mirror the LCD that was actually painted,
+// not the newer per-frame needle/readout state.
+export function getCockpitPaintedReadout(group){return group?.userData?.instrumentState?.paintedReadout||null;}
 /** Steering wheel rotation uses the real normalized steer value, not scripted
  * decoration. Positive steer is right/clockwise as seen by the driver. */
 export function updateCockpitSteering(root,steer=0){const pivot=root?.name==='coastlineSteeringPivot'?root:root?.getObjectByName?.('coastlineSteeringPivot');if(!pivot)return false;const input=clamp(number(steer,0),-1,1);pivot.rotation.z=input===0?0:-input*Math.PI*.58;return true;}

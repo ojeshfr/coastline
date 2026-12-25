@@ -5,7 +5,7 @@
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import {refineCabinFinish} from './cabin-finish.js';
-import {createCockpitInstruments,updateCockpitInstruments,updateCockpitSteering,setCockpitInstrumentQuality} from './cockpit-instruments.js';
+import {createCockpitInstruments,updateCockpitInstruments,updateCockpitSteering,setCockpitInstrumentQuality,getCockpitPaintedReadout} from './cockpit-instruments.js';
 const ASSETS=Object.freeze({high:'./assets/cockpit/coastline-cockpit-high-v14.glb',low:'./assets/cockpit/coastline-cockpit-v6-low.glb'});
 const LEVELS=new Set(Object.keys(ASSETS)),SIZE_LIMIT=8*1024*1024;
 export const COCKPIT_ASSET_PATHS=ASSETS;
@@ -92,7 +92,7 @@ function select(state,level){
 export function createCockpitHost(typeId='gt',{fallback,assetPool=sharedPool,canvasFactory,allowLowAsset=true}={}){
  const host=new THREE.Group();host.name='coastlineCockpitHost';host.visible=false;
  const base=fallback?.isObject3D?fallback:new THREE.Group();base.name=base.name||'coastlineProceduralCockpit';host.add(base);
- const state={typeId,host,assetPool,canvasFactory,allowLowAsset:!!allowLowAsset,instances:new Map([['fallback',base]]),packs:new Map(),ownedMaterials:new Set(),visible:false,activeLevel:'fallback',requestedLevel:null,ticket:0,pending:null,lastError:null,instrumentError:null,disposed:false};
+ const state={typeId,host,assetPool,canvasFactory,allowLowAsset:!!allowLowAsset,instances:new Map([['fallback',base]]),packs:new Map(),paintedPack:null,ownedMaterials:new Set(),visible:false,activeLevel:'fallback',requestedLevel:null,ticket:0,pending:null,lastError:null,instrumentError:null,disposed:false};
  host.userData.cockpitHostState=state;ensureFallbackMount(base);const pack=attachInstruments(base,state,'fallback');if(pack)state.packs.set('fallback',pack);return host;
 }
 /** Set only the requested active view/quality. Resolves true for a validated
@@ -102,7 +102,7 @@ export function setCockpitHostActive(host,{visible=true,quality='high',retry=fal
  const state=host?.userData?.cockpitHostState;if(!state||state.disposed)return Promise.resolve(false);
  const desired=quality==='high'?'high':state.allowLowAsset?'low':'fallback',wasVisible=state.visible;
  state.visible=!!visible;state.host.visible=state.visible;
- if(!state.visible){state.ticket++;state.requestedLevel=null;state.pending=null;return Promise.resolve(false);}
+ if(!state.visible){state.paintedPack=null;state.ticket++;state.requestedLevel=null;state.pending=null;return Promise.resolve(false);}
  if(state.requestedLevel===desired&&!retry){if(state.pending)return state.pending;if(state.activeLevel===desired)return Promise.resolve(desired!=='fallback');if(state.lastError)return Promise.resolve(false);}
  const ticket=++state.ticket;state.requestedLevel=desired;state.pending=null;
  if(own(state,desired)){state.lastError=null;select(state,desired);const pack=state.packs.get(desired);if(pack)setCockpitInstrumentQuality(pack,quality);return Promise.resolve(desired!=='fallback');}
@@ -122,9 +122,13 @@ export function setCockpitHostActive(host,{visible=true,quality='high',retry=fal
 export function cancelCockpitHost(host){return setCockpitHostActive(host,{visible:false});}
 export function updateCockpitHost(host,sample={}){
  const state=host?.userData?.cockpitHostState;if(!state?.visible||state.disposed)return null;
- const instance=own(state,state.activeLevel);updateCockpitSteering(instance,sample.steer);const pack=state.packs.get(state.activeLevel);return pack?updateCockpitInstruments(pack,sample):null;
+ const instance=own(state,state.activeLevel);updateCockpitSteering(instance,sample.steer);const pack=state.packs.get(state.activeLevel);if(!pack){state.paintedPack=null;return null;}
+ const readout=updateCockpitInstruments(pack,state.paintedPack!==pack&&!sample.forceDisplay?{...sample,forceDisplay:true}:sample);state.paintedPack=pack;return readout;
 }
+/** Only report the actually refreshed active LCD; a newly attached or hidden
+ * pack does not expose its old/default startup values. */
+export function cockpitHostPaintedReadout(host){const s=host?.userData?.cockpitHostState;if(!s?.visible||s.disposed)return null;const pack=s.packs.get(s.activeLevel);return pack&&s.paintedPack===pack?getCockpitPaintedReadout(pack):null;}
 export function cockpitHostStatus(host){const state=host?.userData?.cockpitHostState;if(!state)return null;return {active:state.activeLevel,requested:state.requestedLevel,visible:state.visible,pending:!!state.pending,functional:state.packs.has(state.activeLevel),error:state.lastError,instrumentError:state.instrumentError};}
 /** Remove only host-owned instrument resources. Detailed GLB geometry and
  * static materials are shared by the asset pool, so never dispose those here. */
-export function disposeCockpitHost(host){const s=host?.userData?.cockpitHostState;if(!s||s.disposed)return;s.disposed=true;s.visible=false;s.ticket++;s.pending=null;for(const pack of s.packs.values()){pack.removeFromParent();pack.traverse(o=>{if(!o.isMesh)return;o.geometry?.dispose?.();for(const m of Array.isArray(o.material)?o.material:[o.material]){m?.map?.dispose?.();m?.dispose?.();}});}s.packs.clear();for(const material of s.ownedMaterials)material.dispose();s.ownedMaterials.clear();for(const instance of s.instances.values())host.remove(instance);s.instances.clear();host.visible=false;host.removeFromParent();}
+export function disposeCockpitHost(host){const s=host?.userData?.cockpitHostState;if(!s||s.disposed)return;s.disposed=true;s.visible=false;s.ticket++;s.pending=null;for(const pack of s.packs.values()){pack.removeFromParent();pack.traverse(o=>{if(!o.isMesh)return;o.geometry?.dispose?.();for(const m of Array.isArray(o.material)?o.material:[o.material]){m?.map?.dispose?.();m?.dispose?.();}});}s.packs.clear();s.paintedPack=null;for(const material of s.ownedMaterials)material.dispose();s.ownedMaterials.clear();for(const instance of s.instances.values())host.remove(instance);s.instances.clear();host.visible=false;host.removeFromParent();}
