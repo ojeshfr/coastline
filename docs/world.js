@@ -873,7 +873,7 @@ function terrainOffsets(z,mobile,cut=null){
 }
 function drawTerrain(tile,z0,mobile=false){
  const land=tile.ground,road=tile.road,count=mobile?16:96;
- if(!mobile){land.cliff=[];land.floor=[];}
+ if(!mobile){land.cliff=[];land.floor=[];tile.surfaceOrdered=true;}
  tile.terrainCount=count;tile.terrainStep=L/count;tile.terrainStride=terrainOffsets(z0,mobile).length;
  for(let j=0;j<=count;j++){
   const z=z0+L*j/count,rx=roadX(z),cut=mobile?null:rightCut(z),os=terrainOffsets(z,mobile,cut);
@@ -881,6 +881,8 @@ function drawTerrain(tile,z0,mobile=false){
    const o=os[n],vy=terrainHeight(o,z,mobile,cut),tag=mobile?[0,0]:cliffTag(o,z,cut);
    const i=land.v([rx+o,vy,z],terrainAppearance(o,z,vy,mobile,cut,tag));
    if(!mobile){land.cliff.push(...tag);
+    // Both construction doubles and the resident Float32 mesh must be ordered.
+    if(n&&!(Math.fround(rx+o)>Math.fround(rx+os[n-1])))tile.surfaceOrdered=false;
     const k=Math.abs(o),bridge=bridgeWeight(z),village=scenicWeight(z,'village',43,75),c=coastRegion(z),coarse=noise(k*.147,z*.039,9551),patch=noise(o*.078,z*.051,9552);
     // Exact along-road gravel shoulder, taper naturally and never paint
     // over asphalt/water or under a viaduct. Forest litter remains in the
@@ -922,7 +924,16 @@ function tileSurface(tile,z0,x,z){
  const mobile=tile.mobile,count=tile.terrainCount,stride=tile.terrainStride,step=tile.terrainStep;
  if(z<z0||z>z0+L)return terrainHeight(x-roadX(z),z,mobile);
  const p=tile.ground?.p||tile.vergeTerrain,row=Math.min(count-1,Math.floor((z-z0)/step)),f=(z-z0-row*step)/step,r0=row*stride*3,r1=r0+stride*3;
- for(let i=0;i<stride-1;i++){
+ let start=0,end=stride-1;
+ if(tile.surfaceOrdered){
+  // First eligible right edge, so coincident seam probes keep the left cell.
+  let hi=stride-2;
+  while(start<hi){const mid=(start+hi)>>>1,k=(mid+1)*3;
+   if(x>mix(p[r0+k],p[r1+k],f)+1e-6)start=mid+1;else hi=mid;
+  }
+  end=start+1;
+ }
+ for(let i=start;i<end;i++){
   const a=r0+i*3,b=r1+i*3,d=a+3,c=b+3;
   const left=mix(p[a],p[b],f),right=mix(p[d],p[c],f);
   if(x<left-1e-6||x>right+1e-6)continue;
