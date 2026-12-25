@@ -305,18 +305,16 @@ export function planTownChunk(id, { surface, roadX, roadSlope, h2 }) {
 function addLowBuilding(b, s, { box, tint, mult }) {
   const wall = tint(s.wallColor);
   const roof = tint(s.roofColor);
-  const plinth = tint(0x9a9386);
   const recess = tint(0x3a4345);
   const p = (lx, ly, lz) => [s.x + lx * s.co + lz * s.si, ly, s.z - lx * s.si + lz * s.co];
   const bx = (lx, cy, lz, w, h, d, col) => {
     const q = p(lx, cy, lz);
     box(b, q[0], q[1], q[2], w, h, d, col, s.angle, false);
   };
-  // Founded plinth block extending well below minY.
-  const ph = s.yFloor - s.yBase + 0.10;
-  bx(0, s.yBase + ph * 0.5, 0, s.w + 0.36, ph, s.d + 0.36, plinth);
-  // Main massing block.
-  bx(0, s.yFloor + s.h * 0.5, 0, s.w, s.h, s.d, wall);
+  // One founded mass in Low mode: same footprint and roof elevation,
+  // grounded from the sampled lowest surface without a second plinth mesh.
+  const bodyTop=s.yFloor+s.h;
+  bx(0,(s.yBase+bodyTop)*0.5,0,s.w,bodyTop-s.yBase,s.d,wall);
   if (s.shop) {
     // Simple dark shopfront shadow band (no text/logos).
     bx(-s.w * 0.5 - 0.05, s.yFloor + 1.35, 0, 0.08, 2.0, s.d * 0.78, recess);
