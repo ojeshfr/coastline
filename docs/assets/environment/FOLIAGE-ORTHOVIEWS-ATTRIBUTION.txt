@@ -1,0 +1,38 @@
+COASTLINE HIGH FOLIAGE | EIGHTEEN ORTHOGRAPHIC VIEWS
+
+Each image is a rasterization of the original three-dimensional CC0 model published by Tevy. Six species, three angles (0/60/120 degrees), 320 px per cell; one RGBA texture, nine columns and two rows. The original mesh, textures, and decoding libraries are not shipped. Local bake: original geometry, UVs, vertex colors, alpha-cutout surface textures, original neutral skylight, supersampled 640 px per view then reduced; rooted at original foot. This is true multi-angle card rendering, not live mesh trees.
+
+License: CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+Catalog: https://tevy.dev/models
+
+olive-tree | CC0-1.0 | 7396 triangles at LOD1
+Publisher metadata: https://tevy.dev/models/olive-tree.json
+Pinned model: https://tevy.dev/models/olive-tree/v1/lod1.glb
+Source SHA-256: 6136438042a18517b06132fe50f094d6dc4b575fb48a97c1958171a9ade0800d
+
+plane-tree | CC0-1.0 | 20272 triangles at LOD1
+Publisher metadata: https://tevy.dev/models/plane-tree.json
+Pinned model: https://tevy.dev/models/plane-tree/v1/lod1.glb
+Source SHA-256: b2d491951d710e77216bb014b904eee10da1618fba65ef8efd1e5abab1bdd24a
+
+european-beech | CC0-1.0 | 17674 triangles at LOD1
+Publisher metadata: https://tevy.dev/models/european-beech.json
+Pinned model: https://tevy.dev/models/european-beech/v1/lod1.glb
+Source SHA-256: 20be1b2801f72cebeb3d5b91a5b275e7645de54d160771e881ea9061b8e726c3
+
+norway-spruce | CC0-1.0 | 14282 triangles at LOD1
+Publisher metadata: https://tevy.dev/models/norway-spruce.json
+Pinned model: https://tevy.dev/models/norway-spruce/v1/lod1.glb
+Source SHA-256: 1a99b9b1d8c5307337c204e4db26cecaf6493e4c2e11f51f6254d822dd1e6d07
+
+scots-pine | CC0-1.0 | 11450 triangles at LOD1
+Publisher metadata: https://tevy.dev/models/scots-pine.json
+Pinned model: https://tevy.dev/models/scots-pine/v1/lod1.glb
+Source SHA-256: 9b6b04bd8c42f94abb5f6553106642eec808439ae2309846583b915c9b1c8d90
+
+hazel-shrub | CC0-1.0 | 11672 triangles at LOD0
+Publisher metadata: https://tevy.dev/models/hazel-shrub.json
+Pinned model: https://tevy.dev/models/hazel-shrub/v1/lod0.glb
+Source SHA-256: 25408075168c11a8642abf2e90327f916af7075a4f57b33b18223f40c7bb79b6
+
+Baked WebP: 494566 bytes; SHA-256 a22c1bd4bd157a2350254ac162a1c573580afd7ed74b357f08fbdd64a24f35bf
