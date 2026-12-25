@@ -42,6 +42,7 @@ function highBodyMotion(){return !fallback&&quality==='high'&&!overlay&&cinemati
 const drivingAudio=new CarAudio(),radio=new LocalRadio();let audioUi=null;
 import {ScenicPlanarReflections} from './scenic-planar.js';
 import {RoadPostFX} from './road-postfx.js';
+import {RoadMirror} from './road-mirror.js';
 let renderer,scene,camera,world,traffic,controls,vehicle,cockpit,sky,shadow,sun,ambient,headlight,headTarget,reflections,rainField,driftFX;
 let scenicPlanar=null,scenicPlanarEnabled=false;
 // Root-approved private QA build only. Public source must leave this false.
@@ -56,6 +57,10 @@ const postFxStrength=privatePostFxParams?.get('fxStrength')==='0'?0:undefined;
 let roadPostFX=null,roadPostFXFailed=false;
 function roadFxSignature(){return postFxRequest+':'+(roadPostFX?.stats.mode||'off')+':'+postFxSamples;}
 function releaseRoadFX(){if(roadPostFX?.failed)roadPostFXFailed=true;roadPostFX?.dispose();roadPostFX=null;}
+// Wet-road mirror prototype (adapted from Strada, MIT). Private opt-in:
+// ?roadmirror=1 together with Quality explicitly set to High.
+const roadMirrorRequested=typeof URLSearchParams==='function'&&new URLSearchParams(globalThis.location?.search||'').get('roadmirror')==='1';
+let roadMirror=null;
 let weatherMode='changing',weatherTransition=new WeatherTransition(),weatherState=sampleAtmosphere(),keyLightDir=new THREE.Vector3();
 const driveSurface={wetness:0,gradeGravity:true};
 let chaseStyle='close',driftCameraMode='on',hudPresenter=null,chaseInstrument=null,tachClock=0;let shadowFrame=0;
@@ -162,7 +167,7 @@ function setQuality(q){
  quality=q==='low'?'low':'high';
  driftFX?.setQuality(!mobile&&!softwareGL?quality:'low',motionPreference.matches);
  if(renderer){sky.material.uniforms.detail.value=quality==='high'?1:0;const high=quality==='high'&&!softwareGL;reflections?.setHigh(high);if(renderer.shadowMap){renderer.shadowMap.enabled=high;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=high;sun.castShadow=high;}}resize();
- world?.setQuality?.(quality);if(quality!=='high'){scenicPlanar?.disable('low quality');releaseRoadFX();}traffic?.setQuality(trafficQuality());
+ world?.setQuality?.(quality);if(quality!=='high'){scenicPlanar?.disable('low quality');releaseRoadFX();roadMirror?.disable('low quality');}traffic?.setQuality(trafficQuality());
  lighting(0);refreshDetailed();refreshCockpit();
 }
 function resize(){const rect=canvas.getBoundingClientRect(),w=Math.max(1,rect.width||innerWidth),h=Math.max(1,rect.height||innerHeight);const ratio=renderPixelRatio({width:w,height:h,mode:resolutionMode,quality,mobile,devicePixelRatio:devicePixelRatio||1,adaptiveScale:resolutionScale});if(fallback){fallback.resize(resolutionMode==='auto'?null:ratio);return;}if(!renderer)return;renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=overlay==='garage'?(w<h?64:53):cameraMode==='cockpit'?(w<h?72:62):(w<h?66:57);camera.clearViewOffset();if(overlay==='garage'){camera.setViewOffset(w,h,w>=h?w*.14:0,w<h?h*.19:0,w,h);}camera.updateProjectionMatrix();}
@@ -174,7 +179,7 @@ function toggleCamera(){
  else if(chaseStyle==='close'){chaseStyle='wide';}
  else{cameraMode='cockpit';}
  syncVehicleVisibility();refreshCockpit();$('cameraBtn').setAttribute('aria-pressed',String(cameraMode==='cockpit'));const sel=$('chaseStyleSelect');if(sel)sel.value=chaseStyle;
- if(previous!==cameraMode){if(cameraMode!=='chase'){scenicPlanar?.disable('cockpit');releaseRoadFX();}first=true;resize();}
+ if(previous!==cameraMode){if(cameraMode!=='chase'){scenicPlanar?.disable('cockpit');releaseRoadFX();roadMirror?.disable('cockpit');}first=true;resize();}
  savePrefs();syncPresentation(refreshDriveInstruments(false));toast(cameraMode==='cockpit'?'Cockpit view':chaseStyle==='wide'?'Wide chase':'Close chase');
 }
 function renderGarage(){const list=$('carList');const wasInside=list.contains(document.activeElement);list.replaceChildren();for(const car of CAR_TYPES){const b=document.createElement('button');b.className='car-card';b.type='button';b.setAttribute('aria-pressed',String(selected===car.id));b.style.setProperty('--paint',car.color);const sw=document.createElement('span');sw.className='car-swatch';const copy=document.createElement('span');copy.className='car-copy';const name=document.createElement('strong');name.textContent=car.name;const cat=document.createElement('small');cat.textContent=car.category;copy.append(name,cat);const spec=document.createElement('span');spec.className='car-spec';spec.textContent=car.maxSpeed+' km/h';b.append(sw,copy,spec);b.title=car.description;b.onclick=()=>{selected=car.id;sim.speed=0;sim.acceleration=0;sim.lateralAcceleration=0;buildVehicle();first=true;renderGarage();savePrefs();};list.append(b);if(wasInside&&selected===car.id)b.focus({preventScroll:true});}}
@@ -183,7 +188,7 @@ function openOverlay(name,returnToRoad=false){
  if(name&&perfInspector.enabled)perfInspector.suspend(name);
  if(!overlay)focusReturn=document.activeElement;for(const id of ['garage','pause','settings'])$(id).hidden=id!==name;overlay=name;traffic.setPresentationVisible(name!=='garage');
  const driving=!name&&!document.hidden;drivingAudio.setDriving(driving);radio.setBlocked(!driving,{resume:driving});if(driving&&drivingAudio.status().enabled)drivingAudio.resumeFromGesture();
- if(name){scenicPlanar?.disable('overlay');if(name!=='pause')releaseRoadFX();}controls.setActive(!name);$('hud').inert=!!name;canvas.inert=!!name;syncVehicleVisibility();refreshCockpit();first=true;if(name==='garage')renderGarage();if(name!=='pause'&&$('snapshotBox')){$('snapshotBox').hidden=true;$('snapshotImage').removeAttribute?.('src');$('snapshotDownload').removeAttribute?.('href');}resize();refreshDetailed();
+ if(name){scenicPlanar?.disable('overlay');if(name!=='pause')releaseRoadFX();roadMirror?.disable('overlay');}controls.setActive(!name);$('hud').inert=!!name;canvas.inert=!!name;syncVehicleVisibility();refreshCockpit();first=true;if(name==='garage')renderGarage();if(name!=='pause'&&$('snapshotBox')){$('snapshotBox').hidden=true;$('snapshotImage').removeAttribute?.('src');$('snapshotDownload').removeAttribute?.('href');}resize();refreshDetailed();
  if(name){$(name).querySelector('button,select')?.focus({preventScroll:true});}
  else {(returnToRoad?canvas:focusReturn)?.focus?.({preventScroll:true});focusReturn=null;controls.clear();}
  acc=0;refreshDriveInstruments();
@@ -220,8 +225,8 @@ function setupUi(){
  const weatherSelect=$('weatherSelect');if(weatherSelect){weatherSelect.value=weatherMode;weatherSelect.onchange=e=>{if(!WEATHER_MODES.includes(e.target.value))return;weatherMode=e.target.value;weatherTransition.setMode(weatherMode,sim.simSeconds);lighting(0);first=true;savePrefs();toast('Weather: '+(weatherSelect.options?.[weatherSelect.selectedIndex]?.textContent||weatherMode));};}
  $('tiltBtn').onclick=async()=>{if(controls.tiltEnabled){controls.disableTilt();toast('Tilt steering off')}else{const allowed=await controls.enableTilt();toast(allowed?'Tilt enabled. Hold phone comfortably.':'Tilt unavailable. Use touch steering.');}$('tiltBtn').setAttribute('aria-pressed',String(controls.tiltEnabled));};
  document.addEventListener('keydown',e=>{if(overlay&&e.code==='Tab'){const all=[...$(overlay).querySelectorAll('button:not([disabled]), select:not([disabled]), [tabindex="0"]')];if(all.length){const a=all[0],z=all[all.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus();}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus();}}}if(e.code==='Escape'){e.preventDefault();openOverlay(overlay==='settings'?'pause':overlay?null:'pause');}if(!overlay&&!e.repeat&&e.code==='KeyC')toggleCamera();if(!overlay&&!e.repeat&&e.code==='KeyR')resetCar();});
- document.addEventListener('visibilitychange',()=>{controls.clear();acc=0;last=0;resetFpsMeasurement();pausedByHidden=document.hidden;if(pausedByHidden)releaseRoadFX();if(pausedByHidden&&perfInspector.enabled)perfInspector.suspend('hidden');drivingAudio.setHidden(document.hidden);drivingAudio.setDriving(overlay===null&&!document.hidden);radio.setVisible(!document.hidden);});
- window.addEventListener('pagehide',event=>{releaseRoadFX();if(event.persisted){scenicPlanar?.disable('page hidden');drivingAudio.setHidden(true);radio.setVisible(false);return;}tyreGrounding.dispose();scenicPlanar?.dispose();audioUi?.dispose();drivingAudio.dispose();radio.dispose();});
+ document.addEventListener('visibilitychange',()=>{controls.clear();acc=0;last=0;resetFpsMeasurement();pausedByHidden=document.hidden;if(pausedByHidden)releaseRoadFX();if(pausedByHidden)roadMirror?.disable('hidden');if(pausedByHidden&&perfInspector.enabled)perfInspector.suspend('hidden');drivingAudio.setHidden(document.hidden);drivingAudio.setDriving(overlay===null&&!document.hidden);radio.setVisible(!document.hidden);});
+ window.addEventListener('pagehide',event=>{releaseRoadFX();roadMirror?.disable('page hidden');if(event.persisted){scenicPlanar?.disable('page hidden');drivingAudio.setHidden(true);radio.setVisible(false);return;}tyreGrounding.dispose();scenicPlanar?.dispose();audioUi?.dispose();drivingAudio.dispose();radio.dispose();});
  window.addEventListener('resize',resize);window.visualViewport?.addEventListener('resize',resize);canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();controls.clear();resetFpsMeasurement();if(perfInspector.enabled)perfInspector.contextLost();roadPostFX?.contextLost();cancelAnimationFrame(lastRaf);loading.hidden=false;loading.textContent='Graphics paused. Restoring the game…';});canvas.addEventListener('webglcontextrestored',()=>{location.reload()});
  applyTime();renderGarage();
 }
@@ -294,6 +299,7 @@ function renderWithScenicPlanar(now,{allowPlanarCapture=true,snapshot=false}={})
  // Explicitly selected scenic planar takes precedence before its first
  // capture and while paused. Never stack a post render target with its
  // capture or cached sampled reflection; preserve existing capture cadence.
+ presentRoadMirror(now,allowPlanarCapture);
  if(scenicPlanarEnabled){
   releaseRoadFX();
   if(allowPlanarCapture&&scenicPlanarReserved())scenicPlanar.update(camera,{now,enabled:true,accelerated:true,chase:true,driving:true,fps:frameSampleCount?fps:0,speed:sim.speed,otherPass:false,excluded:[sky,rainField,driftFX?.particles,driftFX?.marks,shadow]});
@@ -303,6 +309,15 @@ function renderWithScenicPlanar(now,{allowPlanarCapture=true,snapshot=false}={})
  roadPostFX??=new RoadPostFX(renderer,{samples:postFxSamples});
  roadPostFX.render(scene,camera,{mode:postFxRequest,quality,softwareGL,mobile,cameraMode,overlay,hidden:document.hidden,reducedMotion:motionPreference.matches,planarReflection:false,night:weatherState?.night||0,snapshot,strength:postFxStrength});
  if(roadPostFX.failed)roadPostFXFailed=true;
+}
+// Never stacked with the sea capture or post FX; nothing is allocated unless
+// every gate passes and the road is wet.
+function presentRoadMirror(now,allowCapture){
+ if(!roadMirrorRequested)return;
+ if(qualityMode!=='high'||quality!=='high'||mobile||softwareGL||!renderer||cameraMode!=='chase'||overlay||scenicPlanarEnabled||postFxRequest!=='off'){roadMirror?.disable('unavailable');return;}
+ if(!allowCapture)return;
+ roadMirror??=new RoadMirror(renderer,scene,world);
+ roadMirror.update(camera,{now,z:sim.z,speed:Math.abs(sim.speed),wetness:weatherState.wetness,fps:frameSampleCount?fps:0,sky,excluded:[rainField,driftFX?.particles,driftFX?.marks,shadow,vehicle]});
 }
 function boot(){
  readPrefs();weatherTransition=new WeatherTransition(weatherMode,sim.simSeconds);scene=new THREE.Scene();scene.fog=new THREE.Fog('#c8dfec',150,1000);
@@ -316,7 +331,7 @@ function boot(){
  quality=qualityMode==='high'?'high':qualityMode==='low'?'low':(mobile||softwareGL)?'low':'high';
  world=fallback?{update(){},setQuality(){}}:new World(scene,quality);if(!fallback&&!mobile&&!softwareGL)scenicPlanar=new ScenicPlanarReflections(renderer,scene,world);if(!fallback)driftFX=new DriftEffects(scene,{quality:!mobile&&!softwareGL?quality:'low',reducedMotion:motionPreference.matches});traffic=new Traffic(scene,trafficQuality());controls=new Controls(document);syncRoadPose(sim);buildVehicle();setupUi();setQuality(quality);world.update(sim.z,0,phase);const instrumentFrame=takeDriveInstrumentFrame();updateHud(instrumentFrame);if(fallback){fallback.render(sim,{trafficActors:traffic.actors,phase,cameraMode,selected,reducedMotion:motionPreference.matches,cinematicMode,transmission:instrumentFrame.transmission,weather:weatherState,chaseStyle,driftAware:driftCameraMode==='on',dt:1/60,first:true});}else{updateCamera(1);weatherRain();presentDriftFX();renderWithScenicPlanar(performance.now(),{allowPlanarCapture:false});}loading.hidden=true;
  // Expose read-only runtime telemetry for QA without permitting remote data collection.
- window.coastlineDebug=()=>({speed:sim.speed,distance:sim.distance,simSeconds:sim.simSeconds,wallSeconds:sim.wallSeconds,droppedSeconds:sim.droppedSeconds,z:sim.z,x:sim.x,y:sim.y,roadGrade:sim.roadGrade,roadPitch:sim.roadPitch,roadRoll:sim.roadRoll,transmission:powertrain.telemetry(sim.speed),weatherMode,weather:{rain:weatherState.rain,wetness:weatherState.wetness,mist:weatherState.mist,cloudCover:weatherState.cloudCover,transitioning:weatherTransition.active,label:weatherState.weatherLabel},heading:sim.heading,routeFacing,reversing:!!sim.reversing,offset:sim.offset,nearMisses:sim.nearMisses,impacts:sim.impacts,quality,camera:cameraMode,cockpit:fallback?null:cockpitHostStatus(cockpit),steering:steeringMode,chaseStyle,driftCameraMode,drift:{active:!!sim.driftActive,drifting:!!sim.drifting,slipAngle:sim.slipAngle||0,velocityHeading:sim.velocityHeading??sim.heading,lateralG:sim.driftLateralG||0,handbrake:sim.handbrake||0},cinematic:cinematicMode,resolution:resolutionMode,buffer:{width:canvas.width,height:canvas.height},overlay,fps,performanceInspector:perfInspector.getSnapshot(),hero:fallback?null:detailedCarStatus(vehicle),hdCar:vehicle?.children.some(o=>o.name?.startsWith('coastline-detailed-')&&o.visible)||false,porschePreview:{requested:porschePreviewRequested,active:isPorschePreviewActive(),cockpitActive:isPorscheCockpitActive(),tuneNote:'existing apex tune (not exact Porsche)',status:isPorschePreviewActive()?detailedCarStatus(vehicle):null},softwareGL,resolutionScale,graphics:fallback?'compatibility':'WebGL2',scenicPlanar:scenicPlanar?.getStatus()||null,postFx:{requested:postFxRequest,requestedSamples:postFxSamples,actual:roadPostFX?.stats.mode||'off',disabledByFailure:roadPostFXFailed,stats:roadPostFX?{...roadPostFX.stats}:null},render:{calls:renderer?.info.render.calls||0,triangles:renderer?.info.render.triangles||0},traffic:traffic.actors.filter(a=>a.active).length});
+ window.coastlineDebug=()=>({speed:sim.speed,distance:sim.distance,simSeconds:sim.simSeconds,wallSeconds:sim.wallSeconds,droppedSeconds:sim.droppedSeconds,z:sim.z,x:sim.x,y:sim.y,roadGrade:sim.roadGrade,roadPitch:sim.roadPitch,roadRoll:sim.roadRoll,transmission:powertrain.telemetry(sim.speed),weatherMode,weather:{rain:weatherState.rain,wetness:weatherState.wetness,mist:weatherState.mist,cloudCover:weatherState.cloudCover,transitioning:weatherTransition.active,label:weatherState.weatherLabel},heading:sim.heading,routeFacing,reversing:!!sim.reversing,offset:sim.offset,nearMisses:sim.nearMisses,impacts:sim.impacts,quality,camera:cameraMode,cockpit:fallback?null:cockpitHostStatus(cockpit),steering:steeringMode,chaseStyle,driftCameraMode,drift:{active:!!sim.driftActive,drifting:!!sim.drifting,slipAngle:sim.slipAngle||0,velocityHeading:sim.velocityHeading??sim.heading,lateralG:sim.driftLateralG||0,handbrake:sim.handbrake||0},cinematic:cinematicMode,resolution:resolutionMode,buffer:{width:canvas.width,height:canvas.height},overlay,fps,performanceInspector:perfInspector.getSnapshot(),hero:fallback?null:detailedCarStatus(vehicle),hdCar:vehicle?.children.some(o=>o.name?.startsWith('coastline-detailed-')&&o.visible)||false,porschePreview:{requested:porschePreviewRequested,active:isPorschePreviewActive(),cockpitActive:isPorscheCockpitActive(),tuneNote:'existing apex tune (not exact Porsche)',status:isPorschePreviewActive()?detailedCarStatus(vehicle):null},softwareGL,resolutionScale,graphics:fallback?'compatibility':'WebGL2',scenicPlanar:scenicPlanar?.getStatus()||null,roadMirror:roadMirror?.getStatus()||null,postFx:{requested:postFxRequest,requestedSamples:postFxSamples,actual:roadPostFX?.stats.mode||'off',disabledByFailure:roadPostFXFailed,stats:roadPostFX?{...roadPostFX.stats}:null},render:{calls:renderer?.info.render.calls||0,triangles:renderer?.info.render.triangles||0},traffic:traffic.actors.filter(a=>a.active).length});
  lastRaf=requestAnimationFrame(loop);
 }
 try{boot()}catch(e){console.error(e);loading.hidden=false;loading.textContent='Coastline could not start on this browser. Try a recent Safari or Chrome with WebGL enabled.';}
