@@ -109,3 +109,6 @@ High sky cloud banks retain the existing atlas and sampling budget with a bounde
 ## V23 - a founded village forecourt and real nearby woodland shrubs
 
 The first village now has a connected stone pedestrian forecourt clipped into its actual terrain, and three original grounded dry-stone terrace walls around the existing orchard. The chapel, houses, vegetation, road and coastline remain intact. High quality replaces at most the three nearest existing hazel cards with real, rooted CC0 wood and leaf geometry; the original cards remain the fallback and distant vegetation. Low is unchanged. No new car prototype or private reflection experiment is enabled.
+## V24 - original second village olive-press farmstead
+
+One generic house at the second village has been replaced with a grounded original olive-press farmstead, combining a lower hall with real deep stone arches and a hipped keeper residence. The existing road, orchard, neighboring cottages, shoreline, terrain and material batches remain intact. The experimental grass overlay is intentionally excluded because its actual driving-view improvement did not justify added geometry. Existing grass, cars and Low remain unchanged.
