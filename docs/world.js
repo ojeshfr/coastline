@@ -269,6 +269,7 @@ function lowRoadMaterial(roadMap,uniforms){
 // offset, metallic asphalt or falsely claimed object reflection.
 import {dryRoadWearGLSL} from './road-wear.js';
 import {wetRoadMaskGLSL} from './road-wet.js';
+import {roadDetailGLSL} from './road-detail.js';
 function wetRoadMaterial(roadMap,uniforms,retroUniforms){
  const mat=new THREE.MeshPhysicalMaterial({map:roadMap,color:roadMap?0xe4e4df:0x535657,roughness:.91,metalness:0,ior:1.46,specularIntensity:.65,clearcoat:1,clearcoatRoughness:.38});
  mat.onBeforeCompile=s=>{
@@ -296,6 +297,7 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
   diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.82,.85,.84),rCanopyTint,rSunOpen),roadWood*.82);
  }
  ${dryRoadWearGLSL}
+ ${roadDetailGLSL}
 `);
   s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
  float dryRough=mix(.91,.76,wetPaint),filmRough=mix(.55,.44,wetPaint);
@@ -303,7 +305,7 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
  // the submerged stones; keep the base rough so highlights are not doubled.
  roughnessFactor=clamp(mix(mix(mix(dryRough,filmRough,wetFilm),.42,wetDamp),.46,wetPuddle),.078,1.);
 `);
-  const normals=THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;','mapN.xy *= normalScale * mix(1.0,.80,wetFilm) * mix(1.0,.15,wetPuddle);');
+  const normals=THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;','mapN.xy *= normalScale * mix(1.0,.80,wetFilm) * mix(1.0,.15,wetPuddle) * rdRelief;');
   s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',normals);
   s.fragmentShader=s.fragmentShader.replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>
  #ifdef USE_CLEARCOAT
@@ -363,7 +365,7 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
   `);
   addRoadRetro(s,retroUniforms,'vWetWorld','vWetUv');
  };
- mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-3-retro-drywear-v46';return mat;
+ mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-3-retro-drywear-v46-detail-v48';return mat;
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});
