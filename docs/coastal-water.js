@@ -142,8 +142,14 @@ void main(){
  // Optional actual geometry capture, not a skybox substitute. Keep the
  // original analytic sky for transparent/uncaptured parts of the mirror.
  if(uPlanarMix>.001){
-  vec4 clip=uPlanarVP*vec4(wp,1.);
-  vec2 ru=clip.xy/max(clip.w,.001)*.5+.5+slope*(.018*waveResolve+.002);
+  // Mirror camera projection of a bounded reflected-ray proxy. A flat normal
+  // preserves the original projected position. This color-only capture has
+  // no scene depth: the proxy is approximate, not traced ray intersections.
+  vec3 flatRay=reflect(-V,vec3(0.,1.,0.));
+  vec3 roughRay=safeDir(mix(flatRay,R,.42+.25*waveResolve));
+  float reach=clamp(8.+.34*dist,8.,38.);
+  vec4 clip=uPlanarVP*vec4(wp+roughRay*reach,1.);
+  vec2 ru=clip.xy/max(clip.w,.001)*.5+.5;
   vec2 dx=dFdx(ru),dy=dFdy(ru);
   float edge=smoothstep(.005,.034,min(min(ru.x,ru.y),min(1.-ru.x,1.-ru.y)))*step(.001,clip.w);
   vec4 hit=textureGrad(uPlanarMap,clamp(ru,vec2(0.),vec2(1.)),dx,dy);
