@@ -737,6 +737,7 @@ function coastalHouse(b,o,z,w,d,h,wall,roof,seed,shop=false){
  }else if(h>4.6){bx(-w*.5-.43,h*.51,d*.12,.93,.19,2.72,stone);for(const k of [-1.24,-.62,0,.62,1.24])bx(-w*.5-.89,h*.51+.52,d*.12+k,.08,.91,.08,trim);bx(-w*.5-.89,h*.51+.98,d*.12,.095,.105,2.68,trim);}
 }
 const overlookSurface=(o,z)=>Math.max(roadY(z)-.018,ground(o,z)+.061);
+import {addViewPavilion,addVistaFurniture} from './vista-pavilion.js';
 function overlook(b,zc,mobile){
  const a=zc-54,end=zc+54,pave=tint(0x92918b);
  // Align the shoulder's six-metre longitudinal sections to the actual road
@@ -756,17 +757,10 @@ function overlook(b,zc,mobile){
   const p=(o,k)=>[roadX(k)+o,overlookSurface(o,k)+.027,k];
   b.face(p(-12.2,z),p(-12.2,z+.115),p(-17.7,z+2.52),p(-17.7,z+2.4),stripe);}
  for(const z of [zc-17,zc+1,zc+17])woodBench(b,-18.35,z);
- const x=roadX(zc)-17.1,y=overlookSurface(-17.1,zc),stone=tint(0xb4a58f),timber=tint(0x675642),cover=tint(0x777565);
- // A compact, low ocean shelter with stone plinth, timber beams, open sides.
- let plinth=y-.08;for(const dx of [-1.4,1.4])for(const dz of [-2.45,2.45])plinth=Math.min(plinth,terrainAt(b,x+dx-roadX(zc+dz),zc+dz)-.07);
- box(b,x,(plinth+y+.21)*.5,zc,2.8,y+.21-plinth,4.9,stone);for(const a of [-1.13,1.13])for(const q of [-2.12,2.12]){box(b,x+a,y+.36,zc+q,.34,.72,.34,stone);box(b,x+a,y+1.69,zc+q,.15,2.17,.15,timber);}
- box(b,x,y+2.81,zc,3.26,.21,5.3,cover);box(b,x,y+2.58,zc,2.68,.16,4.7,timber);
- for(let i=0;i<8;i++)box(b,x,y+2.94,zc-2.34+i*.67,3.31,.065,.13,mult(cover,1.09));
- // Stone information monument, refuse bin, and a visitor viewpoint telescope.
- let zx=zc+24,xx=roadX(zx)-16.4,yy=overlookSurface(-16.4,zx);
- box(b,xx,yy+.37,zx,1.56,.82,.78,stone);box(b,xx,yy+.87,zx,1.63,.19,.87,sc.shale);
- box(b,xx+.85,yy+.47,zx+1.12,.42,.94,.43,sc.dark);box(b,xx-.73,yy+.55,zx-2.2,.22,1.11,.22,sc.steel);
- box(b,xx-.90,yy+1.12,zx-2.2,.58,.25,.28,sc.steel,-.2);
+ // Detailed High-only architecture on the original grade-aware paved viewpoint.
+ const viewCtx={roadX,terrainAt,overlookSurface,box,tint,mult};
+ addViewPavilion(b,zc,viewCtx);
+ addVistaFurniture(b,zc+24,viewCtx);
 }
 function village(b,zc,mobile,id){
  const colors=[tint(0xe0d3b1),tint(0xd4b98d),tint(0xcecebd),tint(0xb6bfb2)],roofs=[tint(0x8b6550),tint(0x746e60),tint(0x9b6746)];
