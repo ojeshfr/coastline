@@ -112,3 +112,6 @@ The first village now has a connected stone pedestrian forecourt clipped into it
 ## V24 - original second village olive-press farmstead
 
 One generic house at the second village has been replaced with a grounded original olive-press farmstead, combining a lower hall with real deep stone arches and a hipped keeper residence. The existing road, orchard, neighboring cottages, shoreline, terrain and material batches remain intact. The experimental grass overlay is intentionally excluded because its actual driving-view improvement did not justify added geometry. Existing grass, cars and Low remain unchanged.
+## V25 - open-sided coastal rockfall gallery
+
+A 48-metre original rockfall gallery on the first headland gives the route an overhead shelter with six open sea-facing bays and seven grounded columns. Existing road, rails, collision, cliff scans and shoreline are unchanged. The High rain effect uses the actual solid roof sections to intercept physically blocked falling drops, while allowing open-side and portal ingress. Road wetness and driving physics are unchanged; original Low and exterior rain paths are retained. Private experimental lamp reflections and vehicle prototypes are not enabled.
