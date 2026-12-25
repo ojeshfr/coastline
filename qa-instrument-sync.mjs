@@ -119,7 +119,7 @@ let routeCalls=0,tachSamples=[],telemetryReads=0;
 const pt=new Powertrain(CAR_TYPES[0],0);
 const ctx=createContext({
  $:node,clamp:(x,a,b)=>Math.min(b,Math.max(a,x)),sim:{speed:7,steer:0,distance:222,nearMisses:3,impacts:1,nearby:8},powertrain:{telemetry(v){telemetryReads++;return pt.telemetry(v);}},
- fallback:null,cameraMode:'cockpit',cockpit:host,isPorscheCockpitActive:()=>false,phase:.5,weatherState:{night:0,cloudCover:0},controls:{sample:()=>({gas:0}),setHandbrakeEnabled(){}},updateCockpitHost:C.updateCockpitHost,cockpitHostPaintedReadout:C.cockpitHostPaintedReadout,cockpitHostStatus:C.cockpitHostStatus,
+ fallback:null,overlay:null,vehicle:null,cameraMode:'cockpit',cockpit:host,isPorscheCockpitActive:()=>false,phase:.5,weatherState:{night:0,cloudCover:0},controls:{sample:()=>({gas:0}),setHandbrakeEnabled(){}},updateCockpitHost:C.updateCockpitHost,cockpitHostPaintedReadout:C.cockpitHostPaintedReadout,cockpitHostStatus:C.cockpitHostStatus,
  chaseInstrument:{update(tx){tachSamples.push({tx,state:tachometerState(tx)});}},
  hudPresenter:{update(){routeCalls++;}},steeringMode:'assisted',roadX:()=>0,roadMetric:()=>1,cinematicMode:'on',motionPreference:{matches:false},frameSampleCount:3,fps:60,fpsCounterEnabled:true,softwareGL:false,resolutionMode:'1080',resolutionScale:1,canvas:{width:1920,height:1080}
 });

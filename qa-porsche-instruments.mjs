@@ -23,6 +23,8 @@ import {
 import {
   GAUGE_GATE,
   CENTER_SCREEN_GATE,
+  VERIFIED_CENTER_SCREEN_EXCEPTION,
+  SIDE_CLUSTER_GATE,
   fitPlaneFromPoints,
   extractConnectedComponents,
   buildPorscheInstruments,
@@ -274,7 +276,148 @@ function isDescendantOf(ancestor, target) {
   return false;
 }
 
-await test('actual V5 GLB: round gauge mounts in front of body_gauge_cover with zero clipping and honest screen report', async () => {
+function buildPlanarTriFanMesh({ center, normal, hw, hh, triCount, name = 'body_screen_cover', matName = 'mat_cab_screen_cover', thickness = 0 }) {
+  const n = new T.Vector3(...normal).normalize();
+  const ref = Math.abs(n.y) > 0.96 ? new T.Vector3(1, 0, 0) : new T.Vector3(0, 1, 0);
+  const right = new T.Vector3().crossVectors(ref, n).normalize();
+  const up = new T.Vector3().crossVectors(n, right).normalize();
+  const c = new T.Vector3(...center);
+
+  // Distribute perimeter points across all 4 rectangle edges so exact corners
+  // (±hw, ±hh) are present and the closed fan produces exactly `triCount` tris.
+  const perim = [];
+  const segBottom = Math.max(1, Math.floor(triCount / 4));
+  const segRight = Math.max(1, Math.floor((triCount - segBottom) / 3));
+  const segTop = Math.max(1, Math.floor((triCount - segBottom - segRight) / 2));
+  const segLeft = Math.max(1, triCount - segBottom - segRight - segTop);
+  for (let i = 0; i < segBottom; i++) perim.push([-hw + (2 * hw * i) / segBottom, -hh]);
+  for (let i = 0; i < segRight; i++) perim.push([hw, -hh + (2 * hh * i) / segRight]);
+  for (let i = 0; i < segTop; i++) perim.push([hw - (2 * hw * i) / segTop, hh]);
+  for (let i = 0; i < segLeft; i++) perim.push([-hw, hh - (2 * hh * i) / segLeft]);
+
+  const toWorld = (u, v, d) => c.clone().addScaledVector(right, u).addScaledVector(up, v).addScaledVector(n, d);
+  const coords = [];
+  for (let i = 0; i < perim.length; i++) {
+    const a = perim[i];
+    const b = perim[(i + 1) % perim.length];
+    const p0 = toWorld(0, 0, i % 2 === 0 ? thickness * 0.5 : -thickness * 0.5);
+    const p1 = toWorld(a[0], a[1], 0);
+    const p2 = toWorld(b[0], b[1], 0);
+    coords.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+  }
+  const geom = new T.BufferGeometry();
+  geom.setAttribute('position', new T.Float32BufferAttribute(coords, 3));
+  const mesh = new T.Mesh(geom, new T.MeshStandardMaterial({ name: matName }));
+  mesh.name = name;
+  return mesh;
+}
+
+await test('narrow verified center exception and side cluster gates stay fail-closed', async () => {
+  assert.equal(CENTER_SCREEN_GATE.maxAspect, 2.9, 'base CENTER_SCREEN_GATE must not be loosened');
+  assert.ok(VERIFIED_CENTER_SCREEN_EXCEPTION.minAspect === 2.9 && VERIFIED_CENTER_SCREEN_EXCEPTION.maxAspect <= 3.15);
+
+  const eye = new T.Vector3(-0.3399, 1.0505, 0.2775);
+  const buildRig = (mesh, useSuspensionHost = true) => {
+    const model = new T.Group();
+    let bodyGroup = null;
+    if (useSuspensionHost) {
+      bodyGroup = new T.Group();
+      bodyGroup.name = 'coastline-body-suspension';
+      bodyGroup.position.set(0, 0.513, 0);
+      model.add(bodyGroup);
+      bodyGroup.add(mesh);
+    } else {
+      model.add(mesh);
+    }
+    model.updateMatrixWorld(true);
+    const { factory } = makeMockCanvasFactory();
+    const state = buildPorscheInstruments(model, {
+      bodyGroup,
+      eyeLocalInModel: eye,
+      vehicleCenterInModel: new T.Vector3(0, 0, 0),
+      canvasFactory: factory,
+    });
+    return state;
+  };
+
+  // 1) Wrong triangle count at exact wide center slot is rejected.
+  {
+    const s = buildRig(buildPlanarTriFanMesh({
+      center: [0.0477, 0.2952, -0.4305],
+      normal: [0.0106, 0.0517, 0.9986],
+      hw: 0.1698, hh: 0.05575, triCount: 6, thickness: 0.008,
+    }));
+    assert.equal(s.centerScreenMounted, false);
+    assert.equal(s.components[0].reason, 'aspect-out-of-range');
+    disposePorscheInstruments(s);
+  }
+
+  // 2) Shifted center (outside narrow tolerance) with 9 tris and aspect 3.04 is rejected.
+  {
+    const s = buildRig(buildPlanarTriFanMesh({
+      center: [0.1477, 0.2952, -0.4305],
+      normal: [0.0106, 0.0517, 0.9986],
+      hw: 0.1698, hh: 0.05575, triCount: 9, thickness: 0.008,
+    }));
+    assert.equal(s.centerScreenMounted, false);
+    assert.equal(s.components[0].reason, 'aspect-out-of-range');
+    disposePorscheInstruments(s);
+  }
+
+  // 3) Too thick (non-planar 0.025 m) at verified wide center slot is rejected.
+  {
+    const s = buildRig(buildPlanarTriFanMesh({
+      center: [0.0477, 0.2952, -0.4305],
+      normal: [0.0106, 0.0517, 0.9986],
+      hw: 0.1698, hh: 0.05575, triCount: 9, thickness: 0.025,
+    }));
+    assert.equal(s.centerScreenMounted, false);
+    assert.equal(s.components[0].reason, 'aspect-out-of-range');
+    disposePorscheInstruments(s);
+  }
+
+  // 4) Verified shape without coastline-body-suspension host fails closed.
+  {
+    const s = buildRig(buildPlanarTriFanMesh({
+      center: [0.0477, 0.8082, -0.4305],
+      normal: [0.0106, 0.0517, 0.9986],
+      hw: 0.1698, hh: 0.05575, triCount: 9, thickness: 0.008,
+    }), false);
+    assert.equal(s.centerScreenMounted, false);
+    assert.equal(s.components[0].reason, 'aspect-out-of-range');
+    disposePorscheInstruments(s);
+  }
+
+  // 5) Opposite-angled 35-tri panel at left cluster slot fails angle check.
+  {
+    const s = buildRig(buildPlanarTriFanMesh({
+      center: SIDE_CLUSTER_GATE.left.center,
+      normal: SIDE_CLUSTER_GATE.right.normal,
+      hw: 0.094, hh: 0.060, triCount: 35, thickness: 0,
+    }));
+    assert.equal(s.leftClusterMounted, false);
+    assert.equal(s.rightClusterMounted, false);
+    assert.equal(s.sideClusterComponents[0].reason, 'angle-mismatch');
+    disposePorscheInstruments(s);
+  }
+
+  // 6) Overhead panel (id3-like) is strictly rejected by both center and side gates.
+  {
+    const s = buildRig(buildPlanarTriFanMesh({
+      center: [0.0, 0.62, -0.25],
+      normal: [0, 0.2, 0.98],
+      hw: 0.12, hh: 0.04, triCount: 9, thickness: 0.002,
+    }));
+    assert.equal(s.centerScreenMounted, false);
+    assert.equal(s.leftClusterMounted, false);
+    assert.equal(s.rightClusterMounted, false);
+    assert.equal(s.components[0].reason, 'overhead-or-eye-level');
+    assert.equal(s.sideClusterComponents[0].reason, 'overhead-or-eye-level');
+    disposePorscheInstruments(s);
+  }
+});
+
+await test('actual V5 GLB: full 4-display cockpit mounts cleanly on verified covers with zero clipping and overhead id3 rejected', async () => {
   const asset = await loadRealPorscheAsset();
   const ref = captureRefTree(asset);
   const { factory, created } = makeMockCanvasFactory();
@@ -294,7 +437,24 @@ await test('actual V5 GLB: round gauge mounts in front of body_gauge_cover with 
   assert.equal(meta.hubAssembliesSeparated, 4);
   assert.ok(meta.caliperNodesProtected >= 4);
   assert.equal(meta.instruments.gaugeMounted, true, JSON.stringify(meta.instruments));
-  assert.ok(created.length >= 2, 'must create static+dynamic gauge canvases');
+  assert.equal(meta.instruments.centerScreenMounted, true, 'verified V5 center screen id2 must mount: ' + JSON.stringify(meta.instruments.centerScreenComponents));
+  assert.equal(meta.instruments.leftClusterMounted, true, 'verified V5 left cluster id1 must mount: ' + JSON.stringify(meta.instruments.sideClusterComponents));
+  assert.equal(meta.instruments.rightClusterMounted, true, 'verified V5 right cluster id0 must mount: ' + JSON.stringify(meta.instruments.sideClusterComponents));
+  assert.equal(meta.instruments.sideClustersMounted, true);
+  assert.equal(meta.instruments.newDynamicCanvasCount, 3, 'must create exactly 3 new dynamic canvases (max 3)');
+  assert.equal(detail.instruments.meshes.length, 4, 'must mount only round tach + center + left + right (no overhead id3)');
+  assert.equal(meta.instruments.centerScreen.gateReason, 'accepted-verified-wide');
+  assert.equal(meta.instruments.leftCluster.gateReason, 'accepted-side-left');
+  assert.equal(meta.instruments.rightCluster.gateReason, 'accepted-side-right');
+  assert.ok(meta.instruments.leftCluster.normal[0] > 0.25 && meta.instruments.leftCluster.normal[2] > 0.85, 'left cluster must angle toward driver (+X/+Z)');
+  assert.ok(meta.instruments.rightCluster.normal[0] < -0.25 && meta.instruments.rightCluster.normal[2] > 0.85, 'right cluster must angle toward driver (-X/+Z)');
+  assert.ok(created.length === 8, 'expected 4 static + 4 dynamic canvases total, got ' + created.length);
+
+  // Confirm overhead id3 component is never accepted by either gate.
+  const id3Center = meta.instruments.centerScreenComponents.find(c => c.id === 3);
+  const id3Side = meta.instruments.sideClusterComponents.find(c => c.id === 3);
+  if (id3Center) assert.equal(id3Center.ok, false, 'overhead id3 must be rejected by center gate');
+  if (id3Side) assert.equal(id3Side.ok, false, 'overhead id3 must be rejected by side gate');
 
   const gInfo = meta.instruments.gauge;
   assert.equal(gInfo.coverMesh, 'body_gauge_cover');
@@ -356,6 +516,60 @@ await test('actual V5 GLB: round gauge mounts in front of body_gauge_cover with 
   assert.ok(checkedFaceVerts >= 6, 'expected cover vertices behind gauge face');
   assert.ok(minGap > 0.0005, 'gauge must clear all cover face vertices (no clipping), minGap=' + minGap);
 
+  // Confirm each screen-cover display (center id2, left id1, right id0) respects
+  // real depth occlusion, exact projected plane bounds, UVs in [0,1], and clears
+  // every vertex of its own connected component with zero clipping.
+  const screenCoverMesh = detail.root.getObjectByName('body_screen_cover');
+  assert.ok(screenCoverMesh, 'body_screen_cover must exist on V5 GLB');
+  const [spX, spY, spZ] = PORSCHE_PREVIEW_ASSET.steeringPivot;
+  const [oeX, oeY, oeZ] = PORSCHE_PREVIEW_ASSET.cockpitEyeOffset;
+  const eyeInBodyHost = new T.Vector3(spX + oeX, spY + oeY, spZ + oeZ);
+  modelHost.parent.localToWorld(eyeInBodyHost);
+  detail.body.group.worldToLocal(eyeInBodyHost);
+  const bodyToHostInv = detail.body.group.matrixWorld.clone().invert();
+  const v5ScreenComps = extractConnectedComponents(screenCoverMesh, bodyToHostInv, eyeInBodyHost);
+
+  const extraPanels = [
+    ['porsche-instrument-center-screen', meta.instruments.centerScreen],
+    ['porsche-instrument-left-cluster', meta.instruments.leftCluster],
+    ['porsche-instrument-right-cluster', meta.instruments.rightCluster],
+  ];
+  const extraMeshes = [];
+  for (const [meshName, info] of extraPanels) {
+    const panelMesh = detail.root.getObjectByName(meshName);
+    assert.ok(panelMesh, 'missing mounted display ' + meshName);
+    assert.equal(isDescendantOf(detail.body.group, panelMesh), true, meshName + ' must attach to suspension rig');
+    assert.equal(panelMesh.material.depthTest, true, meshName + ' must obey real depth occlusion');
+    assert.equal(panelMesh.material.depthWrite, true, meshName + ' must write depth');
+    assert.equal(panelMesh.material.side, T.FrontSide, meshName + ' must render FrontSide only');
+
+    // Local projected plane geometry invariants: z === 0, UV in [0, 1].
+    const pPos = panelMesh.geometry.attributes.position;
+    const pUv = panelMesh.geometry.attributes.uv;
+    assert.ok(pPos && pPos.count >= 3 && pPos.count % 3 === 0, meshName + ' invalid projected geometry');
+    assert.ok(pUv && pUv.count === pPos.count, meshName + ' invalid UVs');
+    for (let i = 0; i < pPos.count; i++) {
+      assert.ok(Math.abs(pPos.getZ(i)) < 1e-6, meshName + ' local vertex not planar');
+      const u = pUv.getX(i), vv = pUv.getY(i);
+      assert.ok(u >= -1e-6 && u <= 1 + 1e-6 && vv >= -1e-6 && vv <= 1 + 1e-6, meshName + ' UV out of [0,1]');
+    }
+
+    // Zero clipping against every vertex of its matched physical component.
+    const comp = v5ScreenComps.find(c => c.id === info.componentId);
+    assert.ok(comp && comp.points.length >= 3, 'matched component missing for ' + meshName);
+    const panelWorldPos = panelMesh.getWorldPosition(new T.Vector3());
+    const panelWorldQ = panelMesh.getWorldQuaternion(new T.Quaternion());
+    const panelNormalWorld = new T.Vector3(0, 0, 1).applyQuaternion(panelWorldQ).normalize();
+    let panelMinGap = Infinity;
+    for (const pt of comp.points) {
+      const wp = pt.clone().applyMatrix4(detail.body.group.matrixWorld);
+      const signedFront = -wp.sub(panelWorldPos).dot(panelNormalWorld);
+      if (signedFront < panelMinGap) panelMinGap = signedFront;
+    }
+    assert.ok(panelMinGap > 0.0005, `${meshName} clipped its cover component, minGap=${panelMinGap}`);
+    extraMeshes.push([meshName, panelMesh]);
+  }
+
   // Confirm gauge sits inside cockpit camera forward frustum.
   const sim = { x: 0, z: -100, y: 0, heading: 0, roadPitch: 0, roadRoll: 0 };
   const camPose = computePorscheCockpitCamera(detail.cockpitSeatLocal, sim);
@@ -374,6 +588,7 @@ await test('actual V5 GLB: round gauge mounts in front of body_gauge_cover with 
 
   // Independent world-matrix checks: neutral, front steer, return to neutral, wheel spin, suspension spring.
   const bodyToGaugeRef = bodyNode.matrixWorld.clone().invert().multiply(gaugeMesh.matrixWorld.clone());
+  const bodyToPanelsRef = extraMeshes.map(([n, m]) => [n, m, bodyNode.matrixWorld.clone().invert().multiply(m.matrixWorld.clone())]);
 
   // 1) Neutral update keeps body, wheels and all 4 hubs exact.
   updatePorschePreviewInstance(detail, { speed: 0, steer: 0, dt: 0, suspensionActive: false });
@@ -425,18 +640,23 @@ await test('actual V5 GLB: round gauge mounts in front of body_gauge_cover with 
   assert.ok(maxMatrixDiff(bodyNode.matrixWorld, ref.bodyWorld) > 1e-3, 'body did not move under suspension pitch/roll');
   const bodyToGaugeSpring = bodyNode.matrixWorld.clone().invert().multiply(gaugeMesh.matrixWorld.clone());
   assert.ok(maxMatrixDiff(bodyToGaugeSpring, bodyToGaugeRef) < 1e-6, 'gauge relative matrix drifted from body under suspension');
+  for (const [n, m, refMat] of bodyToPanelsRef) {
+    const curMat = bodyNode.matrixWorld.clone().invert().multiply(m.matrixWorld.clone());
+    assert.ok(maxMatrixDiff(curMat, refMat) < 1e-6, n + ' relative matrix drifted from body under suspension');
+  }
   assertAllHubsAtRef(detail, ref, 'suspension spring');
   const afterDist = gaugeMesh.getWorldPosition(new T.Vector3()).distanceTo(coverMesh.getWorldPosition(new T.Vector3()));
   assert.ok(Math.abs(afterDist - beforeDist) < 1e-6, 'gauge drifted from cover under suspension pitch/roll');
 
   // Print diagnostic summary of actual V5 screen cover components for root review.
   console.log('  V5 gauge:', JSON.stringify(gInfo));
-  console.log('  V5 centerScreenMounted:', meta.instruments.centerScreenMounted, 'reason:', meta.instruments.centerScreenReason);
-  console.log('  V5 screenCover components:', JSON.stringify(meta.instruments.centerScreenComponents));
-  if (meta.instruments.centerScreen) {
-    assert.ok(meta.instruments.centerScreen.center[1] <= CENTER_SCREEN_GATE.maxCenterY);
-    assert.ok(meta.instruments.centerScreen.normal[2] >= CENTER_SCREEN_GATE.minNormalZ);
-  }
+  console.log('  V5 centerScreen:', JSON.stringify(meta.instruments.centerScreen));
+  console.log('  V5 leftCluster:', JSON.stringify(meta.instruments.leftCluster));
+  console.log('  V5 rightCluster:', JSON.stringify(meta.instruments.rightCluster));
+  console.log('  V5 centerScreenComponents:', JSON.stringify(meta.instruments.centerScreenComponents));
+  console.log('  V5 sideClusterComponents:', JSON.stringify(meta.instruments.sideClusterComponents));
+  assert.ok(meta.instruments.centerScreen.center[1] <= CENTER_SCREEN_GATE.maxCenterY);
+  assert.ok(meta.instruments.centerScreen.normal[2] >= CENTER_SCREEN_GATE.minNormalZ);
 
   // Disposal releases every owned texture/material/geometry without touching shared GLB geometry.
   let sharedDisposed = 0;
@@ -456,6 +676,13 @@ await test('actual V5 GLB: round gauge mounts in front of body_gauge_cover with 
   assert.equal(disposedTex, ownedCounts.tex);
   assert.equal(sharedDisposed, 0);
   assert.equal(gaugeMesh.parent, null);
+  for (const [, m] of extraMeshes) assert.equal(m.parent, null);
+  assert.equal(detail.instruments.screen.staticCanvas, null);
+  assert.equal(detail.instruments.screen.dynamicCanvas, null);
+  assert.equal(detail.instruments.leftCluster.staticCanvas, null);
+  assert.equal(detail.instruments.leftCluster.dynamicCanvas, null);
+  assert.equal(detail.instruments.rightCluster.staticCanvas, null);
+  assert.equal(detail.instruments.rightCluster.dynamicCanvas, null);
 });
 
 function makeSyntheticHubAsset({
@@ -603,29 +830,41 @@ await test('hub separation fails closed for unexpected/synthetic geometry and pr
   }
 });
 
-await test('live telemetry sync (73.6 km/h, R, N, apex Powertrain gears), capped upload rate, zero allocs and night dimming', async () => {
+await test('live telemetry sync across all 4 displays, no fake data, capped upload rate, zero allocs and night dimming', async () => {
   const asset = await loadRealPorscheAsset();
-  const { factory } = makeMockCanvasFactory();
+  const { factory, created } = makeMockCanvasFactory();
   const apexDef = CAR_TYPES.find(c => c.id === 'apex');
   const apexCar = createCar('apex', apexDef.color);
   const detail = buildPorschePreviewInstance(apexCar, asset, { canvasFactory: factory });
   detail.root.visible = true;
 
-  const gaugeGeo = detail.instruments.ownedGeometries[0];
-  const gaugeMat = detail.instruments.ownedMaterials[0];
-  const gaugeTex = detail.instruments.ownedTextures[0];
+  const ownedGeoSnap = [...detail.instruments.ownedGeometries];
+  const ownedMatSnap = [...detail.instruments.ownedMaterials];
+  const ownedTexSnap = [...detail.instruments.ownedTextures];
   const gaugeCanvas = detail.instruments.gauge.dynamicCanvas;
+  const centerCanvas = detail.instruments.screen.dynamicCanvas;
+  const leftCanvas = detail.instruments.leftCluster.dynamicCanvas;
+  const rightCanvas = detail.instruments.rightCluster.dynamicCanvas;
   const pt = new Powertrain(apexDef, 0);
 
-  // Hidden / non-High stays invisible and performs zero canvas uploads.
+  // Hidden / non-High stays invisible and performs zero canvas uploads on any panel.
   const basePaints = detail.instruments.paintCount;
+  const baseScreenPaints = detail.instruments.screenPaintCount;
+  const baseLeftPaints = detail.instruments.leftClusterPaintCount;
+  const baseRightPaints = detail.instruments.rightClusterPaintCount;
   updatePorschePreviewInstruments(detail, { speed: 20, gear: 3, rpm: 4000, active: false, quality: 'high' });
   assert.equal(detail.instruments.paintCount, basePaints);
+  assert.equal(detail.instruments.screenPaintCount, baseScreenPaints);
+  assert.equal(detail.instruments.leftClusterPaintCount, baseLeftPaints);
+  assert.equal(detail.instruments.rightClusterPaintCount, baseRightPaints);
   assert.equal(getPorschePreviewPaintedReadout(detail), null);
   assert.equal(detail.instruments.meshes.every(m => !m.visible), true);
 
   updatePorschePreviewInstruments(detail, { speed: 20, gear: 3, rpm: 4000, active: true, quality: 'low' });
   assert.equal(detail.instruments.paintCount, basePaints);
+  assert.equal(detail.instruments.screenPaintCount, baseScreenPaints);
+  assert.equal(detail.instruments.leftClusterPaintCount, baseLeftPaints);
+  assert.equal(detail.instruments.rightClusterPaintCount, baseRightPaints);
   assert.equal(detail.instruments.meshes.every(m => !m.visible), true);
 
   // Entering active High cockpit paints immediately with exact 73.6 -> 74 km/h telemetry.
@@ -638,6 +877,10 @@ await test('live telemetry sync (73.6 km/h, R, N, apex Powertrain gears), capped
     rpm: tx74.rpm,
     redline: tx74.redline,
     shifting: tx74.shifting,
+    throttle: 0.65,
+    distance: 1420,
+    driveMode: 'freeroam',
+    weatherLabel: 'Clear',
     phase: 0.5,
     dt: 1 / 60,
     active: true,
@@ -651,40 +894,79 @@ await test('live telemetry sync (73.6 km/h, R, N, apex Powertrain gears), capped
   assert.equal(painted74.rpmSource, 'supplied');
   assert.ok(gaugeCanvas.texts.some(t => t.text === '74'), 'gauge must render live 74 km/h');
   assert.ok(gaugeCanvas.texts.some(t => t.text === String(tx74.gear)), 'gauge must render live gear ' + tx74.gear);
+  assert.ok(centerCanvas.texts.some(t => t.text === '74'), 'center must render live 74 km/h');
+  assert.ok(centerCanvas.texts.some(t => t.text === String(tx74.gear)), 'center must render live gear');
+  assert.ok(centerCanvas.texts.some(t => t.text === String(Math.round(tx74.rpm))), 'center must render live RPM');
+  assert.ok(centerCanvas.texts.some(t => t.text === 'FREE ROAM'), 'center must render real drive mode');
+  assert.ok(centerCanvas.texts.some(t => t.text === 'CLEAR'), 'center must render real weather label');
+  assert.ok(centerCanvas.texts.some(t => t.text === '1.42 KM'), 'center must render real trip km');
+  assert.ok(leftCanvas.texts.some(t => t.text === '74'), 'left cluster must render live 74 km/h');
+  assert.ok(leftCanvas.texts.some(t => t.text === '65%'), 'left cluster must render real throttle %');
+  assert.ok(rightCanvas.texts.some(t => t.text === String(Math.round(tx74.rpm))), 'right cluster must render live RPM');
+  assert.ok(rightCanvas.texts.some(t => t.text === String(tx74.gear)), 'right cluster must render live gear');
+  assert.ok(rightCanvas.texts.some(t => t.text === 'FREE ROAM'), 'right cluster must render real drive mode');
+  assert.ok(rightCanvas.texts.some(t => t.text === '1.42 KM'), 'right cluster must render real trip km');
   assert.equal(detail.instruments.meshes.every(m => m.visible), true);
 
-  // Unchanged telemetry produces zero extra canvas redraws or texture uploads.
+  // Confirm zero fake fuel/temp/GPS/map telemetry anywhere on any painted canvas.
+  const forbiddenRe = /\b(FUEL|OIL|TEMP|COOLANT|PSI|TPMS|BOOST|GPS|MAP|NAV|ETA|CLOCK|LAP|VOLT|BATT)\b/i;
+  for (const c of created) {
+    for (const item of c.texts) {
+      assert.ok(!forbiddenRe.test(item.text), 'forbidden fake telemetry label rendered: ' + item.text);
+    }
+  }
+
+  // Unchanged telemetry produces zero extra canvas redraws or texture uploads across all 4 panels.
   const paintsAfter74 = detail.instruments.paintCount;
+  const screenAfter74 = detail.instruments.screenPaintCount;
+  const leftAfter74 = detail.instruments.leftClusterPaintCount;
+  const rightAfter74 = detail.instruments.rightClusterPaintCount;
   for (let i = 0; i < 60; i++) {
     updatePorschePreviewInstruments(detail, {
       speed: targetMs,
       gear: tx74.gear,
       rpm: tx74.rpm,
       redline: tx74.redline,
+      throttle: 0.65,
+      distance: 1420,
+      driveMode: 'freeroam',
+      weatherLabel: 'Clear',
       phase: 0.5,
       dt: 1 / 60,
       active: true,
       quality: 'high',
     });
   }
-  assert.equal(detail.instruments.paintCount, paintsAfter74, 'stationary reading must not re-upload');
+  assert.equal(detail.instruments.paintCount, paintsAfter74, 'stationary gauge must not re-upload');
+  assert.equal(detail.instruments.screenPaintCount, screenAfter74, 'stationary center screen must not re-upload');
+  assert.equal(detail.instruments.leftClusterPaintCount, leftAfter74, 'stationary left cluster must not re-upload');
+  assert.equal(detail.instruments.rightClusterPaintCount, rightAfter74, 'stationary right cluster must not re-upload');
 
   // Reverse and neutral readouts match HUD semantics.
   updatePorschePreviewInstruments(detail, { speed: 2.5, gear: 'R', rpm: 1400, dt: 0.1, forceDisplay: true, active: true, quality: 'high' });
   assert.equal(getPorschePreviewPaintedReadout(detail).gear, 'R');
   assert.ok(gaugeCanvas.texts.some(t => t.text === 'R'));
+  assert.ok(centerCanvas.texts.some(t => t.text === 'R'));
+  assert.ok(rightCanvas.texts.some(t => t.text === 'R'));
   updatePorschePreviewInstruments(detail, { speed: 0, gear: 'N', rpm: POWERTRAIN_PROFILES.apex.idle, dt: 0.1, forceDisplay: true, active: true, quality: 'high' });
   assert.equal(getPorschePreviewPaintedReadout(detail).gear, 'N');
   assert.equal(getPorschePreviewPaintedReadout(detail).kmh, 0);
 
-  // 2 seconds of accelerating 60 fps ticks: upload rate capped <= 15/s, zero object reallocations.
+  // 2 seconds of accelerating 60 fps ticks: upload rate capped <= 15/s per panel, zero reallocations.
   pt.reset(apexDef, 0);
   let v = 0;
+  let dist = 0;
+  let lastGas = 1;
   const startPaints = detail.instruments.paintCount;
+  const startScreenPaints = detail.instruments.screenPaintCount;
+  const startLeftPaints = detail.instruments.leftClusterPaintCount;
+  const startRightPaints = detail.instruments.rightClusterPaintCount;
   const gearsSeen = new Set();
   for (let f = 0; f < 120; f++) {
     const gas = pt.beginStep(apexDef, v, 1, 0, 1 / 60);
+    lastGas = gas;
     v = stepSpeed(apexDef, v, gas, 0, 1 / 60);
+    dist += v / 60;
     const tx = pt.telemetry(v);
     updatePorschePreviewInstruments(detail, {
       speed: v,
@@ -692,6 +974,10 @@ await test('live telemetry sync (73.6 km/h, R, N, apex Powertrain gears), capped
       rpm: tx.rpm,
       redline: tx.redline,
       shifting: tx.shifting,
+      throttle: gas,
+      distance: dist,
+      driveMode: 'freeroam',
+      weatherLabel: 'Clear',
       phase: 0.5,
       dt: 1 / 60,
       active: true,
@@ -700,20 +986,55 @@ await test('live telemetry sync (73.6 km/h, R, N, apex Powertrain gears), capped
     gearsSeen.add(getPorschePreviewPaintedReadout(detail).gear);
   }
   const uploads2s = detail.instruments.paintCount - startPaints;
-  assert.ok(uploads2s > 0 && uploads2s <= 30, '2s upload cap exceeded or idle: ' + uploads2s);
+  const screenUploads2s = detail.instruments.screenPaintCount - startScreenPaints;
+  const leftUploads2s = detail.instruments.leftClusterPaintCount - startLeftPaints;
+  const rightUploads2s = detail.instruments.rightClusterPaintCount - startRightPaints;
+  assert.ok(uploads2s > 0 && uploads2s <= 30, '2s gauge upload cap exceeded or idle: ' + uploads2s);
+  assert.ok(screenUploads2s > 0 && screenUploads2s <= 30, '2s center screen upload cap exceeded or idle: ' + screenUploads2s);
+  assert.ok(leftUploads2s > 0 && leftUploads2s <= 30, '2s left cluster upload cap exceeded or idle: ' + leftUploads2s);
+  assert.ok(rightUploads2s > 0 && rightUploads2s <= 30, '2s right cluster upload cap exceeded or idle: ' + rightUploads2s);
   assert.ok(gearsSeen.size >= 2, 'expected real gear progression during acceleration, got ' + [...gearsSeen]);
-  assert.equal(detail.instruments.ownedGeometries[0], gaugeGeo, 'no geometry reallocation');
-  assert.equal(detail.instruments.ownedMaterials[0], gaugeMat, 'no material reallocation');
-  assert.equal(detail.instruments.ownedTextures[0], gaugeTex, 'no texture reallocation');
+  for (let i = 0; i < ownedGeoSnap.length; i++) {
+    assert.equal(detail.instruments.ownedGeometries[i], ownedGeoSnap[i], 'no geometry reallocation');
+    assert.equal(detail.instruments.ownedMaterials[i], ownedMatSnap[i], 'no material reallocation');
+    assert.equal(detail.instruments.ownedTextures[i], ownedTexSnap[i], 'no texture reallocation');
+  }
 
-  // Night backlight adaptation smoothly dims material without redrawing canvas.
-  const dayGain = gaugeMat.color.r;
+  // Night backlight adaptation smoothly dims ALL 4 materials without redrawing any canvas.
+  // First settle identical telemetry once so the final frame's stamps are all up to date.
+  const finalTx = pt.telemetry(v);
+  updatePorschePreviewInstruments(detail, {
+    speed: v,
+    gear: finalTx.gear,
+    rpm: finalTx.rpm,
+    redline: finalTx.redline,
+    shifting: finalTx.shifting,
+    throttle: lastGas,
+    distance: dist,
+    driveMode: 'freeroam',
+    weatherLabel: 'Clear',
+    phase: 0.5,
+    dt: 1 / 60,
+    forceDisplay: true,
+    active: true,
+    quality: 'high',
+  });
+  const dayGains = ownedMatSnap.map(m => m.color.r);
   const paintsBeforeNight = detail.instruments.paintCount;
+  const screenBeforeNight = detail.instruments.screenPaintCount;
+  const leftBeforeNight = detail.instruments.leftClusterPaintCount;
+  const rightBeforeNight = detail.instruments.rightClusterPaintCount;
   for (let i = 0; i < 60; i++) {
     updatePorschePreviewInstruments(detail, {
       speed: v,
-      gear: pt.telemetry(v).gear,
-      rpm: pt.telemetry(v).rpm,
+      gear: finalTx.gear,
+      rpm: finalTx.rpm,
+      redline: finalTx.redline,
+      shifting: finalTx.shifting,
+      throttle: lastGas,
+      distance: dist,
+      driveMode: 'freeroam',
+      weatherLabel: 'Clear',
       phase: 0.93,
       atmosphereNight: 1,
       dt: 1 / 60,
@@ -721,8 +1042,13 @@ await test('live telemetry sync (73.6 km/h, R, N, apex Powertrain gears), capped
       quality: 'high',
     });
   }
-  assert.ok(gaugeMat.color.r < dayGain - 0.1, 'night mode must dim backlight gently');
-  assert.equal(detail.instruments.paintCount, paintsBeforeNight, 'backlight change must not trigger canvas redraw');
+  for (let i = 0; i < ownedMatSnap.length; i++) {
+    assert.ok(ownedMatSnap[i].color.r < dayGains[i] - 0.1, `night mode must dim material[${i}] backlight gently`);
+  }
+  assert.equal(detail.instruments.paintCount, paintsBeforeNight, 'backlight change must not redraw gauge');
+  assert.equal(detail.instruments.screenPaintCount, screenBeforeNight, 'backlight change must not redraw center screen');
+  assert.equal(detail.instruments.leftClusterPaintCount, leftBeforeNight, 'backlight change must not redraw left cluster');
+  assert.equal(detail.instruments.rightClusterPaintCount, rightBeforeNight, 'backlight change must not redraw right cluster');
 
   disposePorschePreviewInstance(detail);
   assert.equal(getPorschePaintedReadout(detail.instruments), null);

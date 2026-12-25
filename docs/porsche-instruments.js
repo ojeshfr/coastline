@@ -4,10 +4,14 @@
  *
  * Mounts directly onto the measured native V5 cover geometry:
  * - Round tachometer/speed/gear gauge on `body_gauge_cover` (`mat_cab_gauge_cover`)
- * - Optional restrained central telemetry display on a safe connected component
+ * - Restrained central wide telemetry display on the verified `id2` component
  *   of `body_screen_cover` (`mat_cab_screen_cover`), strictly below driver eye level.
+ * - Independent angled side wing clusters (`id1` left, `id0` right) on
+ *   `body_screen_cover`, matching exact projected component bounds.
  *
- * No external assets, fonts, network requests, or fake telemetry.
+ * Maximum 3 new dynamic canvases/draws beyond the V44 round gauge (center, left,
+ * right), reusing static artwork canvases with bounded 14 Hz texture updates.
+ * No external assets, fonts, network requests, or fake telemetry (no fuel/temp/GPS/map).
  * Reuses authoritative simulation speed / Powertrain telemetry via cockpitReadout('apex').
  * Never modifies shared GLB material atlases or maps.
  */
@@ -20,10 +24,18 @@ const START_ANGLE = (140 * Math.PI) / 180;
 const SWEEP_ANGLE = (260 * Math.PI) / 180;
 const GAUGE_RES = 512;
 const SCREEN_MAX_W = 512;
+const SIDE_MAX_W = 320;
 const UPLOAD_HZ_HIGH = 14;
+const MAX_NEW_DYNAMIC_CANVASES = 3;
 const FRONT_OFFSET_M = 0.0018;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const FALLBACK_REF_X = new THREE.Vector3(1, 0, 0);
+const DRIVE_MODE_LABELS = Object.freeze({
+  freeroam: 'FREE ROAM',
+  drift: 'SPORT DRIFT',
+  manual: 'MANUAL',
+  assisted: 'ASSISTED',
+});
 
 // Existing Coastline apex visual palette (matches cockpit-instruments.js & style.css).
 const PALETTE = Object.freeze({
@@ -76,6 +88,50 @@ export const CENTER_SCREEN_GATE = Object.freeze({
   maxThickness: 0.032,
   minNormalZ: 0.60,
   minTriangles: 2,
+});
+
+// Narrow verified exception strictly for the measured V5 Porsche 992 Turbo S
+// wide central dash display in body-suspension space (id2, 9 tris, aspect ~3.04).
+// Leaves CENTER_SCREEN_GATE strictly unchanged for all other components.
+export const VERIFIED_CENTER_SCREEN_EXCEPTION = Object.freeze({
+  triangles: 9,
+  center: Object.freeze([0.0477, 0.2952, -0.4305]),
+  centerTolerance: 0.015,
+  size: Object.freeze([0.3396, 0.1115, 0.0103]),
+  sizeTolerance: 0.012,
+  normal: Object.freeze([0.0106, 0.0517, 0.9986]),
+  minNormalDot: 0.985,
+  maxThickness: 0.012,
+  minAspect: 2.9,
+  maxAspect: 3.15,
+});
+
+// Strict verified envelope for the two independent angled side wing clusters
+// flanking the central round tachometer in body-suspension space (id1 left,
+// id0 right, 35 tris each, thickness ~0.0001).
+export const SIDE_CLUSTER_GATE = Object.freeze({
+  triangles: 35,
+  centerTolerance: 0.015,
+  size: Object.freeze([0.1849, 0.1225, 0.0699]),
+  sizeTolerance: 0.012,
+  minNormalDot: 0.98,
+  maxThickness: 0.004,
+  minNormalZ: 0.85,
+  minCenterY: 0.62,
+  maxCenterY: 0.96,
+  maxTopY: 0.985,
+  left: Object.freeze({
+    side: 'left',
+    meshName: 'porsche-instrument-left-cluster',
+    center: Object.freeze([-0.4665, 0.3351, -0.4457]),
+    normal: Object.freeze([0.3182, 0.0991, 0.9428]),
+  }),
+  right: Object.freeze({
+    side: 'right',
+    meshName: 'porsche-instrument-right-cluster',
+    center: Object.freeze([-0.2134, 0.3351, -0.4457]),
+    normal: Object.freeze([-0.3182, 0.0991, 0.9428]),
+  }),
 });
 
 export const GAUGE_GATE = Object.freeze({
@@ -298,6 +354,10 @@ export function fitPlaneFromPoints(points, eyePos = null, { fallbackNormal = new
     quaternion,
     uSpan,
     vSpan,
+    minU: minU - centerU,
+    maxU: maxU - centerU,
+    minV: minV - centerV,
+    maxV: maxV - centerV,
     minD,
     maxD,
     p90D: p90,
@@ -400,7 +460,7 @@ export function extractConnectedComponents(mesh, toHostMatrix, eyePos = null) {
     const r = find(i);
     let g = groups.get(r);
     if (!g) {
-      g = { points: [], triangles: 0, box: new THREE.Box3() };
+      g = { points: [], tris: [], triangles: 0, box: new THREE.Box3() };
       groups.set(r, g);
     }
     g.points.push(weldedPoints[i]);
@@ -409,7 +469,17 @@ export function extractConnectedComponents(mesh, toHostMatrix, eyePos = null) {
   for (let t = 0; t < triCount; t++) {
     if (triRoots[t] < 0) continue;
     const g = groups.get(find(triRoots[t]));
-    if (g) g.triangles++;
+    if (!g) continue;
+    const i0 = index ? index.getX(t * 3) : t * 3;
+    const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+    const w0 = vertToWelded[i0];
+    const w1 = vertToWelded[i1];
+    const w2 = vertToWelded[i2];
+    if (w0 >= 0 && w1 >= 0 && w2 >= 0) {
+      g.tris.push([weldedPoints[w0], weldedPoints[w1], weldedPoints[w2]]);
+    }
+    g.triangles++;
   }
 
   const components = [];
@@ -427,13 +497,35 @@ export function extractConnectedComponents(mesh, toHostMatrix, eyePos = null) {
       size,
       center,
       fit,
+      points: g.points,
+      tris: g.tris,
     });
   }
   components.sort((a, b) => b.triangles - a.triangles || b.size.x * b.size.y - a.size.x * a.size.y);
   return components;
 }
 
-function classifyCenterScreenComponent(comp, vehicleCenter = new THREE.Vector3()) {
+function withinVecTol(v, target, tol) {
+  return (
+    Math.abs(v.x - target[0]) <= tol &&
+    Math.abs(v.y - target[1]) <= tol &&
+    Math.abs(v.z - target[2]) <= tol
+  );
+}
+
+function matchesVerifiedCenterException(comp, aspect, isBodySuspension) {
+  if (!isBodySuspension || !comp?.fit) return false;
+  const ex = VERIFIED_CENTER_SCREEN_EXCEPTION;
+  if (comp.triangles !== ex.triangles) return false;
+  if (!(aspect > ex.minAspect && aspect <= ex.maxAspect)) return false;
+  if (comp.fit.thickness > ex.maxThickness) return false;
+  if (!withinVecTol(comp.center, ex.center, ex.centerTolerance)) return false;
+  if (!withinVecTol(comp.size, ex.size, ex.sizeTolerance)) return false;
+  const expectedNormal = new THREE.Vector3(ex.normal[0], ex.normal[1], ex.normal[2]).normalize();
+  return comp.fit.normal.dot(expectedNormal) >= ex.minNormalDot;
+}
+
+function classifyCenterScreenComponent(comp, vehicleCenter = new THREE.Vector3(), { isBodySuspension = false } = {}) {
   const g = CENTER_SCREEN_GATE;
   const relX = comp.center.x - vehicleCenter.x;
   const relY = comp.center.y - vehicleCenter.y;
@@ -455,9 +547,142 @@ function classifyCenterScreenComponent(comp, vehicleCenter = new THREE.Vector3()
   if (w < g.minWidth || w > g.maxWidth) return { ok: false, reason: 'width-out-of-range' };
   if (h < g.minHeight || h > g.maxHeight) return { ok: false, reason: 'height-out-of-range' };
   const aspect = w / Math.max(1e-6, h);
-  if (aspect < g.minAspect || aspect > g.maxAspect) return { ok: false, reason: 'aspect-out-of-range' };
+  if (aspect < g.minAspect || aspect > g.maxAspect) {
+    if (matchesVerifiedCenterException(comp, aspect, isBodySuspension)) {
+      return { ok: true, reason: 'accepted-verified-wide', width: w, height: h, aspect };
+    }
+    return { ok: false, reason: 'aspect-out-of-range' };
+  }
 
   return { ok: true, reason: 'accepted', width: w, height: h, aspect };
+}
+
+function classifySideClusterComponent(comp, vehicleCenter = new THREE.Vector3(), { isBodySuspension = false } = {}) {
+  const g = SIDE_CLUSTER_GATE;
+  const relY = comp.center.y - vehicleCenter.y;
+  const topY = comp.box.max.y - vehicleCenter.y;
+
+  if (!comp.fit) return { ok: false, reason: 'plane-fit-failed' };
+  if (relY > g.maxCenterY || topY > g.maxTopY) return { ok: false, reason: 'overhead-or-eye-level' };
+  if (relY < g.minCenterY) return { ok: false, reason: 'below-dashboard' };
+  if (!isBodySuspension) return { ok: false, reason: 'not-body-suspension' };
+  if (comp.triangles !== g.triangles) return { ok: false, reason: 'tri-count-mismatch' };
+  if (comp.fit.thickness > g.maxThickness) return { ok: false, reason: 'non-planar' };
+  if (comp.fit.normal.z < g.minNormalZ) return { ok: false, reason: 'normal-not-driver-facing' };
+  if (!withinVecTol(comp.size, g.size, g.sizeTolerance)) return { ok: false, reason: 'size-mismatch' };
+
+  for (const spec of [g.left, g.right]) {
+    if (!withinVecTol(comp.center, spec.center, g.centerTolerance)) continue;
+    const expectedNormal = new THREE.Vector3(spec.normal[0], spec.normal[1], spec.normal[2]).normalize();
+    const dot = comp.fit.normal.dot(expectedNormal);
+    if (dot < g.minNormalDot) {
+      return { ok: false, reason: 'angle-mismatch' };
+    }
+    return {
+      ok: true,
+      reason: `accepted-side-${spec.side}`,
+      side: spec.side,
+      meshName: spec.meshName,
+      width: comp.fit.uSpan,
+      height: comp.fit.vSpan,
+      aspect: comp.fit.uSpan / Math.max(1e-6, comp.fit.vSpan),
+      normalDot: dot,
+    };
+  }
+  return { ok: false, reason: 'center-mismatch' };
+}
+
+/**
+ * Project a connected component's actual planar triangles onto its fitted
+ * display plane in local (u, v, 0) coordinates with normalized UVs in [0, 1].
+ * Preserves curved/cutout silhouettes, ensures driver-facing CCW winding,
+ * skips perpendicular bevel walls and deduplicates front/back pairs.
+ */
+function buildPlanarComponentGeometry(comp, fit) {
+  if (!Array.isArray(comp?.tris) || !comp.tris.length || !fit) return null;
+  const uSpan = fit.uSpan;
+  const vSpan = fit.vSpan;
+  if (!Number.isFinite(uSpan) || !Number.isFinite(vSpan) || uSpan < 1e-4 || vSpan < 1e-4) {
+    return null;
+  }
+
+  const r0 = new THREE.Vector3();
+  const r1 = new THREE.Vector3();
+  const r2 = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const tn = new THREE.Vector3();
+  const candidates = [];
+
+  for (const tri of comp.tris) {
+    const [p0, p1, p2] = tri;
+    if (!p0 || !p1 || !p2) continue;
+    e1.subVectors(p1, p0);
+    e2.subVectors(p2, p0);
+    tn.crossVectors(e1, e2);
+    const len = tn.length();
+    if (len < 1e-10) continue;
+    tn.divideScalar(len);
+    if (Math.abs(tn.dot(fit.normal)) < 0.35) continue;
+
+    r0.subVectors(p0, fit.center);
+    r1.subVectors(p1, fit.center);
+    r2.subVectors(p2, fit.center);
+    let u0 = r0.dot(fit.right), v0 = r0.dot(fit.up), d0 = r0.dot(fit.normal);
+    let u1 = r1.dot(fit.right), v1 = r1.dot(fit.up), d1 = r1.dot(fit.normal);
+    let u2 = r2.dot(fit.right), v2 = r2.dot(fit.up), d2 = r2.dot(fit.normal);
+    const cross = (u1 - u0) * (v2 - v0) - (v1 - v0) * (u2 - u0);
+    if (Math.abs(cross) < 1e-8) continue;
+
+    // Enforce CCW front-facing winding toward +Z (driver eye).
+    if (cross < 0) {
+      const tu = u1; u1 = u2; u2 = tu;
+      const tv = v1; v1 = v2; v2 = tv;
+      const td = d1; d1 = d2; d2 = td;
+    }
+
+    candidates.push({
+      u0, v0, u1, v1, u2, v2,
+      avgD: (d0 + d1 + d2) / 3,
+      cu: (u0 + u1 + u2) / 3,
+      cv: (v0 + v1 + v2) / 3,
+      areaKey: Math.round(Math.abs(cross) * 1e7),
+    });
+  }
+
+  if (!candidates.length) return null;
+  // Prefer driver-facing triangles first when deduplicating thin double-walled panes.
+  candidates.sort((a, b) => b.avgD - a.avgD);
+
+  const seen = new Set();
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const invU = 1 / uSpan;
+  const invV = 1 / vSpan;
+
+  for (const t of candidates) {
+    const key = `${Math.round(t.cu * 5000)},${Math.round(t.cv * 5000)},${t.areaKey}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    positions.push(t.u0, t.v0, 0, t.u1, t.v1, 0, t.u2, t.v2, 0);
+    normals.push(0, 0, 1, 0, 0, 1, 0, 0, 1);
+    uvs.push(
+      clamp(t.u0 * invU + 0.5, 0, 1), clamp(t.v0 * invV + 0.5, 0, 1),
+      clamp(t.u1 * invU + 0.5, 0, 1), clamp(t.v1 * invV + 0.5, 0, 1),
+      clamp(t.u2 * invU + 0.5, 0, 1), clamp(t.v2 * invV + 0.5, 0, 1),
+    );
+  }
+
+  if (!positions.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 function findCoverMesh(model, exactName, matName) {
@@ -709,54 +934,77 @@ function paintRoundGaugeDynamic(canvas, staticCanvas, readout, { redlineRpm = AP
   });
 }
 
-/** Paint static chrome for the restrained central dashboard telemetry display. */
+function formatDriveModeLabel(driveMode) {
+  return DRIVE_MODE_LABELS[String(driveMode || '').toLowerCase()] || '';
+}
+
+function addGlassSheen(ctx, x, y, rw, rh, r) {
+  const sheen = ctx.createLinearGradient(x, y, x + rw * 0.68, y + rh * 0.72);
+  sheen.addColorStop(0, 'rgba(220, 238, 240, 0.055)');
+  sheen.addColorStop(0.45, 'rgba(220, 238, 240, 0.015)');
+  sheen.addColorStop(1, 'rgba(220, 238, 240, 0)');
+  if (r > 0) {
+    roundedRect(ctx, x, y, rw, rh, r);
+    ctx.fillStyle = sheen;
+    ctx.fill();
+  } else {
+    ctx.fillStyle = sheen;
+    ctx.fillRect(x, y, rw, rh);
+  }
+}
+
+/**
+ * Paint static chrome for the restrained wide central dashboard display
+ * (native ~3:1 layout matching verified V5 id2 at 512 x ~168).
+ */
 function paintCenterScreenStatic(canvas) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Porsche center screen requires Canvas 2D');
   const w = canvas.width;
   const h = canvas.height;
   const sx = w / 512;
-  const sy = h / 256;
+  const sy = h / 168;
   const fs = Math.min(sx, sy);
 
   ctx.clearRect(0, 0, w, h);
 
-  // Dark matte automotive glass background.
+  // Dark matte automotive glass background spanning full projected plane.
   const bg = ctx.createLinearGradient(0, 0, 0, h);
   bg.addColorStop(0, '#131d21');
-  bg.addColorStop(1, '#091013');
-  roundedRect(ctx, 2 * sx, 2 * sy, w - 4 * sx, h - 4 * sy, 14 * fs);
+  bg.addColorStop(0.55, '#0c1316');
+  bg.addColorStop(1, '#080e11');
+  roundedRect(ctx, 2 * sx, 2 * sy, w - 4 * sx, h - 4 * sy, 12 * fs);
   ctx.fillStyle = bg;
   ctx.fill();
-  ctx.lineWidth = 2.5 * fs;
+  ctx.lineWidth = 2 * fs;
   ctx.strokeStyle = '#334549';
   ctx.stroke();
 
-  // Header strip divider.
+  // Subtle top bar hairline divider.
   ctx.beginPath();
-  ctx.moveTo(22 * sx, 44 * sy);
-  ctx.lineTo(w - 22 * sx, 44 * sy);
+  ctx.moveTo(18 * sx, 34 * sy);
+  ctx.lineTo(w - 18 * sx, 34 * sy);
   ctx.strokeStyle = PALETTE.panelLine;
-  ctx.lineWidth = 2 * fs;
+  ctx.lineWidth = 1.5 * fs;
   ctx.stroke();
 
-  drawText(ctx, 'DRIVE', 28 * sx, 26 * sy, {
-    size: Math.round(16 * fs),
+  drawText(ctx, 'COASTLINE', 22 * sx, 20 * sy, {
+    size: Math.round(13 * fs),
     weight: 700,
     color: PALETTE.accent,
     align: 'left',
     baseline: 'middle',
   });
 
-  // Left card: Speed
-  roundedRect(ctx, 22 * sx, 62 * sy, 190 * sx, 166 * sy, 10 * fs);
+  // Left card: Speed (km/h)
+  roundedRect(ctx, 18 * sx, 42 * sy, 160 * sx, 112 * sy, 9 * fs);
   ctx.fillStyle = PALETTE.panelFill;
   ctx.fill();
   ctx.lineWidth = 1.5 * fs;
   ctx.strokeStyle = PALETTE.panelLine;
   ctx.stroke();
-  drawText(ctx, 'SPEED · KM/H', 40 * sx, 84 * sy, {
-    size: Math.round(14 * fs),
+  drawText(ctx, 'SPEED · KM/H', 32 * sx, 59 * sy, {
+    size: Math.round(11 * fs),
     weight: 600,
     color: PALETTE.muted,
     align: 'left',
@@ -764,46 +1012,62 @@ function paintCenterScreenStatic(canvas) {
   });
 
   // Center card: Gear
-  roundedRect(ctx, 224 * sx, 62 * sy, 102 * sx, 166 * sy, 10 * fs);
+  roundedRect(ctx, 190 * sx, 42 * sy, 104 * sx, 112 * sy, 9 * fs);
   ctx.fillStyle = PALETTE.panelFill;
   ctx.fill();
   ctx.stroke();
-  drawText(ctx, 'GEAR', 275 * sx, 84 * sy, {
-    size: Math.round(14 * fs),
+  drawText(ctx, 'GEAR', 242 * sx, 59 * sy, {
+    size: Math.round(11 * fs),
     weight: 600,
     color: PALETTE.muted,
     baseline: 'middle',
   });
 
   // Right card: Engine RPM
-  roundedRect(ctx, 338 * sx, 62 * sy, 152 * sx, 166 * sy, 10 * fs);
+  roundedRect(ctx, 306 * sx, 42 * sy, 188 * sx, 112 * sy, 9 * fs);
   ctx.fillStyle = PALETTE.panelFill;
   ctx.fill();
   ctx.stroke();
-  drawText(ctx, 'RPM', 354 * sx, 84 * sy, {
-    size: Math.round(14 * fs),
+  drawText(ctx, 'ENGINE · RPM', 320 * sx, 59 * sy, {
+    size: Math.round(11 * fs),
     weight: 600,
     color: PALETTE.muted,
     align: 'left',
     baseline: 'middle',
   });
+
+  addGlassSheen(ctx, 3 * sx, 3 * sy, w - 6 * sx, h - 6 * sy, 11 * fs);
 }
 
-function paintCenterScreenDynamic(canvas, staticCanvas, readout, { redlineRpm = APEX_DISPLAY.defaultRedline, shifting = false, statusTag = '' } = {}) {
+function paintCenterScreenDynamic(canvas, staticCanvas, readout, {
+  redlineRpm = APEX_DISPLAY.defaultRedline,
+  shifting = false,
+  statusTag = '',
+  driveTag = '',
+  tripKm = null,
+} = {}) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const w = canvas.width;
   const h = canvas.height;
   const sx = w / 512;
-  const sy = h / 256;
+  const sy = h / 168;
   const fs = Math.min(sx, sy);
 
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(staticCanvas, 0, 0, w, h);
 
+  if (driveTag) {
+    drawText(ctx, driveTag, 256 * sx, 20 * sy, {
+      size: Math.round(12 * fs),
+      weight: 600,
+      color: PALETTE.muted,
+      baseline: 'middle',
+    });
+  }
   if (statusTag) {
-    drawText(ctx, statusTag.toUpperCase(), w - 28 * sx, 26 * sy, {
-      size: Math.round(15 * fs),
+    drawText(ctx, statusTag.toUpperCase(), w - 22 * sx, 20 * sy, {
+      size: Math.round(12 * fs),
       weight: 600,
       color: PALETTE.muted,
       align: 'right',
@@ -812,21 +1076,21 @@ function paintCenterScreenDynamic(canvas, staticCanvas, readout, { redlineRpm = 
   }
 
   // Authoritative speed + thin progress bar (scaled to apex physics maxSpeed).
-  drawText(ctx, readout.kmh, 117 * sx, 146 * sy, {
-    size: Math.round(74 * fs),
+  drawText(ctx, readout.kmh, 98 * sx, 100 * sy, {
+    size: Math.round(54 * fs),
     weight: 700,
     color: PALETTE.white,
     baseline: 'middle',
   });
-  const spdX = 38 * sx;
-  const spdW = 158 * sx;
-  const spdY = 202 * sy;
+  const spdX = 32 * sx;
+  const spdW = 132 * sx;
+  const spdY = 136 * sy;
   const spdFrac = clamp(readout.kmh / APEX_DISPLAY.maxSpeedKmh, 0, 1);
-  roundedRect(ctx, spdX, spdY, spdW, 8 * sy, 4 * fs);
+  roundedRect(ctx, spdX, spdY, spdW, 7 * sy, 3.5 * fs);
   ctx.fillStyle = '#203034';
   ctx.fill();
   if (spdFrac > 0.005) {
-    roundedRect(ctx, spdX, spdY, Math.max(8 * fs, spdW * spdFrac), 8 * sy, 4 * fs);
+    roundedRect(ctx, spdX, spdY, Math.max(7 * fs, spdW * spdFrac), 7 * sy, 3.5 * fs);
     ctx.fillStyle = PALETTE.mint;
     ctx.fill();
   }
@@ -834,40 +1098,267 @@ function paintCenterScreenDynamic(canvas, staticCanvas, readout, { redlineRpm = 
   // Engaged gear + shift indicator.
   const redFrac = clamp(redlineRpm / (APEX_DISPLAY.maxTachK * 1000), 0.5, 0.96);
   const hot = shifting || readout.rpmFraction >= redFrac * 0.92;
-  drawText(ctx, readout.gear, 275 * sx, 152 * sy, {
-    size: Math.round(74 * fs),
+  drawText(ctx, readout.gear, 242 * sx, 101 * sy, {
+    size: Math.round(56 * fs),
     weight: 700,
     color: hot ? '#ffd4a2' : PALETTE.accent,
     baseline: 'middle',
   });
   if (shifting) {
-    drawText(ctx, 'SHIFT', 275 * sx, 206 * sy, {
-      size: Math.round(14 * fs),
+    drawText(ctx, 'SHIFT', 242 * sx, 139 * sy, {
+      size: Math.round(11 * fs),
       weight: 700,
       color: PALETTE.needleHot,
       baseline: 'middle',
     });
   }
 
-  // Real RPM numeric readout + segmented bar graph.
-  drawText(ctx, readout.rpm, 414 * sx, 134 * sy, {
-    size: Math.round(38 * fs),
+  // Real RPM numeric readout + segmented bar graph + optional real trip distance.
+  drawText(ctx, readout.rpm, 320 * sx, 95 * sy, {
+    size: Math.round(34 * fs),
     weight: 700,
     color: hot ? '#ffd4a2' : PALETTE.white,
+    align: 'left',
     baseline: 'middle',
   });
-  const segs = 12;
-  const bx = 354 * sx;
-  const bw = 120 * sx;
+  if (tripKm !== null) {
+    drawText(ctx, `${tripKm.toFixed(2)} KM`, 480 * sx, 59 * sy, {
+      size: Math.round(11 * fs),
+      weight: 600,
+      color: PALETTE.mint,
+      align: 'right',
+      baseline: 'middle',
+    });
+  }
+  const segs = 14;
+  const bx = 320 * sx;
+  const bw = 160 * sx;
   const step = bw / segs;
-  const by = 180 * sy;
-  const bh = 28 * sy;
+  const by = 123 * sy;
+  const bh = 18 * sy;
   for (let i = 0; i < segs; i++) {
     const f = (i + 0.5) / segs;
     const on = f <= readout.rpmFraction;
     const isRed = f >= redFrac;
     ctx.fillStyle = on ? (isRed ? PALETTE.needleHot : PALETTE.accent) : (isRed ? '#3c2522' : '#1d2c30');
-    ctx.fillRect(bx + i * step + 1.5 * sx, by, step - 3 * sx, bh);
+    ctx.fillRect(bx + i * step + 1.5 * sx, by, Math.max(2 * sx, step - 3 * sx), bh);
+  }
+}
+
+/**
+ * Paint static chrome for an angled side wing cluster (`left` or `right`).
+ * Primary content sits in the outer ~70% safe zone away from the inner edge
+ * where the central round tachometer bezel overlaps in depth.
+ */
+function paintSideClusterStatic(canvas, side) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error(`Porsche ${side} side cluster requires Canvas 2D`);
+  const w = canvas.width;
+  const h = canvas.height;
+  const sx = w / 320;
+  const sy = h / 210;
+  const fs = Math.min(sx, sy);
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Full obsidian glass substrate with soft radial warmth toward outer pod.
+  const cx = side === 'left' ? w * 0.34 : w * 0.66;
+  const bg = ctx.createRadialGradient(cx, h * 0.45, 16 * fs, cx, h * 0.5, w * 0.72);
+  bg.addColorStop(0, '#131d21');
+  bg.addColorStop(0.65, '#0b1215');
+  bg.addColorStop(1, '#060a0d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle horizontal hairline bands framing the safe telemetry pod.
+  const x0 = side === 'left' ? 30 * sx : 82 * sx;
+  const x1 = side === 'left' ? 236 * sx : 290 * sx;
+
+  strokeLine(ctx, [x0, 32 * sy], [x1, 32 * sy], '#2a3c40', 2 * fs);
+  strokeLine(ctx, [x0, 178 * sy], [x1, 178 * sy], '#243438', 1.5 * fs);
+
+  if (side === 'left') {
+    drawText(ctx, 'SPEED', x0, 50 * sy, {
+      size: Math.round(14 * fs),
+      weight: 700,
+      color: PALETTE.accent,
+      align: 'left',
+      baseline: 'middle',
+    });
+    drawText(ctx, 'KM/H', x1, 50 * sy, {
+      size: Math.round(13 * fs),
+      weight: 600,
+      color: PALETTE.muted,
+      align: 'right',
+      baseline: 'middle',
+    });
+    drawText(ctx, 'THR', x0, 152 * sy, {
+      size: Math.round(12 * fs),
+      weight: 600,
+      color: PALETTE.muted,
+      align: 'left',
+      baseline: 'middle',
+    });
+  } else {
+    drawText(ctx, 'ENGINE', x0, 50 * sy, {
+      size: Math.round(14 * fs),
+      weight: 700,
+      color: PALETTE.accent,
+      align: 'left',
+      baseline: 'middle',
+    });
+    drawText(ctx, 'GEAR', x1, 50 * sy, {
+      size: Math.round(13 * fs),
+      weight: 600,
+      color: PALETTE.muted,
+      align: 'right',
+      baseline: 'middle',
+    });
+    roundedRect(ctx, x1 - 54 * sx, 68 * sy, 54 * sx, 54 * sy, 10 * fs);
+    ctx.fillStyle = '#111b1e';
+    ctx.fill();
+    ctx.lineWidth = 2 * fs;
+    ctx.strokeStyle = '#334549';
+    ctx.stroke();
+    strokeLine(ctx, [x0, 146 * sy], [x1, 146 * sy], '#203034', 1.2 * fs);
+  }
+
+  addGlassSheen(ctx, 0, 0, w, h, 0);
+}
+
+function paintSideClusterDynamic(canvas, staticCanvas, side, readout, {
+  redlineRpm = APEX_DISPLAY.defaultRedline,
+  shifting = false,
+  throttle = null,
+  tripKm = null,
+  driveTag = '',
+} = {}) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  const sx = w / 320;
+  const sy = h / 210;
+  const fs = Math.min(sx, sy);
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(staticCanvas, 0, 0, w, h);
+
+  const x0 = side === 'left' ? 30 * sx : 82 * sx;
+  const x1 = side === 'left' ? 236 * sx : 290 * sx;
+  const span = x1 - x0;
+  const redFrac = clamp(redlineRpm / (APEX_DISPLAY.maxTachK * 1000), 0.5, 0.96);
+  const hot = shifting || readout.rpmFraction >= redFrac * 0.92;
+
+  if (side === 'left') {
+    drawText(ctx, readout.kmh, x0 + span * 0.5, 95 * sy, {
+      size: Math.round(62 * fs),
+      weight: 700,
+      color: PALETTE.white,
+      baseline: 'middle',
+    });
+
+    const barY = 128 * sy;
+    const barH = 10 * sy;
+    const spdFrac = clamp(readout.kmh / APEX_DISPLAY.maxSpeedKmh, 0, 1);
+    roundedRect(ctx, x0, barY, span, barH, 5 * fs);
+    ctx.fillStyle = '#1f2e32';
+    ctx.fill();
+    if (spdFrac > 0.005) {
+      roundedRect(ctx, x0, barY, Math.max(8 * fs, span * spdFrac), barH, 5 * fs);
+      ctx.fillStyle = PALETTE.mint;
+      ctx.fill();
+    }
+
+    if (throttle !== null) {
+      const tx = x0 + 38 * sx;
+      const tw = span - 82 * sx;
+      const ty = 148 * sy;
+      const th = 8 * sy;
+      roundedRect(ctx, tx, ty, tw, th, 4 * fs);
+      ctx.fillStyle = '#1c2a2e';
+      ctx.fill();
+      if (throttle > 0.01) {
+        roundedRect(ctx, tx, ty, Math.max(6 * fs, tw * throttle), th, 4 * fs);
+        ctx.fillStyle = hot ? PALETTE.needleHot : PALETTE.accent;
+        ctx.fill();
+      }
+      drawText(ctx, `${Math.round(throttle * 100)}%`, x1, 152 * sy, {
+        size: Math.round(12 * fs),
+        weight: 600,
+        color: throttle > 0.01 ? PALETTE.label : PALETTE.muted,
+        align: 'right',
+        baseline: 'middle',
+      });
+    }
+  } else {
+    drawText(ctx, readout.rpm, x0, 86 * sy, {
+      size: Math.round(36 * fs),
+      weight: 700,
+      color: hot ? '#ffd4a2' : PALETTE.white,
+      align: 'left',
+      baseline: 'middle',
+    });
+    drawText(ctx, 'RPM', x0, 110 * sy, {
+      size: Math.round(12 * fs),
+      weight: 600,
+      color: PALETTE.muted,
+      align: 'left',
+      baseline: 'middle',
+    });
+
+    const pillX = x1 - 54 * sx;
+    if (hot) {
+      roundedRect(ctx, pillX, 68 * sy, 54 * sx, 54 * sx, 10 * fs);
+      ctx.lineWidth = 3 * fs;
+      ctx.strokeStyle = shifting ? '#ffbe82' : PALETTE.needleHot;
+      ctx.stroke();
+    }
+    drawText(ctx, readout.gear, pillX + 27 * sx, 96 * sy, {
+      size: Math.round(38 * fs),
+      weight: 700,
+      color: hot ? '#ffd4a2' : PALETTE.accent,
+      baseline: 'middle',
+    });
+
+    const segs = 8;
+    const by = 128 * sy;
+    const bh = 11 * sy;
+    const step = span / segs;
+    for (let i = 0; i < segs; i++) {
+      const f = (i + 0.5) / segs;
+      const on = f <= readout.rpmFraction;
+      const isRed = f >= redFrac;
+      ctx.fillStyle = on ? (isRed ? PALETTE.needleHot : PALETTE.accent) : (isRed ? '#3c2522' : '#1d2c30');
+      ctx.fillRect(x0 + i * step + 1.5 * sx, by, Math.max(2 * sx, step - 3 * sx), bh);
+    }
+
+    if (shifting) {
+      drawText(ctx, 'SHIFT', x0, 162 * sy, {
+        size: Math.round(13 * fs),
+        weight: 700,
+        color: PALETTE.needleHot,
+        align: 'left',
+        baseline: 'middle',
+      });
+    } else if (driveTag) {
+      drawText(ctx, driveTag, x0, 162 * sy, {
+        size: Math.round(11 * fs),
+        weight: 600,
+        color: PALETTE.muted,
+        align: 'left',
+        baseline: 'middle',
+      });
+    }
+    if (tripKm !== null) {
+      drawText(ctx, `${tripKm.toFixed(2)} KM`, x1, 162 * sy, {
+        size: Math.round(12 * fs),
+        weight: 600,
+        color: PALETTE.mint,
+        align: 'right',
+        baseline: 'middle',
+      });
+    }
   }
 }
 
@@ -970,12 +1461,21 @@ function buildRoundGaugeDisplay(model, bodyGroup, eyePosInRoot, canvasFactory) {
   };
 }
 
-function buildCenterScreenDisplay(model, bodyGroup, eyePosInRoot, vehicleCenterInModel, canvasFactory) {
+function buildScreenCoverDisplays(model, bodyGroup, eyePosInRoot, vehicleCenterInModel, canvasFactory) {
   const coverMesh = findCoverMesh(model, 'body_screen_cover', 'mat_cab_screen_cover');
   if (!coverMesh) {
-    return { ok: false, reason: 'screen-cover-mesh-missing', components: [], display: null };
+    return {
+      centerOk: false,
+      centerReason: 'screen-cover-mesh-missing',
+      centerComponents: [],
+      centerDisplay: null,
+      sideComponents: [],
+      leftDisplay: null,
+      rightDisplay: null,
+    };
   }
 
+  const isBodySuspension = !!(bodyGroup && bodyGroup.name === 'coastline-body-suspension' && containsNode(bodyGroup, coverMesh));
   const mountHost = bodyGroup && containsNode(bodyGroup, coverMesh) ? bodyGroup : model;
   const toHost = mountHost.matrixWorld.clone().invert();
   const eyeInHost = eyePosInRoot.clone();
@@ -987,12 +1487,12 @@ function buildCenterScreenDisplay(model, bodyGroup, eyePosInRoot, vehicleCenterI
   mountHost.worldToLocal(centerInHost);
 
   const components = extractConnectedComponents(coverMesh, toHost, eyeInHost);
-  const report = [];
-  const accepted = [];
+  const centerReport = [];
+  const centerAccepted = [];
 
   for (const comp of components) {
-    const verdict = classifyCenterScreenComponent(comp, centerInHost);
-    report.push({
+    const verdict = classifyCenterScreenComponent(comp, centerInHost, { isBodySuspension });
+    centerReport.push({
       id: comp.id,
       tris: comp.triangles,
       center: comp.center.toArray().map(n => Number(n.toFixed(4))),
@@ -1002,41 +1502,125 @@ function buildCenterScreenDisplay(model, bodyGroup, eyePosInRoot, vehicleCenterI
       ok: verdict.ok,
       reason: verdict.reason,
     });
-    if (verdict.ok) accepted.push({ comp, verdict });
+    if (verdict.ok) centerAccepted.push({ comp, verdict });
   }
 
-  if (!accepted.length) {
-    return { ok: false, reason: 'no-safe-center-component', components: report, display: null };
+  let centerDisplay = null;
+  let centerReason = 'no-safe-center-component';
+  let chosenCenterComp = null;
+
+  if (centerAccepted.length) {
+    centerAccepted.sort((a, b) => (b.verdict.width * b.verdict.height) - (a.verdict.width * a.verdict.height));
+    const best = centerAccepted[0];
+    const fit = best.comp.fit;
+    const geometry = buildPlanarComponentGeometry(best.comp, fit);
+    if (geometry) {
+      const screenW = best.verdict.width;
+      const screenH = best.verdict.height;
+      const canvasW = SCREEN_MAX_W;
+      const canvasH = Math.max(128, Math.round(canvasW * (screenH / screenW)));
+
+      const facePos = fit.center.clone().addScaledVector(fit.normal, fit.maxD + FRONT_OFFSET_M);
+      const staticCanvas = canvasFactory(canvasW, canvasH);
+      paintCenterScreenStatic(staticCanvas);
+      const dynamicCanvas = canvasFactory(canvasW, canvasH);
+      const texture = makeCanvasTexture(dynamicCanvas);
+      const material = makeInstrumentMaterial(texture);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = 'porsche-instrument-center-screen';
+      mesh.position.copy(facePos);
+      mesh.quaternion.copy(fit.quaternion);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = true;
+
+      chosenCenterComp = best.comp;
+      centerReason = 'mounted';
+      centerDisplay = {
+        mountHost,
+        mesh,
+        geometry,
+        material,
+        texture,
+        staticCanvas,
+        dynamicCanvas,
+        info: {
+          coverMesh: coverMesh.name,
+          hostName: mountHost.name || '(model)',
+          componentId: best.comp.id,
+          componentTris: best.comp.triangles,
+          gateReason: best.verdict.reason,
+          center: facePos.toArray().map(n => Number(n.toFixed(4))),
+          normal: fit.normal.toArray().map(n => Number(n.toFixed(4))),
+          width: Number(screenW.toFixed(4)),
+          height: Number(screenH.toFixed(4)),
+          aspect: Number(best.verdict.aspect.toFixed(4)),
+          coverThickness: Number(fit.thickness.toFixed(4)),
+          frontOffset: FRONT_OFFSET_M,
+          canvasSize: [canvasW, canvasH],
+        },
+      };
+    } else {
+      centerReason = 'center-geometry-failed';
+    }
   }
 
-  accepted.sort((a, b) => (b.verdict.width * b.verdict.height) - (a.verdict.width * a.verdict.height));
-  const best = accepted[0];
-  const fit = best.comp.fit;
-  const screenW = best.verdict.width * 0.93;
-  const screenH = best.verdict.height * 0.93;
-  const canvasW = SCREEN_MAX_W;
-  const canvasH = Math.max(128, Math.round(canvasW * (screenH / screenW)));
+  // Classify independent angled side wing clusters (disjoint from center screen).
+  const sideReport = [];
+  const sideBest = { left: null, right: null };
+  for (const comp of components) {
+    if (comp === chosenCenterComp) {
+      sideReport.push({ id: comp.id, tris: comp.triangles, ok: false, reason: 'claimed-by-center' });
+      continue;
+    }
+    const verdict = classifySideClusterComponent(comp, centerInHost, { isBodySuspension });
+    sideReport.push({
+      id: comp.id,
+      tris: comp.triangles,
+      center: comp.center.toArray().map(n => Number(n.toFixed(4))),
+      size: comp.size.toArray().map(n => Number(n.toFixed(4))),
+      normal: comp.fit ? comp.fit.normal.toArray().map(n => Number(n.toFixed(4))) : null,
+      thickness: comp.fit ? Number(comp.fit.thickness.toFixed(4)) : null,
+      ok: verdict.ok,
+      reason: verdict.reason,
+      side: verdict.side || null,
+    });
+    if (verdict.ok && verdict.side) {
+      const prev = sideBest[verdict.side];
+      if (!prev || verdict.normalDot > prev.verdict.normalDot) {
+        sideBest[verdict.side] = { comp, verdict };
+      }
+    }
+  }
 
-  const facePos = fit.center.clone().addScaledVector(fit.normal, fit.maxD + FRONT_OFFSET_M);
-  const staticCanvas = canvasFactory(canvasW, canvasH);
-  paintCenterScreenStatic(staticCanvas);
-  const dynamicCanvas = canvasFactory(canvasW, canvasH);
-  const texture = makeCanvasTexture(dynamicCanvas);
-  const geometry = new THREE.PlaneGeometry(screenW, screenH);
-  const material = makeInstrumentMaterial(texture);
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = 'porsche-instrument-center-screen';
-  mesh.position.copy(facePos);
-  mesh.quaternion.copy(fit.quaternion);
-  mesh.castShadow = false;
-  mesh.receiveShadow = false;
-  mesh.frustumCulled = true;
+  const buildSide = (slot) => {
+    const entry = sideBest[slot];
+    if (!entry) return null;
+    const { comp, verdict } = entry;
+    const fit = comp.fit;
+    const geometry = buildPlanarComponentGeometry(comp, fit);
+    if (!geometry) return null;
 
-  return {
-    ok: true,
-    reason: 'mounted',
-    components: report,
-    display: {
+    const panelW = verdict.width;
+    const panelH = verdict.height;
+    const canvasW = SIDE_MAX_W;
+    const canvasH = Math.max(128, Math.round(canvasW * (panelH / panelW)));
+    const facePos = fit.center.clone().addScaledVector(fit.normal, fit.maxD + FRONT_OFFSET_M);
+    const staticCanvas = canvasFactory(canvasW, canvasH);
+    paintSideClusterStatic(staticCanvas, slot);
+    const dynamicCanvas = canvasFactory(canvasW, canvasH);
+    const texture = makeCanvasTexture(dynamicCanvas);
+    const material = makeInstrumentMaterial(texture);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = verdict.meshName;
+    mesh.position.copy(facePos);
+    mesh.quaternion.copy(fit.quaternion);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.frustumCulled = true;
+
+    return {
+      side: slot,
       mountHost,
       mesh,
       geometry,
@@ -1046,23 +1630,40 @@ function buildCenterScreenDisplay(model, bodyGroup, eyePosInRoot, vehicleCenterI
       dynamicCanvas,
       info: {
         coverMesh: coverMesh.name,
-        componentId: best.comp.id,
-        componentTris: best.comp.triangles,
+        hostName: mountHost.name || '(model)',
+        componentId: comp.id,
+        componentTris: comp.triangles,
+        gateReason: verdict.reason,
+        side: slot,
         center: facePos.toArray().map(n => Number(n.toFixed(4))),
         normal: fit.normal.toArray().map(n => Number(n.toFixed(4))),
-        width: Number(screenW.toFixed(4)),
-        height: Number(screenH.toFixed(4)),
+        width: Number(panelW.toFixed(4)),
+        height: Number(panelH.toFixed(4)),
+        aspect: Number(verdict.aspect.toFixed(4)),
         coverThickness: Number(fit.thickness.toFixed(4)),
         frontOffset: FRONT_OFFSET_M,
+        canvasSize: [canvasW, canvasH],
       },
-    },
+    };
+  };
+
+  return {
+    centerOk: !!centerDisplay,
+    centerReason,
+    centerComponents: centerReport,
+    centerDisplay,
+    sideComponents: sideReport,
+    leftDisplay: buildSide('left'),
+    rightDisplay: buildSide('right'),
   };
 }
 
 /**
  * Inspect the normalized Porsche model and mount live CanvasTexture physical
- * instruments onto `body_gauge_cover` (and safely gated `body_screen_cover`).
- * Returns null cleanly when Canvas 2D is unavailable (e.g. headless Node without factory).
+ * instruments onto `body_gauge_cover` and verified `body_screen_cover`
+ * components (center wide display id2, left/right angled side pods id1/id0).
+ * Maximum 3 new dynamic canvases/draws beyond the V44 round gauge.
+ * Returns cleanly when Canvas 2D is unavailable (e.g. headless Node without factory).
  */
 export function buildPorscheInstruments(model, {
   bodyGroup = null,
@@ -1080,20 +1681,36 @@ export function buildPorscheInstruments(model, {
       mounted: false,
       gaugeMounted: false,
       centerScreenMounted: false,
+      leftClusterMounted: false,
+      rightClusterMounted: false,
+      sideClustersMounted: false,
+      newDynamicCanvasCount: 0,
       reason: 'canvas-unavailable',
       gauge: null,
       screen: null,
+      leftCluster: null,
+      rightCluster: null,
       centerScreenReason: 'canvas-unavailable',
       components: [],
+      sideClusterComponents: [],
+      meshes: [],
       ownedGeometries: [],
       ownedMaterials: [],
       ownedTextures: [],
+      active: false,
       lightValue: 0,
       elapsed: 1e4,
+      screenElapsed: 1e4,
+      leftElapsed: 1e4,
+      rightElapsed: 1e4,
       stamp: '',
       screenStamp: '',
+      leftStamp: '',
+      rightStamp: '',
       paintCount: 0,
       screenPaintCount: 0,
+      leftClusterPaintCount: 0,
+      rightClusterPaintCount: 0,
       readout: null,
       paintedReadout: null,
       disposed: false,
@@ -1101,12 +1718,13 @@ export function buildPorscheInstruments(model, {
   }
 
   const gaugeRes = buildRoundGaugeDisplay(model, bodyGroup, eyeLocalInModel, factory);
-  const screenRes = buildCenterScreenDisplay(model, bodyGroup, eyeLocalInModel, vehicleCenterInModel, factory);
+  const screenCoverRes = buildScreenCoverDisplays(model, bodyGroup, eyeLocalInModel, vehicleCenterInModel, factory);
 
   const ownedGeometries = [];
   const ownedMaterials = [];
   const ownedTextures = [];
   const meshes = [];
+  let newDynamicCanvasCount = 0;
 
   if (gaugeRes.ok) {
     gaugeRes.mountHost.add(gaugeRes.mesh);
@@ -1116,25 +1734,45 @@ export function buildPorscheInstruments(model, {
     ownedTextures.push(gaugeRes.texture);
     meshes.push(gaugeRes.mesh);
   }
-  if (screenRes.ok && screenRes.display) {
-    const d = screenRes.display;
-    d.mountHost.add(d.mesh);
-    d.mesh.visible = false;
-    ownedGeometries.push(d.geometry);
-    ownedMaterials.push(d.material);
-    ownedTextures.push(d.texture);
-    meshes.push(d.mesh);
-  }
+
+  const registerNewPanel = (panel) => {
+    if (!panel) return false;
+    if (newDynamicCanvasCount >= MAX_NEW_DYNAMIC_CANVASES) {
+      panel.texture.dispose?.();
+      panel.material.dispose?.();
+      panel.geometry.dispose?.();
+      return false;
+    }
+    panel.mountHost.add(panel.mesh);
+    panel.mesh.visible = false;
+    ownedGeometries.push(panel.geometry);
+    ownedMaterials.push(panel.material);
+    ownedTextures.push(panel.texture);
+    meshes.push(panel.mesh);
+    newDynamicCanvasCount++;
+    return true;
+  };
+
+  const centerMounted = registerNewPanel(screenCoverRes.centerDisplay);
+  const leftMounted = registerNewPanel(screenCoverRes.leftDisplay);
+  const rightMounted = registerNewPanel(screenCoverRes.rightDisplay);
 
   const state = {
-    mounted: !!(gaugeRes.ok || screenRes.ok),
+    mounted: !!(gaugeRes.ok || centerMounted || leftMounted || rightMounted),
     gaugeMounted: !!gaugeRes.ok,
-    centerScreenMounted: !!(screenRes.ok && screenRes.display),
+    centerScreenMounted: centerMounted,
+    leftClusterMounted: leftMounted,
+    rightClusterMounted: rightMounted,
+    sideClustersMounted: leftMounted && rightMounted,
+    newDynamicCanvasCount,
     reason: gaugeRes.ok ? 'mounted' : gaugeRes.reason,
-    centerScreenReason: screenRes.reason,
+    centerScreenReason: screenCoverRes.centerReason,
     gauge: gaugeRes.ok ? gaugeRes : null,
-    screen: screenRes.ok ? screenRes.display : null,
-    components: screenRes.components || [],
+    screen: centerMounted ? screenCoverRes.centerDisplay : null,
+    leftCluster: leftMounted ? screenCoverRes.leftDisplay : null,
+    rightCluster: rightMounted ? screenCoverRes.rightDisplay : null,
+    components: screenCoverRes.centerComponents || [],
+    sideClusterComponents: screenCoverRes.sideComponents || [],
     meshes,
     ownedGeometries,
     ownedMaterials,
@@ -1142,10 +1780,17 @@ export function buildPorscheInstruments(model, {
     active: false,
     lightValue: 0,
     elapsed: 1e4,
+    screenElapsed: 1e4,
+    leftElapsed: 1e4,
+    rightElapsed: 1e4,
     stamp: '',
     screenStamp: '',
+    leftStamp: '',
+    rightStamp: '',
     paintCount: 0,
     screenPaintCount: 0,
+    leftClusterPaintCount: 0,
+    rightClusterPaintCount: 0,
     readout: null,
     paintedReadout: null,
     disposed: false,
@@ -1159,8 +1804,9 @@ export function buildPorscheInstruments(model, {
 
 /**
  * Update the Porsche cockpit CanvasTexture instruments with live powertrain
- * telemetry. Redraws/uploads only when readings change and capped at 14 Hz.
- * Zero per-frame geometry, material, or texture allocations.
+ * telemetry. Redraws/uploads each panel independently only when its own
+ * readings change and capped at 14 Hz. Zero per-frame geometry, material, or
+ * texture allocations.
  */
 export function updatePorscheInstruments(state, {
   speed = 0,
@@ -1168,7 +1814,9 @@ export function updatePorscheInstruments(state, {
   rpm,
   redline = APEX_DISPLAY.defaultRedline,
   shifting = false,
-  throttle = 0,
+  throttle,
+  distance,
+  driveMode = '',
   weatherLabel = '',
   phase = 0.5,
   atmosphereNight,
@@ -1186,7 +1834,14 @@ export function updatePorscheInstruments(state, {
   state.active = isVisible;
   for (const m of state.meshes) m.visible = isVisible;
 
-  const readout = cockpitReadout('apex', { speed, gear, rpm, throttle });
+  const hasThrottle = Number.isFinite(throttle);
+  const safeThrottle = hasThrottle ? clamp(throttle, 0, 1) : null;
+  const hasDistance = Number.isFinite(distance) && distance >= 0;
+  const tripKm = hasDistance ? distance / 1000 : null;
+  const driveTag = formatDriveModeLabel(driveMode);
+  const statusTag = weatherLabel ? String(weatherLabel).slice(0, 14) : '';
+
+  const readout = cockpitReadout('apex', { speed, gear, rpm, throttle: safeThrottle ?? 0 });
   state.readout = readout;
 
   // Skip canvas work completely when hidden (chase view, garage, or non-High).
@@ -1203,18 +1858,30 @@ export function updatePorscheInstruments(state, {
   const safeRedline = clamp(finite(redline, APEX_DISPLAY.defaultRedline), 3000, 10000);
   const isShifting = shifting === true;
   const rpmBucket = Math.round(readout.rpm / 25);
-  const stamp = `${readout.kmh}/${readout.gear}/${rpmBucket}/${isShifting ? 1 : 0}`;
-  const statusTag = weatherLabel ? String(weatherLabel).slice(0, 14) : '';
-  const screenStamp = `${stamp}/${statusTag}`;
+  const thrBucket = safeThrottle !== null ? Math.round(safeThrottle * 20) : -1;
+  const tripHundredths = tripKm !== null ? Math.round(tripKm * 100) : -1;
 
-  state.elapsed += clamp(finite(dt, 1 / 60), 0, 1);
+  const stamp = `${readout.kmh}/${readout.gear}/${rpmBucket}/${isShifting ? 1 : 0}`;
+  const screenStamp = `${stamp}/${driveTag}/${statusTag}/${tripHundredths}`;
+  const leftStamp = `${readout.kmh}/${thrBucket}/${isShifting ? 1 : 0}`;
+  const rightStamp = `${readout.gear}/${rpmBucket}/${isShifting ? 1 : 0}/${driveTag}/${tripHundredths}`;
+
+  const safeDt = clamp(finite(dt, 1 / 60), 0, 1);
+  state.elapsed += safeDt;
+  state.screenElapsed += safeDt;
+  state.leftElapsed += safeDt;
+  state.rightElapsed += safeDt;
+
   const minInterval = 1 / UPLOAD_HZ_HIGH;
   const enteringCockpit = !wasActive && isVisible;
   const immediate = force || forceDisplay || enteringCockpit;
-  const due = force || (stamp !== state.stamp && (immediate || state.elapsed >= minInterval));
-  const screenDue = state.centerScreenMounted && (force || (screenStamp !== state.screenStamp && (immediate || state.elapsed >= minInterval)));
 
-  if (due && state.gaugeMounted && state.gauge) {
+  const gaugeDue = state.gaugeMounted && state.gauge && (force || (stamp !== state.stamp && (immediate || state.elapsed >= minInterval)));
+  const screenDue = state.centerScreenMounted && state.screen && (force || (screenStamp !== state.screenStamp && (immediate || state.screenElapsed >= minInterval)));
+  const leftDue = state.leftClusterMounted && state.leftCluster && (force || (leftStamp !== state.leftStamp && (immediate || state.leftElapsed >= minInterval)));
+  const rightDue = state.rightClusterMounted && state.rightCluster && (force || (rightStamp !== state.rightStamp && (immediate || state.rightElapsed >= minInterval)));
+
+  if (gaugeDue) {
     paintRoundGaugeDynamic(state.gauge.dynamicCanvas, state.gauge.staticCanvas, readout, {
       redlineRpm: safeRedline,
       shifting: isShifting,
@@ -1222,21 +1889,49 @@ export function updatePorscheInstruments(state, {
     state.gauge.texture.needsUpdate = true;
     state.paintCount++;
     state.stamp = stamp;
+    state.elapsed = 0;
   }
 
-  if (screenDue && state.centerScreenMounted && state.screen) {
+  if (screenDue) {
     paintCenterScreenDynamic(state.screen.dynamicCanvas, state.screen.staticCanvas, readout, {
       redlineRpm: safeRedline,
       shifting: isShifting,
       statusTag,
+      driveTag,
+      tripKm,
     });
     state.screen.texture.needsUpdate = true;
     state.screenPaintCount++;
     state.screenStamp = screenStamp;
+    state.screenElapsed = 0;
   }
 
-  if (due || screenDue) {
-    state.elapsed = 0;
+  if (leftDue) {
+    paintSideClusterDynamic(state.leftCluster.dynamicCanvas, state.leftCluster.staticCanvas, 'left', readout, {
+      redlineRpm: safeRedline,
+      shifting: isShifting,
+      throttle: safeThrottle,
+    });
+    state.leftCluster.texture.needsUpdate = true;
+    state.leftClusterPaintCount++;
+    state.leftStamp = leftStamp;
+    state.leftElapsed = 0;
+  }
+
+  if (rightDue) {
+    paintSideClusterDynamic(state.rightCluster.dynamicCanvas, state.rightCluster.staticCanvas, 'right', readout, {
+      redlineRpm: safeRedline,
+      shifting: isShifting,
+      tripKm,
+      driveTag,
+    });
+    state.rightCluster.texture.needsUpdate = true;
+    state.rightClusterPaintCount++;
+    state.rightStamp = rightStamp;
+    state.rightElapsed = 0;
+  }
+
+  if (gaugeDue || screenDue || leftDue || rightDue) {
     state.paintedReadout = Object.freeze({ ...readout, shifting: isShifting });
   }
 
@@ -1254,14 +1949,28 @@ export function porscheInstrumentsMeta(state) {
     mounted: !!state.mounted,
     gaugeMounted: !!state.gaugeMounted,
     centerScreenMounted: !!state.centerScreenMounted,
+    leftClusterMounted: !!state.leftClusterMounted,
+    rightClusterMounted: !!state.rightClusterMounted,
+    sideClustersMounted: !!state.sideClustersMounted,
+    newDynamicCanvasCount: state.newDynamicCanvasCount || 0,
     active: !!state.active,
     reason: state.reason,
     centerScreenReason: state.centerScreenReason,
     gauge: state.gauge?.info || null,
     centerScreen: state.screen?.info || null,
+    leftCluster: state.leftCluster?.info || null,
+    rightCluster: state.rightCluster?.info || null,
     centerScreenComponents: state.components || [],
+    sideClusterComponents: state.sideClusterComponents || [],
     paintCount: state.paintCount || 0,
     screenPaintCount: state.screenPaintCount || 0,
+    leftClusterPaintCount: state.leftClusterPaintCount || 0,
+    rightClusterPaintCount: state.rightClusterPaintCount || 0,
+    totalPaintCount:
+      (state.paintCount || 0) +
+      (state.screenPaintCount || 0) +
+      (state.leftClusterPaintCount || 0) +
+      (state.rightClusterPaintCount || 0),
     readout: state.readout || null,
     paintedReadout: state.paintedReadout || null,
   };
@@ -1285,5 +1994,13 @@ export function disposePorscheInstruments(state) {
   if (state.screen) {
     state.screen.staticCanvas = null;
     state.screen.dynamicCanvas = null;
+  }
+  if (state.leftCluster) {
+    state.leftCluster.staticCanvas = null;
+    state.leftCluster.dynamicCanvas = null;
+  }
+  if (state.rightCluster) {
+    state.rightCluster.staticCanvas = null;
+    state.rightCluster.dynamicCanvas = null;
   }
 }

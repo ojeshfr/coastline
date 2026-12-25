@@ -133,7 +133,7 @@ function presentPhysicalCockpit(frame,dt=0,forceDisplay=false){
   updateCockpitHost(cockpit,{speed:frame.speed,gear:tx.gear,rpm:tx.rpm,steer:sim.steer,phase,atmosphereNight:weatherState?.night,cloudCover:weatherState?.cloudCover,dt,throttle:controls?.sample().gas??0,forceDisplay});
  }else if(!fallback&&vehicle&&detailedCarStatus(vehicle).active==='porsche-preview'){
   const tx=frame.transmission,porscheActive=isPorscheCockpitActive();
-  updateDetailedCarInstruments(vehicle,{speed:frame.speed,gear:tx.gear,rpm:tx.rpm,redline:tx.redline,shifting:tx.shifting,throttle:controls?.sample().gas??0,weatherLabel:weatherState?.weatherLabel,phase,atmosphereNight:weatherState?.night,cloudCover:weatherState?.cloudCover,dt,forceDisplay,active:porscheActive,quality});
+  updateDetailedCarInstruments(vehicle,{speed:frame.speed,gear:tx.gear,rpm:tx.rpm,redline:tx.redline,shifting:tx.shifting,throttle:controls?.sample().gas??0,distance:sim.distance,driveMode:steeringMode,weatherLabel:weatherState?.weatherLabel,phase,atmosphereNight:weatherState?.night,cloudCover:weatherState?.cloudCover,dt,forceDisplay,active:porscheActive,quality});
  }
 }
 function presentDriveInstruments(frame,updateTach=true){
