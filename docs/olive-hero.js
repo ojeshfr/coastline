@@ -2,6 +2,7 @@
 import * as T from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {coastRegion} from './coast-regions.js';
+import {installOliveIndirect} from './olive-indirect-light.js';
 
 const L=192, BURIED=.20000000298023224, ABOVE=5.826634630767792, DIAMETER=9.804826674949577;
 const ENTER=65, LEAVE=86, PRELOAD=520, MAX_BYTES=1200000;
@@ -91,7 +92,8 @@ export class OliveHero{
    // Lambert uses true source normals and scene sun/hemi. One albedo
    // lookup; no normal texture, costly PBR feature or own shadow pass.
    p.material=new T.MeshLambertMaterial({map:prev.map,vertexColors:true,side:leaf?T.DoubleSide:T.FrontSide,alphaTest:leaf?.5:0});
-   p.material.forceSinglePass=true;p.castShadow=false;p.receiveShadow=false;p.material.map.anisotropy=4;p.material.map.needsUpdate=true;prev.dispose();
+   p.material.forceSinglePass=true;p.castShadow=false;p.receiveShadow=false;p.material.map.anisotropy=4;p.material.map.needsUpdate=true;
+   installOliveIndirect(p.material,leaf,this.w.foliageMat.color,this.w._foliageViews.light.uCoastLeafBounce);prev.dispose();
   }
   scene.name='CC0 olive rooted branch hero / near LOD';scene.visible=false;this.parts=parts;this.asset=scene;this.w.root.add(scene);this.sync(this.latestZ);return true;
  }
