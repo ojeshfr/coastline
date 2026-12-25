@@ -777,7 +777,11 @@ function village(b,zc,mobile,id){
  for(let i=0;i<4;i++){const z=zc-29+i*19,x=roadX(z)+12.35,y=terrainAt(b,12.35,z);box(b,x,y+1.53,z,.09,3.15,.09,sc.dark);box(b,x+.16,y+3.16,z,.39,.16,.24,sc.steel);box(b,x+.16,y+3.06,z,.23,.105,.19,sc.white);}
  return cottage;
 }
+import {planRetainingSite,addRetainingSite} from './retaining-site.js';
 function roadsideMasonry(b,id,z0,kind){
+ const ctx={roadX,terrainAt,rightCut,h2,sc,mult,box};
+ const site=planRetainingSite(b,id,z0,kind,ctx);
+ if(site){addRetainingSite(b,id,site,ctx);return site;}
  if(kind==='village'||kind==='viaduct'||kind==='harbour')return;
  if(kind!=='overlook'&&h2(id,182,4)>.43)return;
  const mid=z0+(kind==='overlook'?136:77+36*h2(id,185,4)),width=29+22*h2(id,187,4),start=mid-width*.5,end=mid+width*.5;
