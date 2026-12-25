@@ -103,7 +103,7 @@ export class ExteriorReflections {
     if(!node.isMesh||!node.visible)return;
     const source=node.material;
     if(!source?.isMeshStandardMaterial||source.transparent||source.transmission>0||source.onBeforeCompile!==T.Material.prototype.onBeforeCompile)return;
-    const role=detail?source.name:node.name;if(role!=='paint'&&role!=='glass')return;
+    const role=detail?(source.userData?.exteriorRole||source.name):node.name;if(role!=='paint'&&role!=='glass')return;
     // Clone stock MeshStandard/MeshPhysical and retain all source textures.
     // customProgramCacheKey must not vary with uniforms, role or time.
     const key=source.uuid+role;let own=variants.get(key);

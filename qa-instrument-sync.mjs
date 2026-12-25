@@ -119,7 +119,7 @@ let routeCalls=0,tachSamples=[],telemetryReads=0;
 const pt=new Powertrain(CAR_TYPES[0],0);
 const ctx=createContext({
  $:node,clamp:(x,a,b)=>Math.min(b,Math.max(a,x)),sim:{speed:7,steer:0,distance:222,nearMisses:3,impacts:1,nearby:8},powertrain:{telemetry(v){telemetryReads++;return pt.telemetry(v);}},
- fallback:null,cameraMode:'cockpit',cockpit:host,phase:.5,weatherState:{night:0,cloudCover:0},controls:{sample:()=>({gas:0}),setHandbrakeEnabled(){}},updateCockpitHost:C.updateCockpitHost,cockpitHostPaintedReadout:C.cockpitHostPaintedReadout,cockpitHostStatus:C.cockpitHostStatus,
+ fallback:null,cameraMode:'cockpit',cockpit:host,isPorscheCockpitActive:()=>false,phase:.5,weatherState:{night:0,cloudCover:0},controls:{sample:()=>({gas:0}),setHandbrakeEnabled(){}},updateCockpitHost:C.updateCockpitHost,cockpitHostPaintedReadout:C.cockpitHostPaintedReadout,cockpitHostStatus:C.cockpitHostStatus,
  chaseInstrument:{update(tx){tachSamples.push({tx,state:tachometerState(tx)});}},
  hudPresenter:{update(){routeCalls++;}},steeringMode:'assisted',roadX:()=>0,roadMetric:()=>1,cinematicMode:'on',motionPreference:{matches:false},frameSampleCount:3,fps:60,fpsCounterEnabled:true,softwareGL:false,resolutionMode:'1080',resolutionScale:1,canvas:{width:1920,height:1080}
 });
@@ -176,7 +176,7 @@ function run(car,hz,mode){
  const ctx=createContext({
   $:id=>$(id),clamp:(x,a,b)=>Math.max(a,Math.min(b,x)),mix:(a,b,k)=>a+(b-a)*k,
   roadX,roadMetric,sim,powertrain,fallback:{render(s,opts){lastRendered={speed:s.speed,transmission:opts.transmission};frames++;}},
-  cockpit:null,cameraMode:mode,phase:.5,weatherState:{night:0,cloudCover:0},controls:{sample:()=>({gas:0}),setHandbrakeEnabled(){}},
+  cockpit:null,cameraMode:mode,isPorscheCockpitActive:()=>false,phase:.5,weatherState:{night:0,cloudCover:0},controls:{sample:()=>({gas:0}),setHandbrakeEnabled(){}},
   chaseInstrument:wrap,hudPresenter:{update(i){routeCalls++;root.dataset.camera=i.cameraMode;}},
   document:doc,motionPreference:{matches:false},steeringMode:'assisted',cinematicMode:'on',selected:car.id,vehicle:null,chaseStyle:'close',driftCameraMode:'on',
   renderer:null,softwareGL:false,resolutionScale:1,resolutionMode:'1080',quality:'high',qualityMode:'high',mobile:false,canvas:{width:1920,height:1080},fpsCounterEnabled:true,

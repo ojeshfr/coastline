@@ -1,5 +1,17 @@
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
+import {
+  canUsePorschePreview,
+  loadPorschePreviewAsset,
+  resetPorschePreviewCache,
+  buildPorschePreviewInstance,
+  updatePorschePreviewInstance,
+  updatePorschePreviewInstruments,
+  getPorschePreviewPaintedReadout,
+  disposePorschePreviewInstance,
+  porschePreviewMeta,
+  PORSCHE_PREVIEW_ASSET,
+} from './porsche-preview.js';
 
 const ASSETS = Object.freeze({
   gt: 'gt-hd.glb',
@@ -567,7 +579,8 @@ function detach(group, state) {
   if (!state.detail) return;
   group.remove(state.detail.root);
   // Geometries and unmodified materials belong to the shared source.
-  for (const mat of state.detail.ownedMaterials) mat.dispose();
+  if (state.detail.variant === 'porsche-preview') disposePorschePreviewInstance(state.detail);
+  else for (const mat of state.detail.ownedMaterials) mat.dispose();
   state.detail = null;
   state.id = null;
 }
@@ -679,6 +692,7 @@ function build(group, id, asset) {
  */
 export async function requestDetailedCar(group, id, {
   quality = 'high', heroQuality = quality, garage = false, retryHero = false,
+  porschePreview = false, mobile = false,
 } = {}) {
   if (!group?.isGroup || group.userData?.typeId !== id ||
       group.userData?.wheels?.length !== 4) return false; // no traffic upgrades
@@ -688,17 +702,21 @@ export async function requestDetailedCar(group, id, {
     state.request++;
     state.pending = null;
     state.target = null;
-    if (state.detail?.variant==='hero') detach(group,state);
+    if (state.detail?.variant==='hero'||state.detail?.variant==='porsche-preview') detach(group,state);
     switchVisual(state);
     return false;
   }
+  const porscheAllowed = canUsePorschePreview({
+    optIn: porschePreview, id, quality, heroQuality, garage, mobile, fallback: false,
+  });
   const approved = APPROVED_EXTERIORS[id];
   const advanced = !!(approved && (garage || (quality==='high' && heroQuality==='high')));
-  const target = advanced ? 'hero' : 'legacy';
+  const target = porscheAllowed ? 'porsche-preview' : (advanced ? 'hero' : 'legacy');
   const chain = advanced ? [approved,approved.fallback].filter(Boolean) : [];
   const failed = retryHero ? chain.filter(a=>failedAdvanced.has(a.key)) : [];
-  const retry = failed.length>0;
+  const retry = failed.length>0 || (retryHero && porscheAllowed);
   for (const a of failed) {models.delete(a.key);failedAdvanced.delete(a.key);}
+  if (retryHero && porscheAllowed) resetPorschePreviewCache();
   state.wanted = true;
   if (state.pending?.id === id && state.pending?.target===target && !retry) {
     return state.pending.promise;
@@ -706,7 +724,7 @@ export async function requestDetailedCar(group, id, {
   if (state.detail && state.id===id && state.target===target && !retry) {
     return switchVisual(state);
   }
-  if (state.detail && (state.id!==id || (state.detail.variant==='hero' && !advanced))) {
+  if (state.detail && (state.id!==id || (state.detail.variant==='hero' && !advanced) || (state.detail.variant==='porsche-preview' && !porscheAllowed))) {
     detach(group,state);
   }
   // Keep an already loaded legacy detail visible during a hero upgrade.
@@ -732,6 +750,22 @@ export async function requestDetailedCar(group, id, {
   const promise = (async () => {
     try {
       const errors=[];
+      if (porscheAllowed) {
+        if (!current()) return false;
+        try {
+          const asset = await loadPorschePreviewAsset({retry:retryHero});
+          if (!current()) return false;
+          if (state.id===id && state.detail?.assetKey===asset.assetKey) return switchVisual(state);
+          const next = buildPorschePreviewInstance(group,asset);
+          detach(group,state);state.detail=next;state.id=id;
+          group.add(next.root);
+          return switchVisual(state);
+        } catch (error) {
+          if (!current()) return false;
+          errors.push(PORSCHE_PREVIEW_ASSET.key+': '+String(error?.message||error));
+          state.heroError=errors.join('; ');
+        }
+      }
       for (const descriptor of chain) {
         if (!current()) return false;
         try { return await mount(descriptor); }
@@ -767,19 +801,42 @@ export function setDetailedCarVisible(group, visible) {
     state.request++;
     state.pending = null;
     state.target = null;
-    if (state.detail?.variant==='hero') detach(group,state);
+    if (state.detail?.variant==='hero'||state.detail?.variant==='porsche-preview') detach(group,state);
   }
   return switchVisual(state);
 }
 
 export function detailedCarStatus(group) {
   const state=cars.get(group),detail=state?.detail;
-  return {active:detail?.root.visible?detail.variant:'procedural',
+  const visible=!!detail?.root.visible;
+  const status={active:visible?detail.variant:'procedural',
     target:state?.target||null,pending:!!state?.pending,
-    assetKey:detail?.root.visible?detail.assetKey:null,
-    triangles:detail?.root.visible?detail.triangles:0,
-    meshes:detail?.root.visible?detail.meshes:0,
+    assetKey:visible?detail.assetKey:null,
+    triangles:visible?detail.triangles:0,
+    meshes:visible?detail.meshes:0,
     heroError:state?.heroError||null};
+  if (visible && detail.variant==='porsche-preview') {
+    status.porsche=porschePreviewMeta(detail);
+  }
+  return status;
+}
+
+export function getDetailedCarCockpitSeat(group) {
+  const detail=cars.get(group)?.detail;
+  if (!detail?.root?.visible || detail.variant!=='porsche-preview') return null;
+  return detail.cockpitSeatLocal || null;
+}
+
+export function updateDetailedCarInstruments(group, sample = {}) {
+  const detail=cars.get(group)?.detail;
+  if (!detail || detail.variant!=='porsche-preview') return null;
+  return updatePorschePreviewInstruments(detail, sample);
+}
+
+export function getDetailedCarPaintedReadout(group) {
+  const detail=cars.get(group)?.detail;
+  if (!detail?.root?.visible || detail.variant!=='porsche-preview') return null;
+  return getPorschePreviewPaintedReadout(detail);
 }
 
 export function updateDetailedCar(group, {
@@ -788,6 +845,13 @@ export function updateDetailedCar(group, {
 } = {}) {
   const state = cars.get(group);
   if (!state?.detail?.root.visible) return;
+  if (state.detail.variant === 'porsche-preview') {
+    updatePorschePreviewInstance(state.detail, {
+      speed, steer, wheelSteer, dt, brake,
+      acceleration, lateralAcceleration, suspensionActive, suspensionAttitude,
+    });
+    return;
+  }
   const safeDt = Math.min(0.25, Math.max(0, Number.isFinite(dt) ? dt : 0));
   const safeSpeed = Number.isFinite(speed) ? speed : 0;
   const safeSteer = Math.max(-1, Math.min(1, Number.isFinite(steer) ? steer : 0));
