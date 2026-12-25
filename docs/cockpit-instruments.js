@@ -25,13 +25,13 @@ export function cockpitReadout(typeId='gt',{speed=0,gear,rpm,throttle=0}={}){
  const spec=getSpec(typeId),v=clamp(number(speed,0),0,125),kmh=Math.round(v*3.6);
  const wheelRpm=v*60/(TAU*spec.radius);
  let g;
- if(gear==='N'||gear===0)g=0;
+ if(gear==='N'||gear==='R'||gear===0)g=0;
  else if(Number.isFinite(gear))g=clamp(Math.round(gear),1,spec.ratios.length);
  else if(v<.3)g=0;
  else {g=1;while(g<spec.ratios.length&&wheelRpm*spec.ratios[g-1]>spec.red*.91)g++;}
  const fallback=g===0?spec.idle+clamp(number(throttle,0),0,1)*1200:Math.max(spec.idle,wheelRpm*spec.ratios[g-1]);
  const tach=clamp(number(rpm,fallback),0,spec.tach*1000);
- return {kmh,gear:g===0?'N':g,rpm:Math.round(tach),rpmSource:Number.isFinite(rpm)?'supplied':'derived',speedFraction:clamp(kmh/spec.max,0,1),rpmFraction:clamp(tach/(spec.tach*1000),0,1)};
+ return {kmh,gear:gear==='R'?'R':g===0?'N':g,rpm:Math.round(tach),rpmSource:Number.isFinite(rpm)?'supplied':'derived',speedFraction:clamp(kmh/spec.max,0,1),rpmFraction:clamp(tach/(spec.tach*1000),0,1)};
 }
 function defaultCanvasFactory(w,h){if(typeof document!=='undefined'){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}if(typeof OffscreenCanvas!=='undefined')return new OffscreenCanvas(w,h);throw new Error('Cockpit instruments require a Canvas 2D factory');}
 function textureFor(canvas){const t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.SRGBColorSpace;t.minFilter=THREE.LinearFilter;t.magFilter=THREE.LinearFilter;t.generateMipmaps=false;t.anisotropy=1;t.needsUpdate=true;return t;}

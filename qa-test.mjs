@@ -542,6 +542,19 @@ for(const mode of ['webgl','desktop','denied','compat-pref'])await test('Product
  const longBefore=dbg();frames(140,160);await flush();const longAfter=dbg();ok(Math.abs(longAfter.wallSeconds-longBefore.wallSeconds-22.4)<.008&&Math.abs(longAfter.simSeconds-longBefore.simSeconds-22.4)<.05,'ordinary slow frames diluted simulated time');ok(Math.abs(longAfter.droppedSeconds-longBefore.droppedSeconds)<.003,'within-catchup slow rendering dropped time');
  assert.equal(els.get('hudFps').textContent,els.get('fps').textContent,'visible counter must match actual measured display');assert.equal(els.get('fpsBadge').hidden,false);const measured=Number(els.get('fps').textContent);ok(measured>=5&&measured<=7,'6.25 fps wall clock reported as '+measured);if(!forceFallback){ok(dbg().resolutionScale<.99&&dbg().resolutionScale>=.47,'adaptive resolution failed to respond to sustained slow frames');ok(frameView.pixelRatio<.90,'reduced resolution not applied to renderer');}if(forceFallback)ok(drawCommands>400,'insufficient actual 2d projection commands');
  const stallA=dbg();frames(1,1000);const stallB=dbg();ok(Math.abs(stallB.wallSeconds-stallA.wallSeconds-1)<.005&&Math.abs(stallB.simSeconds-stallA.simSeconds-.30)<=.04&&Math.abs(stallB.droppedSeconds-stallA.droppedSeconds-.70)<.005,'long stall cap/telemetry misreported');diagnostics.push('Production '+(forceFallback?'compatibility loop (real projection, mock Canvas2D):':'WebGL loop (mock drawing backend):')+' drive/pause/reset/garage/cockpit/preferences, modal focus, manual steering persistence, paused-render throttle and background recovery passed. Mobile low graphics traffic counts Light/Normal/Busy: '+[light,normal,busy].join('/')+'.');
+ {// Free roam through the real settings, keyboard, loop, traffic and renderer.
+  const back=s=>closers.find(x=>x.dataset.close===s).onclick(),rel=()=>{const d=dbg(),a=d.heading-Math.atan(roadApi.roadSlope(d.z));return Math.atan2(Math.sin(a),Math.cos(a));};
+  show('pauseBtn');show('settingsBtn');select('trafficSelect','light');select('steeringSelect','freeroam');assert.equal(JSON.parse(prefs.getItem('coastline-v1')).steering,'freeroam');back('settings');show('resetBtn');
+  assert.equal(dbg().routeFacing,1);const trip=dbg().distance;key('KeyA',true);let n=0;for(;Math.abs(rel())<3&&n<1800;n++){key('KeyW',dbg().speed<3.6);frames(1);}
+  key('KeyA',false);ok(n<1800&&dbg().routeFacing===-1,'keyboard U-turn did not complete');
+  const paused=dbg();show('pauseBtn');frames(20);assert.equal(dbg().z,paused.z);assert.equal(dbg().heading,paused.heading);back('pause');
+  const z=dbg().z;for(let i=0;i<300;i++){const d=dbg(),e=rel(),err=e-Math.sign(e)*Math.PI+.12*(d.offset+5.25);key('KeyW',d.speed<9);key('KeyD',err>.04);key('KeyA',err<-.04);frames(1);}
+  for(const k of ['KeyW','KeyA','KeyD'])key(k,false);ok(dbg().z>z+10,'did not drive back along +z');ok(dbg().distance>trip,'trip did not grow');
+  show('pauseBtn');show('resetBtn');ok(dbg().speed===0&&dbg().routeFacing===-1&&Math.abs(dbg().offset+5.25)<1e-6&&Math.abs(rel())>3.14,'reset lost return direction');
+  key('KeyS',true);frames(60);ok(dbg().reversing&&(forceFallback||els.get('gear').textContent==='R'),'held brake did not engage reverse');key('KeyS',false);
+  show('pauseBtn');show('settingsBtn');select('steeringSelect','manual');ok(dbg().speed===0&&!dbg().reversing&&dbg().routeFacing===1&&Math.abs(rel())<1e-9&&Math.abs(dbg().offset-5.25)<1e-6,'leaving free roam did not restore the original direction');
+  select('trafficSelect','normal');back('settings');back('pause');const m=dbg().z;key('KeyW',true);frames(60);key('KeyW',false);ok(dbg().z<m,'manual no longer drives forward');
+ }
  if(desktop){
   const canvas=els.get('game'),pause=els.get('pauseBtn'),camera=els.get('cameraBtn'),[garageX,pauseX,resume,settingsX]=closers;
   resume.id='resumeBtn';

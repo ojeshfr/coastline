@@ -195,6 +195,7 @@ function recordSurface(sim,wetness,wet,scale,gravity,sideGravity,frontLoad,later
  * velocity direction. Positive slipAngle and positive driftYawRate signify
  * rightward velocity relative to the body, and rightward yaw respectively. */
 export function resetDriftState(sim){
+ if(sim.freeRoam)clearFreeRoam(sim);
  sim.driftActive=false;sim.drifting=false;sim.spinRecovery=false;
  sim.velocityHeading=finite(sim.heading,Math.atan(roadSlope(finite(sim.z))));
  sim.slipAngle=0;sim.driftYawRate=0;sim.frontSlip=0;sim.rearSlip=0;
@@ -432,12 +433,110 @@ function stepSport(sim,car,input,dt,surface){
  sim._sportX=sim.x;sim._sportZ=sim.z;syncRoadPose(sim);
 }
 
+// ---- Free roam: unrestricted yaw on the existing two-way highway. ----
+// Kinematic bicycle with a tyre-limited yaw rate. `speed` stays a non-negative
+// ground speed everywhere; `reversing` is the only travel sign. Position is
+// always integrated from heading and travel, so z may rise or fall.
+const FREE_LOCK=.54,RAIL_HALF=7.43,REVERSE_MAX=6,REVERSE_ACCEL=2.4,REVERSE_HOLD=.35;
+/** Travel sense along the route: +1 = original direction (z falls), -1 = back.
+ * The dead band around broadside prevents flicker during a turn. */
+export function routeDirection(sim,previous=1){
+ const rel=Math.cos(finite(sim?.heading)-Math.atan(roadSlope(finite(sim?.z))));
+ return rel>.3?1:rel<-.3?-1:previous<0?-1:1;
+}
+function clearFreeRoam(sim){sim.freeRoam=false;sim.reversing=false;sim.reverseHold=0;sim.railContact=false;}
+const freeBound=(profile,z,heading)=>Math.min(ROAD_EDGE,RAIL_HALF-sportFootprint(profile,heading,roadSlope(z)));
+function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
+ const physical=realSurface(surface),x=sim.x,z=sim.z,heading=sim.heading,off=x-roadX(z),grade=physical?roadGrade(z):0;
+ sim.steer=mix(sim.steer,steer,ease(7,h));
+ const speed=sim.speed;
+ // Brake held at a standstill selects reverse; throttle selects forward.
+ if(speed===0&&brake>.5&&gas<.1&&!sim.reversing){
+  sim.reverseHold+=h;if(sim.reverseHold>=REVERSE_HOLD){sim.reversing=true;sim.reverseHold=0;}
+ }else if(brake<=.5||speed>0)sim.reverseHold=0;
+ if(sim.reversing&&speed===0&&gas>.1)sim.reversing=false;
+ const dir=sim.reversing?-1:1,wetness=physical?unit(surface.wetness):0,normal=1/Math.hypot(1,grade);
+ const wet=physical?wetGripFactor(speed,wetness):1,shoulder=1-.28*smooth((Math.abs(off)-5.9)/.72),scale=normal*shoulder;
+ const travelHeading=heading+(dir<0?Math.PI:0),gravityOn=physical&&surface.gradeGravity===true;
+ const gravity=gravityOn?gradeAlongAcceleration(grade,travelHeading):0,sideGravity=gravityOn?gradeSideAcceleration(grade,travelHeading):0;
+ // Full mechanical lock when manoeuvring; less rack at speed, then tyre grip.
+ const wheelbase=profile.a+profile.b,delta=sim.steer*FREE_LOCK/(1+(speed/16)**2);sim.wheelSteer=delta;
+ const grip=G*profile.mu*scale*wet,yawCap=.94*grip/Math.max(1,speed);
+ const yawRate=clamp(speed*Math.tan(delta)/wheelbase,-yawCap,yawCap);
+ const lateralUse=Math.min(.94,Math.abs(yawRate)*speed/Math.max(.01,grip)),left=Math.sqrt(1-lateralUse*lateralUse);
+ let nextSpeed;
+ if(sim.reversing){
+  const push=brake*(1-gas)*REVERSE_ACCEL*unit((REVERSE_MAX-speed)*2),stop=Math.min(G*profileFor(car).brakeG,grip*left)*gas;
+  nextSpeed=speed===0&&push===0?0:clamp(speed+(push-stop-(speed>0?.5+.12*speed:0)+gravity)*h,0,REVERSE_MAX);
+ }else nextSpeed=speedCore(car,speed,gas,brake,h,wetness,scale*left,gravity);
+ const travel=(speed+nextSpeed)*.5*h,slide=.6*travel;
+ let turn=-dir*yawRate*h,nextHeading=heading+turn,contact=false;
+ // A bumper swinging into the rail must pivot the centre inward. Never use
+ // more inward movement than this tick's own travel can physically provide.
+ const inward=a=>Math.abs(off)-freeBound(profile,z,a),allowance=Math.max(slide,inward(heading));
+ if(inward(nextHeading)>allowance){
+  let lo=0,hi=1;for(let i=0;i<9;i++){const m=(lo+hi)*.5;if(inward(heading+turn*m)<=allowance)lo=m;else hi=m;}
+  turn*=lo;nextHeading=heading+turn;contact=true;
+ }
+ const mid=heading+turn*.5,cos=dir*Math.cos(mid),sin=dir*Math.sin(mid),run=manualRun(z,cos,travel);
+ const dx=-sin*run,dz=-cos*run;let nextZ=z+dz,nextOff=x+dx-roadX(nextZ);
+ const bound=freeBound(profile,nextZ,nextHeading);
+ if(Math.abs(nextOff)>bound){
+  contact=true;
+  const s=roadSlope(z),along=(dx*s+dz)/(1+s*s),side=Math.sign(nextOff);
+  const room=bound-side*off,out=side*(nextOff-off);
+  if(room>=0){
+   // Keep only the part of the outward motion that reaches the rail.
+   const f=out>1e-12?clamp(room/out,0,1):0;nextZ=z+along+(dz-along)*f;nextOff=side*Math.min(bound,side*off+out*f);
+  }else{
+   const pull=Math.min(-room,slide),keep=travel>0?Math.sqrt(1-(pull/travel)**2):0;
+   nextZ=z+along*keep;nextOff=off-side*pull;
+  }
+  // Absorb outward energy only; scraping never adds speed. The nose is eased
+  // toward the rail in proportion to motion, so nothing spins at rest.
+  const outward=Math.max(0,out/h);
+  nextSpeed=Math.max(0,nextSpeed-(.3+7*outward)*h);
+  if(outward>.02){
+   const rel=wrap(nextHeading-Math.atan(roadSlope(nextZ))),c=Math.cos(rel);
+   // Broadside contact follows the steering wheel; otherwise the nearer way.
+   const forward=Math.abs(c)<.12&&Math.abs(sim.steer)>.2?-dir*sim.steer*Math.sin(rel)<0:c>=0;
+   const pivot=clamp(wrap((forward?0:Math.PI)-rel),-1.6*h,1.6*h)*unit(nextSpeed/1.2);
+   let more=clamp(turn+pivot,-1.8*h,1.8*h)-turn;
+   // From broadside a front corner must first swing past the bumper line. Let
+   // it load the rail by millimetres; the next tick moves the centre inward.
+   const floor=Math.min(Math.abs(nextOff)-Math.min(slide,.006),freeBound(profile,nextZ,nextHeading));
+   for(let i=0;i<8;i++,more*=.5)if(freeBound(profile,nextZ,nextHeading+more)>=floor){nextHeading+=more;break;}
+  }
+  sim.shake=Math.max(sim.shake,.05+.10*smooth(outward/6));
+ }
+ sim.z=nextZ;sim.x=roadX(nextZ)+nextOff;sim.offset=nextOff;sim.heading=wrap(nextHeading);sim.speed=nextSpeed;
+ sim.velocityHeading=wrap(sim.heading+(dir<0?Math.PI:0));sim.railContact=sim.railContact||contact;
+ sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(sim.x-x,roadY(sim.z)-roadY(z),sim.z-z);
+ if(physical){
+  const a=clamp((nextSpeed-speed)/h-gravity,-grip,grip),load=clamp(profile.b/wheelbase-dir*a/(G*normal)*profile.cg/wheelbase,.34,.72);
+  recordSurface(sim,wetness,wet,scale*wet,gravity,sideGravity,load,0,1,1,a,yawRate*speed,grip);
+ }
+}
+function stepFreeRoam(sim,car,input,dt,surface){
+ const profile=SPORT[car?.id]||SPORT.sedan;
+ if(sim.driftActive)resetDriftState(sim);
+ if(!sim.freeRoam){clearFreeRoam(sim);sim.freeRoam=true;}
+ sim.z=finite(sim.z);sim.x=finite(sim.x,roadX(sim.z)+finite(sim.offset));sim.heading=wrap(finite(sim.heading,Math.atan(roadSlope(sim.z))));
+ sim.speed=clamp(finite(sim.speed),0,maxFor(car));sim.steer=clamp(finite(sim.steer),-1,1);sim.shake=Math.max(0,finite(sim.shake));sim.railContact=false;
+ const old=sim.x-roadX(sim.z),gas=unit(input?.gas),brake=unit(input?.brake),steer=clamp(finite(input?.steer),-1,1);
+ const n=Math.max(1,Math.ceil(dt/SPORT_STEP-1e-9));
+ for(let i=0;i<n;i++)freeRoamSubstep(sim,car,profile,gas,brake,steer,dt/n,surface);
+ sim.lateralSpeed=(sim.offset-old)/dt;syncRoadPose(sim);
+}
+
 /** Existing five arguments unchanged. Pass the existing weather state via
  * the optional final {wetness, gradeGravity:true} for surface realism. */
 export function stepSteering(sim,car,input,dt,mode='assisted',surface){
  const physical=realSurface(surface);
  if(!physical&&sim.surfaceActive===true)resetSurfaceState(sim);
  dt=clamp(finite(dt),0,MAX_STEP);if(dt===0){syncRoadPose(sim);return;}
+ if(mode==='freeroam'){stepFreeRoam(sim,car,input,dt,surface);return;}
+ if(sim.freeRoam)clearFreeRoam(sim);
  if(mode==='drift'||mode==='sport'){stepSport(sim,car,input,dt,surface);return;}
  if(sim.driftActive)resetDriftState(sim);
  const limit=maxFor(car),profile=profileFor(car),handling=clamp(finite(car?.handling,1),.5,1.5);

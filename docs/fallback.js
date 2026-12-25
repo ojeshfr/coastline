@@ -97,6 +97,11 @@ export class CanvasWorld {
   coast(z){return -14.5-6.8*(.5+.5*Math.sin(z*.016))+2.8*Math.sin(z*.046)+2.1*Math.cos(z*.071);}
   cliff(z){return 22.5+5.8*Math.sin(z*.018)+4.6*Math.cos(z*.007)+2.5*Math.sin(z*.058)+1.3*Math.sin(z*.096);}
   cliffHeight(z){return 16.7+9*Math.sin(z*.015+.4)+5.0*Math.cos(z*.037)+1.9*Math.sin(z*.13);}
+  // Inclusive grid indices between two distances ahead of the camera.
+  cells(far,near,step){
+    const a=this.camZ-(this.way||1)*far,b=this.camZ-(this.way||1)*near;
+    return [Math.ceil(Math.min(a,b)/step),Math.floor(Math.max(a,b)/step)];
+  }
   drawSky(){
     const g=this.ctx,w=this.w,h=this.h,hy=this.horizon;
     g.fillStyle=gradient(g,0,0,0,hy*1.06,[[0,color(this.top)],[.63,color(RGB(this.top,this.skyH,.56))],[1,color(this.skyH)]]);
@@ -129,14 +134,16 @@ export class CanvasWorld {
     // Ocean glints lie on a fixed world-space sea plane. Elevating the road
     // increases actual eye height over water; the sea never follows roadY.
     g.lineCap='round';
-    for(let j=Math.ceil((this.camZ-1550)/34);j<=Math.floor((this.camZ-22)/34);j++){
+    const [glint0,glint1]=this.cells(1550,22,34);
+    for(let j=glint0;j<=glint1;j++){
       const z=j*34+hash(j*7.3)*12,base=roadX(z)+this.coast(z)-10;
       for(let i=0;i<8;i++){const x=base-8-i*63-hash(j*13+i*9)*44,len=3+hash(j*19+i*3)*12;
         const a=this.project(x,SEA_LEVEL+.018,z),b=this.project(x+len,SEA_LEVEL+.018,z);if(a.d<NEAR||b.d<NEAR||a.y<hy-.4||a.y>h+10||Math.max(a.x,b.x)<-10||Math.min(a.x,b.x)>w+10)continue;
         const depthFade=clamp(a.s/7,.16,1);g.strokeStyle='rgba(207,245,239,'+(this.day*(.04+.18*depthFade)).toFixed(3)+')';g.lineWidth=clamp(a.s*.095,.55,1.5);g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke();}
     }
     // Irregular wave-cut stacks stand offshore and help anchor the horizon.
-    for(let i=Math.ceil((this.camZ-850)/142);i<=Math.floor((this.camZ-65)/142);i++){
+    const [stack0,stack1]=this.cells(850,65,142);
+    for(let i=stack0;i<=stack1;i++){
       if(hash(i*3.7)<.33)continue;
       const z=i*142+hash(i*8)*34,x=roadX(z)+this.coast(z)-29-hash(i*12)*25,hgt=4.8+hash(i*22)*8,wid=5+hash(i*11)*6;
       const b=this.project(x,SEA_LEVEL,z),t=this.project(x,SEA_LEVEL+hgt,z);if(b.d<NEAR||t.d<NEAR||b.x< -wid*b.s||b.x>this.w+wid*b.s)continue;
@@ -196,6 +203,7 @@ export class CanvasWorld {
     // Integrate near lane dashes into each depth band so a nearer hill can
     // occlude the paint beyond the crest. Three metres of paint / twelve-metre
     // stride matches the shared world atlas (one stripe every 12 m).
+    if(farZ>nearZ)[farZ,nearZ]=[nearZ,farZ];
     const g=this.ctx,start=Math.floor(farZ/12)*12;
     for(let z=start;z<nearZ;z+=12){const a=Math.max(z,farZ),b=Math.min(z+3,nearZ);if(b-a<.001)continue;
       for(let off of [-3.5,3.5])quad(g,this.track(a,off-.064,.021),this.track(a,off+.064,.021),this.track(b,off+.064,.021),this.track(b,off-.064,.021),this.roadTint('#f2eee4',dep,(a+b)*.5,off,0,true));
@@ -218,7 +226,7 @@ export class CanvasWorld {
     }
   }
   prop(z,i){
-    const g=this.ctx,dep=this.camZ-z;
+    const g=this.ctx,dep=(this.camZ-z)*(this.way||1);
     if(dep<1.6)return;
     // Continuous delineator posts, occasionally interrupted by trees and coastal scrub.
     let p=this.track(z,-8.30,0),t=this.track(z,-8.30,.83);
@@ -336,22 +344,24 @@ export class CanvasWorld {
     this.f=h/(2*Math.tan(view.fov*Math.PI/360));this.horizon=h*.5+this.f*Math.tan(pitch);
     this.time=(globalThis.performance?.now?.()||Date.now())*.001;this.theme(Number.isFinite(phase)?phase:.58,weather);
     this.roadLampDX=-Math.sin(heading);this.roadLampDZ=-Math.cos(heading);this.roadLampX=sim.x+this.roadLampDX*2;this.roadLampZ=sim.z+this.roadLampDZ*2;this.roadLaneOffset=clamp(sim.x-roadX(sim.z),-7.25,7.25);
+    // Free roam can look back along the route; mirror the painter's ordering.
+    const way=this.way=this.cos<0?-1:1;
     this.drawSky();
-    const seg=this.distances.map(d=>({z:this.camZ-d/Math.max(.7,this.cos),d}));
-    let props=[],propFirst=Math.ceil((this.camZ-315)/5.3),last=Math.floor((this.camZ-2.8)/5.3);
+    const seg=this.distances.map(d=>({z:this.camZ-way*d/Math.max(.7,Math.abs(this.cos)),d}));
+    let props=[],[propFirst,last]=this.cells(315,2.8,5.3);
     for(let i=propFirst;i<=last;i++)props.push({z:i*5.3,i});
-    for(const actor of trafficActors){if(actor.active!==false&&Number.isFinite(actor.z)&&Number.isFinite(actor.x)&&actor.z<this.camZ-1.6&&actor.z>this.camZ-780)props.push({z:actor.z,actor});}
+    for(const actor of trafficActors){if(actor.active!==false&&Number.isFinite(actor.z)&&Number.isFinite(actor.x)&&(this.camZ-actor.z)*way>1.6&&(this.camZ-actor.z)*way<780)props.push({z:actor.z,actor});}
     // The player sprite is projected at the rear plane; depth-sort it at
     // the rearmost footprint corner as well, or the next road band would
     // incorrectly paint over the bumper and tyres in close mode.
-    if(!cockpit)props.push({z:sim.z+Math.cos(heading)*spec.l*.47+Math.abs(Math.sin(heading))*spec.w*.5+.08,player:true});
-    props.sort((a,b)=>a.z-b.z);
-    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,spec.color,false,true,Number.isFinite(sim.handbrake)&&sim.handbrake>.1,0,heading);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
+    if(!cockpit)props.push({z:sim.z+Math.cos(heading)*spec.l*.47+way*(Math.abs(Math.sin(heading))*spec.w*.5+.08),player:true});
+    props.sort((a,b)=>(a.z-b.z)*way);
+    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,spec.color,false,true,Number.isFinite(sim.handbrake)&&sim.handbrake>.1,0,heading);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir*way>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
     // Terrain, lane paint and props are depth-ordered together. A nearer
     // sloped road band naturally obscures lower parts of a distant car or tree
     // beyond a crest instead of drawing the billboard through solid terrain.
-    let pi=0;while(pi<props.length&&props[pi].z<seg[seg.length-1].z)pi++;
-    for(let i=seg.length-1;i>0;i--){this.band(seg[i],seg[i-1]);while(pi<props.length&&props[pi].z<=seg[i-1].z)drawProp(props[pi++]);}
+    let pi=0;while(pi<props.length&&(props[pi].z-seg[seg.length-1].z)*way<0)pi++;
+    for(let i=seg.length-1;i>0;i--){this.band(seg[i],seg[i-1]);while(pi<props.length&&(props[pi].z-seg[i-1].z)*way<=0)drawProp(props[pi++]);}
     while(pi<props.length)drawProp(props[pi++]);
     if(this.rain>.025&&!reducedMotion){
       g.strokeStyle='rgba(215,230,239,'+(.10+.13*this.rain)+')';g.lineWidth=.8;g.beginPath();

@@ -187,7 +187,8 @@ export class CameraRig {
       // so crest and grade changes can't lower it through the road mesh.
       camera.position.set(camX,roadY(camZ)+height+bob+shY,camZ);
       const ahead=mix(13.5+motion*expansion*5.5,5.1+motion*expansion*1.2,close);
-      const preview=cap(angle(Math.atan(roadSlope(z-Math.cos(heading)*ahead))-heading),-.32,.32);
+      const route=Math.atan(roadSlope(z-Math.cos(heading)*ahead)),back=sim.freeRoam===true&&Math.cos(heading-route)<0?Math.PI:0;
+      const preview=cap(angle(route+back-heading),-.32,.32);
       const lookHeading=heading+.28*angle(yaw-heading)+.19*driftBias+motion*expansion*.12*preview;
       const lookX=x-Math.sin(lookHeading)*ahead,lookZ=z-Math.cos(lookHeading)*ahead;
       const lookHeight=mix(.86+.18*carHeight-motion*.10+pitch,.33+.15*(carHeight-1.27)+pitch*.7,close);

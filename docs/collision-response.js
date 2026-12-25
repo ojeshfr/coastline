@@ -48,7 +48,7 @@ export function applyTrafficImpact(sim,car,event){
     sim.speed*=.42;sim.shake=.72;sim.lateralSpeed*=.3;return null;
   }
   const before=Math.max(0,finite(sim.speed)),route=Math.atan(roadSlope(finite(sim.z)));
-  const body=finite(sim.heading,route),velocity=sim.driftActive?finite(sim.velocityHeading,body):body;
+  const body=finite(sim.heading,route),velocity=sim.driftActive||sim.freeRoam?finite(sim.velocityHeading,body):body;
   const rel=wrap(velocity-route),bodyRel=wrap(body-route);
   const nx=event.normalSide,ny=event.normalAlong;
   const fside=-Math.sin(rel),falong=-Math.cos(rel);

@@ -11,6 +11,7 @@
 import * as THREE from './vendor/three.module.js';
 import { roadX, roadSlope, roadY, roadGrade, roadMetric, roadPitch, roadRoll } from './road.js';
 import { createCar, CAR_TYPES, updateCarVisual, setTrafficVisualDistance } from './cars.js';
+import {routeDirection} from './driving.js';
 import {describeSweptImpact} from './collision-response.js';
 
 const LANES = [-5.25, -1.75, 1.75, 5.25];
@@ -109,7 +110,7 @@ function indicators(scene) {
 export class Traffic {
   constructor(scene,quality='high') {
     this.scene=scene; this.actors=[]; this.pool=this.actors;this._presentationVisible=true;
-    this._seed=0x3458aba1; this._count=0; this._ready=false; this._z=0; this._wetness=0;
+    this._seed=0x3458aba1; this._count=0; this._ready=false; this._z=0; this._facing=1; this._wetness=0;
     this._prevX=0; this._prevZ=0; this._playerValid=false; this._lastImpact=-10; this._time=0;
     this._prevPlayerSide=.915;this._prevPlayerLong=2.24;
     this._result={collision:false,nearby:0,nearMisses:0};
@@ -232,7 +233,7 @@ export class Traffic {
       const preferred=a.dir<0?3:0;
       const l=this._rand()<profile[3]?preferred:(laneBase+1-(preferred-laneBase));
       const d=offset ? offset+(k===0?0:this._range(-34,34)) :
-        (behind?this._range(REAR*0.68,REAR*0.97):-this._range(FAR*0.69,FAR*0.98));
+        this._facing*(behind?this._range(REAR*0.68,REAR*0.97):-this._range(FAR*0.69,FAR*0.98));
       const pos=pz+d;
       if(abs(d)<28||!this._clear(l,pos,a))continue;
       lane=l;z=pos;break;
@@ -342,6 +343,8 @@ export class Traffic {
     const out=this._result;out.collision=false;out.nearby=0;out.nearMisses=0;if(out.impact)delete out.impact;
     if(!player||!Number.isFinite(player.z)||!Number.isFinite(player.x))return out;
     this._wetness=surface&&surface.enabled!==false&&Number.isFinite(surface.wetness)?cap(surface.wetness,0,1):0;
+    // Free roam may face either way along the route: mirror the spawn window.
+    const free=player.freeRoam===true,facing=this._facing=free?routeDirection(player,this._facing):1;
     if(abs(player.z-this._z)>250)this.reset(player.z);
     dt=Number.isFinite(dt)?cap(dt,0,0.1):0;
     this._time+=dt;this._z=player.z;
@@ -350,7 +353,7 @@ export class Traffic {
     const poff=p.x-roadX(p.z),slope=roadSlope(p.z),grade=roadGrade(p.z);
     const norm=1/roadMetric(p.z),upNorm=1/Math.hypot(1,grade);
     const tangent=Math.atan(slope);p.heading=Number.isFinite(player.heading)?player.heading:tangent;
-    p.drift=player.driftActive===true;
+    p.drift=player.driftActive===true||free;
     const travelHeading=p.drift&&Number.isFinite(player.velocityHeading)?player.velocityHeading:p.heading;
     // Use the physical velocity direction, not the nose of a sideways car.
     const sy=Math.sin(travelHeading),cy=Math.cos(travelHeading),headingNorm=1/Math.hypot(1,grade*cy);
@@ -364,11 +367,12 @@ export class Traffic {
       // Deliberate spins/handbrake slides do not widen a near-miss reward
       // window. Ordinary clean passes in Sport still use the normal scoring.
       p.scoreAllowed=abs(Number.isFinite(player.slipAngle)?player.slipAngle:0)<.15&&
-        (Number.isFinite(player.handbrake)?player.handbrake:0)<.20;
+        (Number.isFinite(player.handbrake)?player.handbrake:0)<.20&&
+        (!free||player.reversing!==true&&c>.9);
     }
     // Dot product between player surface-aligned forward and the shared road
     // tangent. This correctly projects diagonal steering even on an incline.
-    p.roadSpeed=p.speed*cap((slope*sy+(1+grade*grade)*cy)*norm*headingNorm,0,1);
+    p.roadSpeed=p.speed*cap((slope*sy+(1+grade*grade)*cy)*norm*headingNorm,free?-1:0,1);
     const prevOffset=this._prevX-roadX(this._prevZ);
     const crossing=Number.isFinite(player.lateralSpeed)?player.lateralSpeed:
       (dt>0&&this._playerValid?(poff-prevOffset)/dt:0);
@@ -377,9 +381,9 @@ export class Traffic {
     for(let i=0;i<this._count;i++){
       const a=this.actors[i];
       if(!a.active){this._place(a,p.z,0,0);if(!a.active)continue;}
-      const dz=a.z-p.z;
+      const dz=(a.z-p.z)*facing;
       if(dz>REAR || dz< -FAR){
-        this._place(a,p.z,0,dz < -FAR && a.dir<0);if(!a.active)continue;
+        this._place(a,p.z,0,dz < -FAR && a.dir*facing<0);if(!a.active)continue;
       }
       a.brain-=dt;a.relax-=dt;
       if(a.brain<=0){this._think(a,p,poff);a.brain=this._range(.12,.20);}

@@ -1607,11 +1607,13 @@ export class World{
   }
  }
  setQuality(v){v=v==='low'?'low':'high';if(v===this.quality)return;this.quality=v;this._configureQuality();this.zone=Infinity;if(v==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadMasonryPhoto();this._loadCliffPhotos();this._loadHousePhotos();this._loadHero();}}
- refill(z){
- let id=Math.floor(z/L),mobile=this.quality==='low',far=mobile?3:6,back=mobile?1:2;
+ // The long view window follows the direction of travel along the route.
+ refill(z,facing=1,budget=Infinity){
+ let id=Math.floor(z/L),mobile=this.quality==='low',far=mobile?3:6,back=mobile?1:2,pending=0;
+ const lo=id-(facing<0?back:far),hi=id+(facing<0?far:back);
  this._oliveHero.beginRefill();this._hazelNear.beginRefill();
- for(const [i,t] of this.tiles){if(t.mobile!==mobile||i<id-far||i>id+back){this._cottage?.beforeEvict(t);this._beacon?.beforeEvict(t);this._yacht?.beforeEvict(t);this.root.remove(t.group);for(const m of t.group.children)m.geometry.dispose();this.tiles.delete(i);}}
- for(let i=id-far;i<=id+back;i++)if(!this.tiles.has(i)){const t=makeTile(this,i);this.tiles.set(i,t);this.root.add(t.group);}
+ for(const [i,t] of this.tiles){if(t.mobile!==mobile||i<lo||i>hi){this._cottage?.beforeEvict(t);this._beacon?.beforeEvict(t);this._yacht?.beforeEvict(t);this.root.remove(t.group);for(const m of t.group.children)m.geometry.dispose();this.tiles.delete(i);}}
+ for(let k=0;k<=hi-lo;k++){const i=facing>0&&budget!==Infinity?hi-k:lo+k;if(this.tiles.has(i))continue;if(budget--<=0){pending++;continue;}const t=makeTile(this,i);this.tiles.set(i,t);this.root.add(t.group);}
  if(!mobile)this._rebuildMassif(id);
  for(const m of this.foliage)m.count=0;this.rocks.count=0;
  for(const [zone,t] of this.tiles){let d=Math.abs(zone-id),olive=mobile||d>2?null:planOliveAnchor(t,roadX);
@@ -1625,10 +1627,13 @@ export class World{
    for(let ri=0;ri<t.rocks.length;ri++){if(mobile&&(d>1||ri%4!==0))continue;const [x,y,zz,w,h,len,a,q]=t.rocks[ri],m=this.rocks;this.obj.position.set(x,y,zz);this.obj.rotation.set(q*.36,a,q*.27);this.obj.scale.set(w,h,len);this.obj.updateMatrix();m.setMatrixAt(m.count++,this.obj.matrix);}
  }
  appendGrovePool(this,id);this._hazelNear.collect();
- for(const m of this.foliage){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}this.rocks.instanceMatrix.needsUpdate=true;this.zone=id;this._groundCover.refill(this,id);this._refreshHeroes();this._crags.sync(id);
+ for(const m of this.foliage){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}this.rocks.instanceMatrix.needsUpdate=true;this.zone=id;this.facing=facing;this._tilesPending=pending;this._groundCover.refill(this,id);this._refreshHeroes();this._crags.sync(id);
  }
- update(z,dt=0,phase=.57){if(!Number.isFinite(z))z=0;if(!Number.isFinite(dt))dt=0;if(!Number.isFinite(phase))phase=.57;
- if(Math.floor(z/L)!==this.zone)this.refill(z);
+ update(z,dt=0,phase=.57,facing=1){if(!Number.isFinite(z))z=0;if(!Number.isFinite(dt))dt=0;if(!Number.isFinite(phase))phase=.57;facing=facing<0?-1:1;
+ // Turning round needs a new far window: build one tile per frame, nearest
+ // first, instead of one long hitch. Ordinary travel is unchanged.
+ if(Math.floor(z/L)!==this.zone)this.refill(z,facing);
+ else if(facing!==(this.facing??1)||this._tilesPending>0)this.refill(z,facing,1);
  if(this.quality==='high'&&!this.vergeDetail){
   this.vergeDetail=new VergeDetail(THREE,this.root,[this.foliageHigh[7],this.foliageHigh[6]],this.foliageMat,(zz,o,w)=>{
    const id=Math.floor(zz/L),t=this.tiles.get(id),x=roadX(zz)+o,half=w*.58;

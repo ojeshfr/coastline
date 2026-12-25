@@ -10,7 +10,7 @@ export function resolveHudPresentation({mode='adaptive',cameraMode='chase',physi
  // Only hide a duplicate speedometer automatically when the actual in-car
  // instruments exist and are functional. Loading/failure retains full speed.
  const hasGauges=camera==='cockpit'&&physicalInstruments===true,visible=mode!=='immersive';
- return {mode,camera,handling:driftMode?'sport':handlingMode==='manual'?'manual':'assisted',showSpeed:visible&&(mode==='full'||!hasGauges),showTrip:mode==='adaptive'||mode==='full',showScene:mode==='adaptive'||mode==='full',showBrand:visible,showRoute:mode==='full'||mode==='adaptive'&&camera==='chase',showHandbrake:sport,showDrift:sport&&driftActive===true&&visible};
+ return {mode,camera,handling:driftMode?'sport':handlingMode==='manual'||handlingMode==='freeroam'?handlingMode:'assisted',showSpeed:visible&&(mode==='full'||!hasGauges),showTrip:mode==='adaptive'||mode==='full',showScene:mode==='adaptive'||mode==='full',showBrand:visible,showRoute:mode==='full'||mode==='adaptive'&&camera==='chase',showHandbrake:sport,showDrift:sport&&driftActive===true&&visible};
 }
 /** Actual road centerline preview. The road stays aligned around its local
  * tangent instead of twitching with drift yaw; the driver arrow reflects the
@@ -19,13 +19,13 @@ export function resolveHudPresentation({mode='adaptive',cameraMode='chase',physi
  */
 export function buildRoutePreview({sim,roadX,roadMetric,ahead=180,behind=28,step=4}={}){
  if(!sim||!Number.isFinite(sim.x)||!Number.isFinite(sim.z)||typeof roadX!=='function')return null;
- const z0=sim.z,x0=sim.x,slope=(z)=>(roadX(z+.25)-roadX(z-.25))/.5,heading=Math.atan(slope(z0));if(!Number.isFinite(heading))return null;
+ const z0=sim.z,x0=sim.x,slope=(z)=>(roadX(z+.25)-roadX(z-.25))/.5,tangent=Math.atan(slope(z0)),sense=sim.freeRoam===true&&Math.cos(sim.heading-tangent)<0?-1:1,heading=sense<0?tangent+Math.PI:tangent;if(!Number.isFinite(heading))return null;
  const metric=z=>{const v=typeof roadMetric==='function'?roadMetric(z):Math.hypot(1,slope(z));return Number.isFinite(v)&&v>0?Math.max(1,v):1;};
  const zStep=(z,d)=>{const mid=z+d/metric(z)*.5;return z+d/metric(mid);};
  const safeAhead=Math.max(1,Math.min(300,Number.isFinite(ahead)?ahead:180)),safeBehind=Math.max(0,Math.min(80,Number.isFinite(behind)?behind:28)),spacing=Math.max(2,Math.min(12,Number.isFinite(step)?step:4));
  const cos=Math.cos(heading),sin=Math.sin(heading),scale=.34,cx=66,cy=70,coords=[];
- let back=z0;for(let rem=safeBehind;rem>1e-6;){const d=Math.min(spacing,rem);back=zStep(back,d);rem-=d;}
- let z=back;for(let d=0;d<=safeAhead+safeBehind+1e-6;){const wx=roadX(z);if(!Number.isFinite(wx))return null;const dx=wx-x0,dz=z-z0,rx=dx*cos-dz*sin,forward=-dx*sin-dz*cos;coords.push([cx+rx*scale,cy-forward*scale]);const ds=Math.min(spacing,safeAhead+safeBehind-d);if(ds<1e-6)break;z=zStep(z,-ds);d+=ds;}
+ let back=z0;for(let rem=safeBehind;rem>1e-6;){const d=Math.min(spacing,rem);back=zStep(back,sense*d);rem-=d;}
+ let z=back;for(let d=0;d<=safeAhead+safeBehind+1e-6;){const wx=roadX(z);if(!Number.isFinite(wx))return null;const dx=wx-x0,dz=z-z0,rx=dx*cos-dz*sin,forward=-dx*sin-dz*cos;coords.push([cx+rx*scale,cy-forward*scale]);const ds=Math.min(spacing,safeAhead+safeBehind-d);if(ds<1e-6)break;z=zStep(z,-sense*ds);d+=ds;}
  const data=coords.map(([x,y],i)=>(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)).join(' ');
  const driver=Number.isFinite(sim.heading)?sim.heading:heading,delta=Math.atan2(Math.sin(driver-heading),Math.cos(driver-heading));
  return {path:data,rotation:-delta*180/Math.PI,points:coords.length,lookAheadMetres:safeAhead};
