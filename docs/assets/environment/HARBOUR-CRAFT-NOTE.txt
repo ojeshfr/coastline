@@ -1,0 +1,5 @@
+Original simple open working launches: hand-authored longitudinal hull
+stations, interior ribs/thwarts, shaped transoms, gunwales and mooring ropes.
+No third-party mesh, texture, badge, sound or new material pass. Existing
+pier geometry and CC0 yacht plan/asset are unchanged; the third improved
+launch is removed with the existing detailed yacht fallback range.
