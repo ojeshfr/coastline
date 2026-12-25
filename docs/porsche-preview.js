@@ -65,7 +65,10 @@ export const PORSCHE_PREVIEW_ASSET = Object.freeze({
     sourceUrl: 'https://sketchfab.com/3d-models/porsche-911-with-interior-877b1bc1739f4a2bb65d62fd7ffd9f75',
     adaptation: 'Antaurora Vettura (textures, logo omission, simplification)',
     adaptationUrl: 'https://vettura.staticgrove.net/en/vehicles/porsche/911-turbo-s',
-    privatePrototypeOnly: true,
+    privatePrototypeOnly: false,
+    optInPreview: true,
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    modifications: 'Coastline selective mesh reduction, badge removal, blank plate, atlas patch, gameplay cockpit and rig adaptation',
   }),
 });
 
