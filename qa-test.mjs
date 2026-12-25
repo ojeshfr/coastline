@@ -483,14 +483,41 @@ for(const mode of ['webgl','desktop','denied','compat-pref'])await test('Product
  // remains frozen. Validate exact state/scene registration, not just sampler.
  select('weatherSelect','clear');frames(160);assert.equal(dbg().weatherMode,'clear');assert.equal(dbg().weather.rain,0);assert(!dbg().weather.transitioning);
  const frozenWeather=dbg();const objectsBefore=forceFallback?null:{sky:frameView.sky.texture,rain:frameView.rain.geometry,material:frameView.rain.material};
- if(!forceFallback){select('qualitySelect','high');await flush();frames(8);}
+ if(!forceFallback){
+   select('qualitySelect','high');await flush();frames(8);
+   const expectedClear=weatherApi.sampleAtmosphere(.58+frozenWeather.simSeconds/540,frozenWeather.simSeconds,'clear');
+   assert.equal(frameView.fog.near,150*expectedClear.fogNearFactor,'High clear near range changed');
+   assert.equal(frameView.fog.far,1050*expectedClear.fogFarFactor,'High clear far range changed');
+ }
  select('weatherSelect','rain');assert.equal(dbg().weatherMode,'rain');assert.equal(dbg().weather.rain,0,'weather snapped at selection');assert(dbg().weather.transitioning);
  frames(60);assert(dbg().weather.rain>.12&&dbg().weather.rain<.88,'weather did not progress visually while paused');
  frames(100);const rainy=dbg();assert(!rainy.weather.transitioning);ok(Math.abs(rainy.weather.rain-.88)<1e-9,'rain target failed');
  for(const k of ['speed','z','x','distance','simSeconds','wallSeconds'])assert.equal(rainy[k],frozenWeather[k],'paused weather advanced '+k);
- if(!forceFallback){assert.equal(frameView.sky.texture,objectsBefore.sky);assert.equal(frameView.rain.geometry,objectsBefore.rain);assert.equal(frameView.rain.material,objectsBefore.material);assert(frameView.rain.visible&&frameView.rain.draw===1350,'high rain pool count');assert.equal(frameView.sky.rain,.88);assert.deepEqual(frameView.fog.color,frameView.sky.horizon);const far=frameView.fog.far;frames(30);assert.equal(frameView.fog.far,far,'fog compounded per frame');const expected=weatherApi.sampleAtmosphere(.58+frozenWeather.simSeconds/540,frozenWeather.simSeconds,'rain');ok(Math.abs(frameView.fog.far-1050*expected.fogFarFactor)<1e-8,'weather fog range invalid');ok(Number.isFinite(frameView.solar.intensity)&&frameView.solar.intensity>=0,'invalid key light');select('qualitySelect','low');await flush();frames(8);assert(!frameView.rain.visible&&frameView.rain.draw===0,'low rain drawing');assert.equal(frameView.sky.detail,0);assert.equal(frameView.rain.geometry,objectsBefore.rain);}
+ if(!forceFallback){
+   assert.equal(frameView.sky.texture,objectsBefore.sky);assert.equal(frameView.rain.geometry,objectsBefore.rain);assert.equal(frameView.rain.material,objectsBefore.material);
+   assert(frameView.rain.visible&&frameView.rain.draw===1350,'high rain pool count');assert.equal(frameView.sky.rain,.88);assert.deepEqual(frameView.fog.color,frameView.sky.horizon);
+   const priorFog={...frameView.fog},eye=frameView.position[1];frames(30);
+   assert.deepEqual(frameView.fog,priorFog,'fog compounded per frame');
+   ok(Math.abs(frameView.position[1]-eye)<1e-8,'frozen camera altitude changed during fog comparison');
+   const expected=weatherApi.sampleAtmosphere(.58+frozenWeather.simSeconds/540,frozenWeather.simSeconds,'rain');
+   assert.equal(expected.mist,.84,'rain fixture must fully activate marine layer');
+   // Rain saturates the marine gate. Compute expected ranges independently
+   // from the measured stationary camera eye, sea level and layer scale.
+   const height=Math.max(0,eye+11.6),density=Math.pow(Math.E,-height/(28*(1+expected.mist)));
+   const oldNear=150*expected.fogNearFactor,oldFar=1050*expected.fogFarFactor;
+   const near=oldNear*(1-.38*density),far=oldFar*(1-.20*density);
+   ok(Math.abs(frameView.fog.near-near)<1e-8,'High rain altitude-aware near range invalid');
+   ok(Math.abs(frameView.fog.far-far)<1e-8,'High rain altitude-aware far range invalid');
+   ok(frameView.fog.near>40&&frameView.fog.far>frameView.fog.near&&frameView.fog.near<oldNear&&frameView.fog.far<oldFar,'High rain visibility bounds invalid');
+   ok(Number.isFinite(frameView.solar.intensity)&&frameView.solar.intensity>=0,'invalid key light');
+   select('qualitySelect','low');await flush();frames(8);
+   assert(!frameView.rain.visible&&frameView.rain.draw===0,'low rain drawing');assert.equal(frameView.sky.detail,0);assert.equal(frameView.rain.geometry,objectsBefore.rain);
+   assert.equal(frameView.fog.near,125*expected.fogNearFactor,'Low rain near range changed');
+   assert.equal(frameView.fog.far,560*expected.fogFarFactor,'Low rain far range changed');
+ }
  else {assert.equal(frameView.weather.rain,.88);assert.equal(frameView.weather.mist,.84);}
  select('weatherSelect','clear');frames(160);assert.equal(dbg().weather.rain,0);assert(!dbg().weather.transitioning);assert.equal(JSON.parse(prefs.getItem('coastline-v1')).weather,'clear');
+ if(!forceFallback){const expected=weatherApi.sampleAtmosphere(.58+frozenWeather.simSeconds/540,frozenWeather.simSeconds,'clear');assert.equal(frameView.fog.near,125*expected.fogNearFactor,'Low clear near range changed');assert.equal(frameView.fog.far,560*expected.fogFarFactor,'Low clear far range changed');}
  select('hudSelect','immersive');assert.equal(els.get('driveView').dataset.showSpeed,'no');assert.equal(els.get('driveView').dataset.showTrip,'no');select('hudSelect','adaptive');assert.equal(els.get('driveView').dataset.showSpeed,'yes');assert.equal(els.get('pauseDistance').textContent,els.get('distance').textContent);
  select('driftCameraSelect','off');assert.equal(dbg().driftCameraMode,'off');select('driftCameraSelect','on');assert.equal(dbg().driftCameraMode,'on');
 
