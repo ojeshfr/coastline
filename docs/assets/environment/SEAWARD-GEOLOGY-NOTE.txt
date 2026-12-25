@@ -1,0 +1,7 @@
+Original High-only seaward cliff material placement and erosion envelope.
+Reuses existing local, attributed CC0 rock and cliff maps (see ATTRIBUTION.txt,
+CLIFF-STRATA-ATTRIBUTION.txt, COASTAL-CRAGS-ATTRIBUTION.txt); no new third-party
+media, network download, or asset-size/draw increase.
+Visual geography inspiration: UNESCO Costiera Amalfitana and Cinque Terre
+(https://whc.unesco.org/en/list/830 and https://whc.unesco.org/en/list/826).
+Harbour corridor uses actual existing pier, approach and mooring bounds.

@@ -110,8 +110,9 @@ function rightCut(z){
  const weight=clamp(activity*scenic*geology*(1-.97*woodlandPocket(z,village,bridgeWeight(z))),0,1);
  return {toe,height,weight};
 }
+import {seawardRelief,seawardTag,harbourReserve,overlapsReserve,planHarbourStack} from './seaward-geology.js';
 function terrainHeight(o,z,mobile,cut=null,row=null){
- const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),old=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge);if(mobile||o<8.4||o>65)return old;
+ const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),old=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge);if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=.24||t>=5.54||bridge>.16)return old;const id=Math.floor(z/L),kind=scenicKind(id),center=(id+.5)*L;const guard=kind==='harbour'?sm(6,15,Math.abs(z-center-4)):kind==='beacon'?sm(17,29,Math.abs(z-center)):1;return seawardRelief(old,o,z,{edge,bridge,roadY:g,water:WATER,guard});}if(mobile||o<8.4||o>65)return old;
  const m=cut||rightCut(z),t=o-m.toe,w=m.weight*sm(8.4,10.1,o)*(1-sm(8.5,39,t));
  if(w<.001)return old;
  // Successive rock beds rise steeply, with short shelves supporting moss
@@ -127,7 +128,8 @@ function terrainHeight(o,z,mobile,cut=null,row=null){
  const top=mix(bed,Math.max(old,bed+Math.max(0,t-5.08)*.24),sm(4.8,6.5,t));
  return mix(old,top,w);
 }
-function cliffTag(o,z,cut){
+function cliffTag(o,z,cut,row=null){
+ if(o<0)return seawardTag(o,z,{edge:row?row.edge:cliffEdge(z),bridge:row?row.bridge:bridgeWeight(z)});
  if(o<8.4||o>40)return [0,0];
  const t=o-cut.toe;
  const mask=cut.weight*sm(-.45,.48,t)*(1-sm(5.55,8.8,t));
@@ -137,7 +139,12 @@ function cliffTag(o,z,cut){
 }
 const highCutStone=tint(0x988c79),highCutMoss=tint(0x66764d),highShoulder=tint(0x657a44),chalkStone=tint(0xb9b2a0);
 function terrainAppearance(o,z,y,mobile,cut,tag,row=null){
- const old=landColor(o,z,y,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z);let base=mobile?old:regionalTerrainColor(o,z,y,old,noise,village);if(!mobile&&o>8.8&&o<105&&(row?row.wood:woodlandPocket(z,village,bridge))>.00001){const slope=Math.abs(terrainHeight(o+.50,z,false,cut,row)-terrainHeight(o-.50,z,false,cut,row));base=woodlandColor(o,z,y,base,noise,slope,village,bridge);}if(mobile||o<7.5||o>43)return base;
+ const old=landColor(o,z,y,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z);let base=mobile?old:regionalTerrainColor(o,z,y,old,noise,village);if(!mobile&&o>8.8&&o<105&&(row?row.wood:woodlandPocket(z,village,bridge))>.00001){const slope=Math.abs(terrainHeight(o+.50,z,false,cut,row)-terrainHeight(o-.50,z,false,cut,row));base=woodlandColor(o,z,y,base,noise,slope,village,bridge);}if(!mobile&&o<0&&tag[0]>.001){
+  const limestone=blend(highCutStone,chalkStone,.48+.20*Math.sin(z*.042+y*.48));
+  const tidal=1-sm(WATER+.4,WATER+3.1,y),weathered=blend(limestone,highCutMoss,clamp(tag[1]*.55+.22*tidal,0,.65));
+  return blend(base,mult(weathered,.91+.11*Math.sin(y*.68+z*.041)),tag[0]*.86);
+ }
+ if(mobile||o<7.5||o>43)return base;
  const t=o-cut.toe,wet=.25+.44*noise(z*.033,o*.11,909),bed=.5+.5*Math.sin((y-(row?row.roadY:roadY(z)))*.74+z*.017);
  const chalk=sm(.37,.73,noise(z*.047,bed*2.2,1241)*.81+bed*.19),rock=blend(blend(highCutStone,chalkStone,chalk*.85),highCutMoss,clamp(tag[1]*.37+.13*bed,0,.62));
  const shoulder=blend(base,highShoulder,cut.weight*.56*sm(8.15,9.5,o)*(1-sm(-.4,1.0,t)));
@@ -313,8 +320,9 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});
-m.onBeforeCompile=s=>{Object.assign(s.uniforms,uniforms);s.vertexShader='attribute vec2 coastCliffTag; attribute vec2 coastFloorTag; varying vec2 vCoastCliff,vCoastFloor; varying vec3 vCoastP;\n'+s.vertexShader;s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastP = (modelMatrix * vec4(transformed,1.)).xyz; vCoastCliff=coastCliffTag; vCoastFloor=coastFloorTag;');s.fragmentShader='varying vec3 vCoastP; varying vec2 vCoastCliff,vCoastFloor; uniform sampler2D uCoastRock,uCoastGround,uCoastCliffAlbedo,uCoastCliffNormal,uCoastForest,uCoastMineral,uCoastForestNormal,uCoastMineralNormal; uniform float uCoastPhotoMix,uCoastCliffMix,uCoastFloorMix;\n'+s.fragmentShader;s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+m.onBeforeCompile=s=>{Object.assign(s.uniforms,uniforms);s.vertexShader='attribute vec2 coastCliffTag; attribute vec2 coastFloorTag; varying vec2 vCoastCliff,vCoastFloor; varying vec3 vCoastP; varying float vSeaward;\n'+s.vertexShader;s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastP = (modelMatrix * vec4(transformed,1.)).xyz; vCoastCliff=coastCliffTag; vCoastFloor=coastFloorTag; float seaZ=vCoastP.z; vSeaward=step(vCoastP.x,25.*sin(seaZ/158.)+10.*sin(seaZ/73.)+65.*sin(seaZ/530.));');s.fragmentShader='varying vec3 vCoastP; varying vec2 vCoastCliff,vCoastFloor; varying float vSeaward; uniform sampler2D uCoastRock,uCoastGround,uCoastCliffAlbedo,uCoastCliffNormal,uCoastForest,uCoastMineral,uCoastForestNormal,uCoastMineralNormal; uniform float uCoastPhotoMix,uCoastCliffMix,uCoastFloorMix;\n'+s.fragmentShader;s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
 vec3 au=abs(normalize(cross(dFdx(vCoastP),dFdy(vCoastP))));
+ float seaFace=vSeaward*step(.001,vCoastCliff.x);
 float distCoast=length(cameraPosition-vCoastP);
 float closeFade=1.-smoothstep(34.,172.,distCoast);
 vec2 floorF=vCoastP.xz*.5,floorM=vCoastP.xz*.3125;
@@ -327,7 +335,9 @@ if(uCoastPhotoMix>.001){
   // Vertex colors preserve hue variations, and a luminance-normalized
   // photo overlay preserves the real geological features without darkening.
   float face=smoothstep(.27,.77,1.-au.y);
-  vec3 rockPhoto=texture2D(uCoastRock,vec2(vCoastP.z,vCoastP.y+vCoastP.x*.045)*.235).rgb;
+  vec2 rockUV=vec2(vCoastP.z,vCoastP.y+vCoastP.x*.045)*.235;
+  if(seaFace>.5){vec3 p=vCoastP;rockUV=vec2(p.z*.126+p.y*.034+.19*sin(p.z*.053+p.y*.19),p.y*.173+.34*sin(p.z*.025+p.y*.11)+.13*sin(p.z*.088));}
+  vec3 rockPhoto=texture2D(uCoastRock,rockUV).rgb;
   vec3 groundPhoto=texture2D(uCoastGround,vCoastP.xz*.068).rgb;
   float groundDetail=(1.-smoothstep(24.,105.,distCoast))*(1.-face)*(1.-smoothstep(.30,.72,floorStrength));
   vec2 detailUV=vec2(vCoastP.x*.394+vCoastP.z*.113,vCoastP.z*.394-vCoastP.x*.113),detailDx=dFdx(detailUV),detailDy=dFdy(detailUV);
@@ -363,6 +373,7 @@ if(floorStrength>.005){
 float cliffFace=smoothstep(.20,.65,1.-au.y)*vCoastCliff.x;
 float cliffStrength=cliffFace*(1.-smoothstep(92.,215.,distCoast))*uCoastCliffMix;
 vec2 cliffUV=vec2(vCoastP.z+vCoastP.y*.075,vCoastP.y+vCoastP.x*.039)*.39;
+if(seaFace>.5){vec3 p=vCoastP;cliffUV=vec2(p.z*.218+p.y*.019+.22*sin(p.z*.036-p.y*.19),p.y*.30+p.x*.014+.26*sin(p.z*.033+p.y*.15)+.09*sin(p.z*.127));}
 if(cliffStrength>.007){
  vec3 layer=texture2D(uCoastCliffAlbedo,cliffUV).rgb;
  vec3 macro=texture2D(uCoastCliffAlbedo,cliffUV*.348+vec2(.31,.63)).rgb;
@@ -373,6 +384,7 @@ if(cliffStrength>.007){
  float damp=clamp(vCoastCliff.y*.21+macro.g*.32,0.,.28);
  bedrock=mix(bedrock,bedrock*vec3(.75,1.02,.64),damp);
  diffuseColor.rgb=mix(diffuseColor.rgb,bedrock*slate,cliffStrength*.90);
+ if(seaFace>.5)diffuseColor.rgb=mix(diffuseColor.rgb,bedrock*slate,.39*cliffStrength);
 }
 `);
 s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
@@ -680,9 +692,9 @@ function lighthouse(b,o,z){const x=roadX(z)+o,y=terrainAt(b,o,z),base=Math.min(-
 function seaStack(b,x,z,sx,sz,h,seed){
  const R=rng(seed,840),n=16,taper=[1.16,1.03,.9,.81,.68,.52,.37],up=[-.22,.02,.22,.41,.64,.86,1.0],rs=Array.from({length:n},()=>.76+.44*R()),caps=Array.from({length:n},()=>.88+.17*R()),offset=(R()-.5)*1.05,skew=(R()-.5)*.34;let prev=[];
  for(let j=0;j<taper.length;j++){let ring=[];for(let k=0;k<n;k++){let a=k*TAU/n+offset,rx=sx*rs[k]*taper[j],rz=sz*rs[k]*taper[j],v=up[j],wx=x+Math.cos(a)*rx+skew*sx*v,wz=z+Math.sin(a)*rz+.1*sz*v,wy=WATER+h*v*(j>=3?caps[k]:1);
- let c=j===0?sc.shale:j===1?blend(sc.shale,sc.sand,.13):j===6?blend(sc.shale,sc.moss,.55):blend(sc.shale,sc.stone,.2+.39*R());ring.push(b.v([wx,wy,wz],mult(c,.77+.20*R()+.04*j)));}
+ let c=j===0?sc.shale:j===1?blend(sc.shale,sc.sand,.13):j===6?blend(sc.shale,sc.moss,.55):blend(sc.shale,sc.stone,.2+.39*R());ring.push(b.v([wx,wy,wz],mult(c,.77+.20*R()+.04*j),null,b.stone?[wz*.31+wx*.075,wy*.31,2]:null));}
  if(j)for(let k=0;k<n;k++){let l=(k+1)%n;b.q(prev[l],prev[k],ring[k],ring[l]);}
- prev=ring;}let center=b.v([x+sx*skew,WATER+h*1.01,z+.1*sz],sc.moss);for(let k=0;k<n;k++)b.i.push(center,prev[(k+1)%n],prev[k]);
+ prev=ring;}let center=b.v([x+sx*skew,WATER+h*1.01,z+.1*sz],sc.moss,null,b.stone?[(z+.1*sz)*.31+(x+sx*skew)*.075,(WATER+h*1.01)*.31,2]:null);for(let k=0;k<n;k++)b.i.push(center,prev[(k+1)%n],prev[k]);
 }
 // Small architectural and civil-engineering landmarks, batched into the
 // already allocated prop mesh. No individual scene nodes or new textures.
@@ -894,7 +906,7 @@ function drawTerrain(tile,z0,mobile=false){
  for(let j=0;j<=count;j++){
   const z=z0+L*j/count,rx=roadX(z),cut=mobile?null:rightCut(z),row=mobile?null:terrainRow(z,rx),os=terrainOffsets(z,mobile,cut,row);
   for(let n=0;n<os.length;n++){
-   const o=os[n],vy=terrainHeight(o,z,mobile,cut,row),tag=mobile?[0,0]:cliffTag(o,z,cut);
+   const o=os[n],vy=terrainHeight(o,z,mobile,cut,row),tag=mobile?[0,0]:cliffTag(o,z,cut,row);
    const i=land.v([rx+o,vy,z],terrainAppearance(o,z,vy,mobile,cut,tag,row));
    if(!mobile){land.cliff.push(...tag);
     // Both construction doubles and the resident Float32 mesh must be ordered.
@@ -997,6 +1009,17 @@ if(!mobile){let prev=-1;
  }
 }
 const props=tile.prop,pr=rng(id,33);rail(props,z0,z1,-8.38,mobile);
+ let harbourZone=null;
+ if(!mobile&&tile.feature==='harbour'){
+  const hc=z0+L*.5,hz=hc+4,hx=roadX(hc)-cliffEdge(hc)-13.5,s=shorelineOffset(hz,props.surface);harbourZone=harbourReserve(hx,hz,s===null?null:roadX(hz)-s+1.55);tile.harbourRockReserve=harbourZone;tile.harbourStackBounds=[];
+ }
+ const stack=(xx,zz,sx,sz,h,seed)=>{
+  if(!harbourZone){seaStack(props,xx,zz,sx,sz,h,seed);return;}
+  const site=planHarbourStack(harbourZone,xx,zz,sx,sz,z0,roadX,cliffEdge);if(!site)return;
+  const begin=props.p.length;seaStack(props,site.x,site.z,sx,sz,h,seed);
+  if(harbourZone){let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;for(let k=begin;k<props.p.length;k+=3){minX=Math.min(minX,props.p[k]);maxX=Math.max(maxX,props.p[k]);minZ=Math.min(minZ,props.p[k+2]);maxZ=Math.max(maxZ,props.p[k+2]);}tile.harbourStackBounds.push({minX,maxX,minZ,maxZ,relocated:site.x!==xx||site.z!==zz});}
+ };
+
 for(let i=0;i<4;i++){let z=z0+(i+.5)*48,x=roadX(z)+8.45,y=terrainAt(props,8.45,z),sl=roadSlope(z);
  if(tile.feature==='viaduct'&&Math.abs(z-(z0+L*.5))<60)continue;box(props,x,y+.48,z,.13,.96,.15,sc.white,-Math.atan(sl));box(props,x,y+.82,z+.08,.09,.12,.045,sc.amber,-Math.atan(sl));}
 if(mobile?((id%5)+5)%5===0:regionEntry(id)){let z=z0+(tile.feature==='viaduct'?22:91),rx=roadX(z),o=10.20,y=terrainAt(props,o,z);for(const add of [-1.65,1.65])box(props,rx+o+add,y+1.86,z,.105,3.74,.12,sc.steel);
@@ -1004,11 +1027,11 @@ let x=rx+o,cy=y+3.30,xl=x-2.24,xr=x+2.24;let yp=cy-.745,yt=cy+.745;photoPlane(ti
 if(((id%16)+16)%16===14&&tile.feature!=='overlook'&&tile.feature!=='viaduct'){let z=z0+104,off=-cliffEdge(z)+2.6;lighthouse(props,off,z);}
 if(((id%13)+13)%13===9&&tile.feature!=='village'&&tile.feature!=='viaduct'){let z=z0+42;for(let k=0;k<3;k++){cabin(props,33+k*3.7,z+k*16,.88+pr()*.23);}}
 if(((id%8)+8)%8===6){const zz=z0+99,xx=roadX(zz)-72-pr()*55;
-  seaStack(props,xx,zz,8+pr()*6,13+pr()*14,13+pr()*12,id*31-1);
-  seaStack(props,xx-11,zz+29,4.8,7.3,8.2,id*31-2);
-  seaStack(props,xx-14,zz-37,3.95,8.7,6.6,id*31-3);
+  stack(xx,zz,8+pr()*6,13+pr()*14,13+pr()*12,id*31-1);
+  stack(xx-11,zz+29,4.8,7.3,8.2,id*31-2);
+  stack(xx-14,zz-37,3.95,8.7,6.6,id*31-3);
  }
- if(((id%17)+17)%17===14){const zz=z0+71,xx=roadX(zz)-365;seaStack(props,xx,zz,54,105,31,id+87);seaStack(props,xx+36,zz-50,27,54,24,id+88);}
+ if(((id%17)+17)%17===14){const zz=z0+71,xx=roadX(zz)-365;stack(xx,zz,54,105,31,id+87);stack(xx+36,zz-50,27,54,24,id+88);}
 const zc=z0+L*.5;
 if(tile.feature==='overlook')overlook(props,zc,mobile);
 if(tile.feature==='village')tile.cottageCandidate=village(props,zc,mobile,id);
@@ -1022,8 +1045,8 @@ if(!mobile)roadsideMasonry(props,id,z0,tile.feature);
 // its rail, while later outcrops vary in shape without cluttering the sea.
 if(!mobile&&tile.feature!=='arch'&&tile.feature!=='viaduct'&&(id===-1||(((-id%9)+9)%9===4))){
  const zz=zc-9,off=cliffEdge(zz)+14+9*h2(id,627,4),xx=roadX(zz)-off;
- seaStack(props,xx,zz,8+4*h2(id,628,4),11+6*h2(id,629,4),12.8+5.8*h2(id,630,4),id*19+8);
- seaStack(props,xx-10.8,zz+14,4.6,6.8,6.4+2*h2(id,631,4),id*19+9);
+ stack(xx,zz,8+4*h2(id,628,4),11+6*h2(id,629,4),12.8+5.8*h2(id,630,4),id*19+8);
+ stack(xx-10.8,zz+14,4.6,6.8,6.4+2*h2(id,631,4),id*19+9);
 }
 
 function plant(slot,o,z,width,height,rot,cultivated=false){const pigment=.85+.15*pr();if((mobile&&slot>=5)||reservedScenery(o,z))return;
@@ -1097,7 +1120,8 @@ for(let i=0;i<32;i++){const z=z0+pr()*L,e=cliffEdge(z),left=i%3!==0;let off=left
   ry=Math.max(ry,Math.min(desired,cap));
  }
  const sheer=!mobile&&off>8.5&&off<40&&Math.abs(tileSurface(tile,z0,x+.52,z)-tileSurface(tile,z0,x-.52,z))>1.30;
- if(!sheer&&!reservedScenery(off,z)&&(!deep||y-.12*sz+ry>WATER-.2))tile.rocks.push([x,y-.12*sz,z,rx,ry,rz,a,q]);}
+ const clearHarbour=!harbourZone||!overlapsReserve(harbourZone,x-1.35*Math.max(rx,rz),x+1.35*Math.max(rx,rz),z-1.35*Math.max(rx,rz),z+1.35*Math.max(rx,rz));
+ if(clearHarbour&&!sheer&&!reservedScenery(off,z)&&(!deep||y-.12*sz+ry>WATER-.2))tile.rocks.push([x,y-.12*sz,z,rx,ry,rz,a,q]);}
 // Dark contact patches under mature trees keep them grounded without shadow maps.
 const shadow=tint(0x5c684e);
 if(!mobile)for(let n=0;n<tile.plants.length;n++){const [slot,x,y,z,width,height]=tile.plants[n];if(slot>=5)continue;const o=x-roadX(z),s=width*.16;if(z-s<z0||z+s>z1||Math.abs(tileSurface(tile,z0,x+s,z)-tileSurface(tile,z0,x-s,z))>1.5)continue;
