@@ -15,3 +15,20 @@ export function createWayfindingAtlas(canvasFactory){const c=canvasFactory(W*COL
  g.font='23px Arial,sans-serif';g.fillStyle='#dde4cf';g.fillText(DESCRIPTORS[k],27,125);
  g.strokeStyle='#f4f1dd';g.lineWidth=10;g.lineCap='square';g.lineJoin='miter';g.beginPath();g.moveTo(462,139);g.lineTo(462,42);g.moveTo(443,62);g.lineTo(462,42);g.lineTo(481,62);g.stroke();g.restore();}
  const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;texture.name='Coastline fictional district wayfinding';return texture;}
+
+// The first harbour's inland cliff reaches the old sign face. Fit the same
+// full-size plate to the existing marine shoulder, behind its guardrail.
+export function planHarbourEntrySign({z,roadX,surface,cliffEdge,plants,rocks}){
+ const obstacles=[...plants.map(p=>({x:p[1],y:p[2],z:p[3],r:p[4]*.64,h:p[5]})),...rocks.map(p=>({x:p[0],y:p[1]-1.35*p[4],z:p[2],r:1.35*Math.max(p[3],p[5]),h:2.7*p[4]}))];
+ for(const dz of [0,6,12,-6,18,-12])for(const o of [-11,-11.3,-10.7,-11.6]){
+  const k=z+dz,x=roadX(k)+o,y=surface(x,k),cy=y+3.30,bottom=cy-.745,top=cy+.745,postZ=k-.14;
+  if(!Number.isFinite(y)||Math.abs(o)-2.26<8.42||Math.min(cliffEdge(k-.4),cliffEdge(k),cliffEdge(k+.4))<Math.abs(o)+3.10)continue;
+  let groundClear=Infinity;for(const zz of [k-.22,k+.03,k+.30])for(let j=0;j<=28;j++)groundClear=Math.min(groundClear,bottom-surface(x-2.26+4.52*j/28,zz));
+  if(groundClear<.80)continue;
+  const posts=[x-1.65,x+1.65].map(x=>({x,z:postZ,base:surface(x,postZ)-.13,top:cy+.43}));
+  if(posts.some(p=>!Number.isFinite(p.base)||p.top-p.base<2.4||p.top-p.base>5.0))continue;
+  if(obstacles.some(p=>posts.some(q=>Math.abs(p.x-q.x)<p.r+.13&&Math.abs(p.z-q.z)<p.r+.15)||p.x+p.r>x-2.26&&p.x-p.r<x+2.26&&Math.abs(p.z-k)<p.r+.15&&p.y+p.h>bottom-.12&&p.y<top+.10))continue;
+  return {o,z:k,x,y,cy,bottom,top,posts,groundClear};
+ }
+ return null;
+}

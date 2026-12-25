@@ -14,7 +14,7 @@ import { VergeDetail } from './verge-detail.js';
 import {setCanopyLight} from './canopy-light.js';
 import { coastRegion, regionalTerraceHeight,regionalTerrainColor,regionalTree,terraceBreaks } from './coast-regions.js';
 import { woodlandPocket, woodlandHeight, woodlandColor, woodlandStand } from './woodland-pocket.js';
-import {createWayfindingAtlas,regionEntry,regionAtlasUV} from './wayfinding.js';
+import {createWayfindingAtlas,regionEntry,regionAtlasUV,planHarbourEntrySign} from './wayfinding.js';
 import { CottageHero, planCottageSite, appendCottageFooting, arrangeCottageIndices } from './cottage-hero.js';
 import { LighthouseHero, planBeacon, moveBeaconIndices } from './lighthouse-hero.js';
 import { YachtHero, planYacht } from './yacht-hero.js';
@@ -1032,6 +1032,13 @@ function harbour(b,zc,id){
  const site=planYacht(id,x-32.6,z-3.4,b.surface);return site?{site,start,count:b.i.length-start}:null;
 }
 const seaSign=tint(0x467e78);
+function districtSign(props,sign,id,z,mobile,site=null){
+ const first=props.p.length/3,rx=roadX(z),o=site?.o??10.20,y=site?.y??terrainAt(props,o,z),x=site?.x??rx+o,cy=y+3.30,xl=x-2.24,xr=x+2.24,yp=cy-.745,yt=cy+.745;
+ if(site){for(const p of site.posts)box(props,p.x,(p.top+p.base)*.5,p.z,.105,p.top-p.base,.12,sc.steel);}
+ else for(const add of [-1.65,1.65])box(props,rx+o+add,y+1.86,z,.105,3.74,.12,sc.steel);
+ photoPlane(sign,[[xl,yp,z+.03],[xr,yp,z+.03],[xr,yt,z+.03],[xl,yt,z+.03]],mobile?[0,0,1,1]:regionAtlasUV(id));box(props,x,cy,z-.022,4.52,1.54,.055,seaSign);
+ return {first,count:props.p.length/3-first};
+}
 function terrainOffsets(z,mobile,cut=null,row=null){
  const edge=row?row.edge:cliffEdge(z),be=row?row.beach:beachWidth(z);
  if(mobile)return [-edge-36,-edge-9-be,-edge-5.6,-edge-4.4,-edge-3,-edge,-8.3,-7.25,7.25,8.3,10.3,13,16,22,32,52,83,130,220,380,650,1000,1620];
@@ -1180,8 +1187,8 @@ const props=tile.prop,pr=rng(id,33);rail(props,z0,z1,-8.38,mobile);
 
 for(let i=0;i<4;i++){let z=z0+(i+.5)*48,x=roadX(z)+8.45,y=terrainAt(props,8.45,z),sl=roadSlope(z);
  if(tile.feature==='viaduct'&&Math.abs(z-(z0+L*.5))<60)continue;box(props,x,y+.48,z,.13,.96,.15,sc.white,-Math.atan(sl));box(props,x,y+.82,z+.08,.09,.12,.045,sc.amber,-Math.atan(sl));}
-if(mobile?((id%5)+5)%5===0:regionEntry(id)){let z=z0+(tile.feature==='viaduct'?22:91),rx=roadX(z),o=10.20,y=terrainAt(props,o,z);for(const add of [-1.65,1.65])box(props,rx+o+add,y+1.86,z,.105,3.74,.12,sc.steel);
-let x=rx+o,cy=y+3.30,xl=x-2.24,xr=x+2.24;let yp=cy-.745,yt=cy+.745;photoPlane(tile.sign,[[xl,yp,z+.03],[xr,yp,z+.03],[xr,yt,z+.03],[xl,yt,z+.03]],mobile?[0,0,1,1]:regionAtlasUV(id));box(props,x,cy,z-.022,4.52,1.54,.055,seaSign);}
+const harbourEntry=!mobile&&id===-13&&tile.feature==='harbour';
+if((mobile?((id%5)+5)%5===0:regionEntry(id))&&!harbourEntry)districtSign(props,tile.sign,id,z0+(tile.feature==='viaduct'?22:91),mobile);
 if(((id%16)+16)%16===14&&tile.feature!=='overlook'&&tile.feature!=='viaduct'){let z=z0+104,off=-cliffEdge(z)+2.6;lighthouse(props,off,z);}
 if(((id%13)+13)%13===9&&tile.feature!=='village'&&tile.feature!=='viaduct'){let z=z0+42;for(let k=0;k<3;k++){cabin(props,33+k*3.7,z+k*16,.88+pr()*.23);}}
 if(((id%8)+8)%8===6){const zz=z0+99,xx=roadX(zz)-72-pr()*55;
@@ -1316,6 +1323,7 @@ if(!mobile&&tile.cottageCandidate){
  delete tile.cottageCandidate;
 }
 if(tile.beaconCandidate){const {site,start,count}=tile.beaconCandidate;const ordered=moveBeaconIndices(props.i,start,count);props.i=ordered.indices;tile.beacon={...site,fallbackCount:ordered.fallbackCount,commonCount:ordered.commonCount};delete tile.beaconCandidate;}
+if(harbourEntry){const site=planHarbourEntrySign({z:z0+91,roadX,surface:props.surface,cliffEdge,plants:tile.plants,rocks:tile.rocks});const mount=districtSign(props,tile.sign,id,site?.z??z0+91,false,site);if(site)tile.harbourEntrySign={...site,...mount};}
 if(tile.yachtCandidate){const {site,start,count}=tile.yachtCandidate;const ordered=moveBeaconIndices(props.i,start,count);props.i=ordered.indices;tile.yacht={...site,fallbackCount:ordered.fallbackCount,commonCount:ordered.commonCount};delete tile.yachtCandidate;}
 function mesh(b,mat){if(!b.i.length)return;const geo=b.geo();if(b===tile.prop&&tile.yacht){tile.yacht.geometry=geo;geo.setDrawRange(0,tile.yacht.fallbackCount+tile.yacht.commonCount);}if(b===tile.prop&&tile.beacon){tile.beacon.geometry=geo;geo.setDrawRange(0,tile.beacon.fallbackCount+tile.beacon.commonCount);}if(b===tile.prop&&tile.cottage){tile.cottage.geometry=geo;geo.setDrawRange(0,tile.cottage.fallbackCount+tile.cottage.commonCount);}if(b===tile.road)exactRoadNormals(geo);else if(b===tile.ground){joinTerrainNormals(geo,z0,mobile);if(!mobile)tile.vergeTerrain=geo.attributes.position.array;}const o=new THREE.Mesh(geo,mat);o.receiveShadow=!mobile&&(mat===w.landMat||mat===w.roadMat);o.castShadow=false;o.matrixAutoUpdate=false;o.updateMatrix();tile.group.add(o);}
 if(!mobile)tile.groundcover=plantCover({id,h2,surface:(x,z)=>tileSurface(tile,z0,x,z),roadX,water:WATER,plants:tile.plants,rocks:tile.rocks,
