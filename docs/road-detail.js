@@ -27,7 +27,8 @@ export const roadDetailGLSL=`
    if(rdFine>0.)rdGain*=1.+.15*(roadWetNoise(vec2(rdX*28.,rdWrapZ*28.)+vec2(5.3,2.9))-.5)*rdFine;
    if(rdMid>0.)rdGain*=1.+.11*(roadWetNoise(vec2(rdX*5.9,rdWrapZ*5.3)+vec2(71.2,13.7))-.5)*rdMid;
    rdGain*=1.+.08*(roadWetNoise(vec2(rdX*1.15,rdZ*.61)+vec2(27.4,63.1))-.5)*rdBroad;
-   // Cut-and-fill repairs: rare, lane-contained, with a sealed joint.
+   // Cut-and-fill repairs: rare, lane-contained, softened corners with a thin
+   // variable bitumen overband joint instead of a harsh rectangular outline.
    float rdSeal=0.,rdFill=0.;
    if(rdAbs<7.){
     float rdLane=floor((rdX+7.)/3.5),rdLocal=mod(rdX+7.,3.5)-1.75;
@@ -37,13 +38,17 @@ export const roadDetailGLSL=`
      float rdHalfL=.6+1.5*fract(rdPs*17.3),rdHalfW=.45+.4*fract(rdPs*29.1);
      float rdDz=(fract(rdPz)-(.2+.6*fract(rdPs*7.9)))*53.3;
      float rdDx=rdLocal-.5*(fract(rdPs*43.7)-.5);
-     float rdSx=rdHalfW-abs(rdDx)+.05*(roadWetNoise(vec2(rdWrapZ*4.1,rdLane+.5))-.5);
-     float rdSz=rdHalfL-abs(rdDz)+.05*(roadWetNoise(vec2(rdLocal*4.1,rdPc+.5))-.5);
-     float rdS=min(rdSx,rdSz),rdF=rdSx<rdSz?rdFootX:rdFootZ;
+     float rdCorner=.09;
+     float rdWarpX=.06*(roadWetNoise(vec2(rdWrapZ*3.7,rdLane+.5))-.5)+.024*(roadWetNoise(vec2(rdWrapZ*10.7,rdLane+3.1))-.5);
+     float rdWarpZ=.06*(roadWetNoise(vec2(rdLocal*3.7,rdPc+.5))-.5)+.024*(roadWetNoise(vec2(rdLocal*10.7,rdPc+7.3))-.5);
+     vec2 rdQ=vec2(abs(rdDx)-rdHalfW+rdCorner-rdWarpX,abs(rdDz)-rdHalfL+rdCorner-rdWarpZ);
+     float rdSdf=length(max(rdQ,vec2(0.)))+min(max(rdQ.x,rdQ.y),0.)-rdCorner;
+     float rdF=rdQ.x>rdQ.y?rdFootX:rdFootZ;
      float rdPatchFade=1.-smoothstep(60.,120.,rdDist);
-     rdFill=clamp(rdSx/rdFootX+.5,0.,1.)*clamp(rdSz/rdFootZ+.5,0.,1.)*rdPatchFade;
-     rdSeal=clamp((min(abs(rdS)+.5*rdF,.016)-max(abs(rdS)-.5*rdF,-.016))/rdF,0.,1.)*rdPatchFade;
-     rdGain*=mix(1.,fract(rdPs*5.3)>.65?1.09:.85,rdFill)*mix(1.,.62,rdSeal);
+     rdFill=clamp(-rdSdf/rdF+.5,0.,1.)*rdPatchFade;
+     float rdSealW=.0085*(.68+.64*roadWetNoise(vec2(rdWrapZ*4.3+rdDx*1.9,rdLocal*4.3+rdDz*1.9)+vec2(14.3,6.7)));
+     rdSeal=clamp((min(abs(rdSdf)+.5*rdF,rdSealW)-max(abs(rdSdf)-.5*rdF,-rdSealW))/rdF,0.,1.)*rdPatchFade;
+     rdGain*=mix(1.,fract(rdPs*5.3)>.65?1.06:.89,rdFill)*mix(1.,.78,rdSeal);
     }
    }
    // Edge fatigue: an intermittent wandering longitudinal crack inside each
@@ -115,10 +120,16 @@ export function roadDetailReference({o,z,luma=.06,wetness=0,sun=.55,dist=6,footX
   const lane=Math.floor((o+7)/3.5),local=3.5*fract((o+7)/3.5)-1.75,pz=z/53.3+lane*.377,pc=Math.floor(pz),ps=hash(pc+91.5,lane+17.3);
   if(ps>.72){
    const halfL=.6+1.5*fract(ps*17.3),halfW=.45+.4*fract(ps*29.1),dz=(fract(pz)-(.2+.6*fract(ps*7.9)))*53.3,dx=local-.5*(fract(ps*43.7)-.5);
-   const sx=halfW-Math.abs(dx)+.05*(noise(wz*4.1,lane+.5)-.5),sz=halfL-Math.abs(dz)+.05*(noise(local*4.1,pc+.5)-.5);
-   const s=Math.min(sx,sz),f=sx<sz?footX:footZ,fade=1-sm(60,120,dist);
-   fill=clamp(sx/footX+.5)*clamp(sz/footZ+.5)*fade;seal=cover(Math.abs(s),.016,f)*fade;
-   gain*=mix(1,fract(ps*5.3)>.65?1.09:.85,fill)*mix(1,.62,seal);
+   const corner=.09;
+   const warpX=.06*(noise(wz*3.7,lane+.5)-.5)+.024*(noise(wz*10.7,lane+3.1)-.5);
+   const warpZ=.06*(noise(local*3.7,pc+.5)-.5)+.024*(noise(local*10.7,pc+7.3)-.5);
+   const qx=Math.abs(dx)-halfW+corner-warpX,qy=Math.abs(dz)-halfL+corner-warpZ;
+   const sdf=Math.hypot(Math.max(qx,0),Math.max(qy,0))+Math.min(Math.max(qx,qy),0)-corner;
+   const f=qx>qy?footX:footZ,fade=1-sm(60,120,dist);
+   fill=clamp(-sdf/f+.5)*fade;
+   const sealW=.0085*(.68+.64*noise(wz*4.3+dx*1.9+14.3,local*4.3+dz*1.9+6.7));
+   seal=cover(Math.abs(sdf),sealW,f)*fade;
+   gain*=mix(1,fract(ps*5.3)>.65?1.06:.89,fill)*mix(1,.78,seal);
   }
  }
  let crack=0;

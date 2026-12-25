@@ -1,0 +1,55 @@
+COASTLINE STRADA PACKED ASPHALT CHIP TEXTURE — MIT License
+
+Upstream project: Strada
+Copyright (c) 2026 Leonxlnx and Strada contributors
+Upstream commit SHA: 49c6e860c5370dbeac152e8b1a59f57cb88c219a
+Local texture path: docs/assets/environment/strada-chip.png (unmodified upstream binary)
+Upstream generator: reference-mit/strada/art/surfaces.py (road() -> chip.png, 1024x1024 RGBA)
+Upstream sampler reference: reference-mit/strada/src/surface.js (real-metre UV scales .359 and vec2(.129, .166) + .418)
+
+Channel packing (non-color linear data, Three.js NoColorSpace, flipY=true):
+  R: X normal derivative, 0.5 + 0.5 * p / sqrt(1 + p^2 + q^2)
+  G: V/Z normal derivative, 0.5 - 0.5 * q / sqrt(1 + p^2 + q^2)
+  B: aggregate height/luminance (mean ~0.476)
+  A: aggregate roughness variation (mean ~0.503)
+
+Coastline integration changes (original Coastline code, NOT a wholesale renderer copy):
+  - Added docs/road-strada.js defining one tightly bounded High-only sampler
+    (uRoadChipMap / uRoadChipMix) using real-metre world coordinates wrapped at
+    mod(z, 1000.) (exact integer multiples for .359 and .166) with explicit
+    textureGrad footprint and distance fades, lane-marking protection, natural
+    centered luminance/roughness modulation, clamped grade-aware normal
+    derivatives, wet-film/puddle physical attenuation, and atlas normal
+    attenuation (down to 0.46 when full chip relief is active) to avoid
+    double-strong normals.
+  - Wired into wetRoadMaterial and World lifecycle in docs/world.js with
+    NoColorSpace, RepeatWrapping, flipY=true, anisotropy=4, strict 1024x1024
+    validation, zero Low/mobile fetch/allocation/sampler, cached reuse across
+    quality switches, and clean disposal/fallback on missing or invalid images.
+  - Refined local cut-and-fill patch outlines in docs/road-detail.js to use
+    softened rounded corners, multi-octave edge irregularity, and thinner
+    variable bitumen joints instead of harsh rectangular borders.
+  - The packed texture file docs/assets/environment/strada-chip.png is used
+    unmodified as supplied from upstream.
+
+MIT License
+
+Copyright (c) 2026 Leonxlnx and Strada contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
