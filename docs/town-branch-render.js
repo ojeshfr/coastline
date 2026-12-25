@@ -181,6 +181,12 @@ export function buildTownBranchGeometry(tile, id, mobile, helpers = {}) {
         // Outer grounded skirt
         prop.face([ax1, ay0 - CURB_SKIRT, az1], [bx1, by0 - CURB_SKIRT, bz1],
           [bx1, by0 + CURB_HEIGHT, bz1], [ax1, ay0 + CURB_HEIGHT, az1], multFn(curbFace, 0.90), 'zy');
+        // A short sidewalk beyond the curb, raised just above the actual terrain.
+        const ax2=ax1+a.s.normalX*.75,az2=az1+a.s.normalZ*.75;
+        const bx2=bx1+b.s.normalX*.75,bz2=bz1+b.s.normalZ*.75;
+        const surf=prop.surface||((x,z)=>roadYFn(z)-BRANCH_SHELF_DROP);
+        prop.face([ax1,ay0+CURB_HEIGHT-.035,az1],[bx1,by0+CURB_HEIGHT-.035,bz1],
+          [bx2,Math.max(by0+.04,surf(bx2,bz2)+.075),bz2],[ax2,Math.max(ay0+.04,surf(ax2,az2)+.075),az2],multFn(curbTop,1.12),'xz');
         rightCurbSegments++;
       }
 
@@ -200,6 +206,11 @@ export function buildTownBranchGeometry(tile, id, mobile, helpers = {}) {
         // Outer grounded skirt
         prop.face([ax1, ay0 - CURB_SKIRT, az1], [ax1, ay0 + CURB_HEIGHT, az1],
           [bx1, by0 + CURB_HEIGHT, bz1], [bx1, by0 - CURB_SKIRT, bz1], multFn(curbFace, 0.90), 'zy');
+        const ax2=ax1-a.s.normalX*.75,az2=az1-a.s.normalZ*.75;
+        const bx2=bx1-b.s.normalX*.75,bz2=bz1-b.s.normalZ*.75;
+        const surf=prop.surface||((x,z)=>roadYFn(z)-BRANCH_SHELF_DROP);
+        if(ax2-roadXFn(az2)>C1_HALF_WIDTH+.12&&bx2-roadXFn(bz2)>C1_HALF_WIDTH+.12)prop.face([ax2,Math.max(ay0+.04,surf(ax2,az2)+.075),az2],[bx2,Math.max(by0+.04,surf(bx2,bz2)+.075),bz2],
+          [bx1,by0+CURB_HEIGHT-.035,bz1],[ax1,ay0+CURB_HEIGHT-.035,az1],multFn(curbTop,1.12),'xz');
         leftCurbSegments++;
       }
     }

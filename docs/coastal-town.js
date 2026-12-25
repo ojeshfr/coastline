@@ -463,6 +463,27 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
     }
   }
 
+  // The new bypass sees the back of the central block. Add a restrained
+  // residential rear facade in High only; no geometry extends into the road.
+  if(s.id===TOWN_BRANCH_CHUNK_ID&&s.row===0){
+    const rear=s.w*.5;
+    for(let f=0;f<s.floors;f++){
+      const y=s.yFloor+(f===0?1.6:s.floorH+(f-1)*s.upperH+1.42);
+      for(const zz of [-s.d*.27,s.d*.27]){
+        const lit=h2(s.seed,f+Math.round(zz*4),5344)>.8;
+        bx(rear+.04,y,zz,.09,1.25,1.07,trim);
+        bx(rear+.09,y,zz,.035,1.06,.87,glass,lit?5:false);
+        bx(rear+.12,y,zz,.025,1.03,.045,trim);
+        bx(rear+.13,y-.67,zz,.23,.09,1.20,stone,true);
+        bx(rear+.09,y,zz-.69,.05,1.09,.29,shutter);
+        bx(rear+.09,y,zz+.69,.05,1.09,.29,shutter);
+      }
+    }
+    // Utility door sits on the existing foundation, without a projecting ramp.
+    bx(rear+.035,s.yFloor+1.05,0,.09,2.10,.94,wood);
+    bx(rear+.085,s.yFloor+1.06,-.31,.035,.06,.07,iron);
+  }
+
   // 5. Roof variation: pitched terracotta/slate gable OR flat Mediterranean parapet.
   const topY = s.yFloor + s.h;
   if (s.roofType === 'pitched') {
