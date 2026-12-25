@@ -659,7 +659,8 @@ function rail(batch,begin,end,off,mobile=false){const step=mobile?12:6,at=z=>off
  box(batch,roadX(zp)+po,(base+capY)*.5,zp,.105,capY-base,.15,sc.post);if(Math.abs(Math.floor(z/step))%3===0)box(batch,x-.081*sign,y+.84,z,.13,.065,.17,sc.white);}}
 function signTexture(){const c=makeCanvas(768,256);if(!c)return null;const g=c.getContext('2d');if(!g)return null;g.fillStyle='#215348';g.fillRect(0,0,768,256);g.strokeStyle='#d1d6bf';g.lineWidth=7;g.strokeRect(8,8,752,240);g.fillStyle='#e7ecdd';g.font='bold 72px Arial,sans-serif';g.fillText('COAST ROAD',39,113);g.font='38px Arial,sans-serif';g.fillText('NORTHBOUND',42,188);g.lineWidth=14;g.strokeStyle='#ecedda';g.beginPath();g.moveTo(671,192);g.lineTo(671,65);g.moveTo(642,96);g.lineTo(671,66);g.lineTo(700,96);g.stroke();return tex(c);}
 function photoPlane(batch,coords,uv=[0,0,1,1]){const [u0,v0,u1,v1]=uv;let i=batch.v(coords[0],white,[u0,v0]);batch.v(coords[1],white,[u1,v0]);batch.v(coords[2],white,[u1,v1]);batch.v(coords[3],white,[u0,v1]);batch.q(i,i+1,i+2,i+3);}
-function cabin(b,o,z,s=1){let x=roadX(z)+o,y=terrainAt(b,o,z);const wall=tint(0xddd5b7),roof=tint(0x865c40),glass=tint(0x3d5960);
+import {addRuralCabin} from './rural-cabin.js';
+function cabin(b,o,z,s=1){if(b.stone){addRuralCabin(b,o,z,s,{roadX,roadSlope,terrainAt,box,h2,tint,mult});return;}let x=roadX(z)+o,y=terrainAt(b,o,z);const wall=tint(0xddd5b7),roof=tint(0x865c40),glass=tint(0x3d5960);
  // Level masonry foundations extend down into every footprint corner. Keep
  // the roof/wall tops level even if the hillside or approach is graded.
  let foot=y-.20*s;for(const dx of [-2.5*s,2.5*s])for(const dz of [-3.5*s,3.5*s])foot=Math.min(foot,terrainAt(b,x+dx-roadX(z+dz),z+dz)-.12);
