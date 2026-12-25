@@ -1466,7 +1466,24 @@ export class World{
  this.waterGeoLow.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
  this.waterMat=coastWater.water;this.waterMatLow=new THREE.MeshBasicMaterial({vertexColors:true,color:0xffffff});
  this.water=new THREE.Mesh(quality==='low'?this.waterGeoLow:wg,quality==='low'?this.waterMatLow:this.waterMat);this.water.position.y=WATER;this.water.name='Pacific swell';this.root.add(this.water);
- this._crags=new CoastalCrags(this,{roadX,rightCut,h2});this._cottage=new CottageHero(this);this._beacon=new LighthouseHero(this);this._yacht=new YachtHero(this);this.obj=new THREE.Object3D();this.col=new THREE.Color();this.elapsed=0;this.zone=Infinity;this.sun=null;this._configureQuality();this.update(0,0,.57);this._loadRoadPhoto();this._loadFoliagePhoto();if(this.quality==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadRoadChip();this._loadMasonryPhoto();this._loadCliffPhotos();this._loadHousePhotos();this._loadHero();}
+ this._crags=new CoastalCrags(this,{roadX,rightCut,h2});this._cottage=new CottageHero(this);this._beacon=new LighthouseHero(this);this._yacht=new YachtHero(this);this.obj=new THREE.Object3D();this.col=new THREE.Color();this.elapsed=0;this.zone=Infinity;this.sun=null;this._pendingTextures=0;this._textureWaiters=[];this._configureQuality();this.update(0,0,.57);this._loadRoadPhoto();this._loadFoliagePhoto();if(this.quality==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadRoadChip();this._loadMasonryPhoto();this._loadCliffPhotos();this._loadHousePhotos();this._loadHero();}
+ }
+ _beginTextureLoad(){
+  this._pendingTextures++;let done=false;
+  return ()=>{if(done)return;done=true;if(this._pendingTextures>0)this._pendingTextures--;if(this._pendingTextures===0&&this._textureWaiters.length){const waiters=this._textureWaiters.splice(0);for(const resolve of waiters)resolve();}};
+ }
+ waitForInitialTextures(){
+  if(this._disposed||this._pendingTextures===0)return null;
+  return new Promise(resolve=>{this._textureWaiters.push(resolve);});
+ }
+ snapReadyTextures(){
+  const high=this.quality==='high';
+  this._photoUniforms.uCoastPhotoMix.value=high&&this._photoUniforms.uCoastRock.value&&this._photoUniforms.uCoastGround.value?1:0;
+  this._photoUniforms.uCoastFloorMix.value=high&&this._floorAttached?1:0;
+  this._photoUniforms.uCoastSwardMix.value=high&&this._swardAttached?1:0;
+  this._photoUniforms.uCoastCliffMix.value=high&&this._cliffAttached?1:0;
+  this._houseUniforms.uHouseMix.value=high&&this._houseAttached?1:0;
+  this._masonryUniforms.uMasonryMix.value=high&&this._masonryAttached?1:0;
  }
  // Coarse visibility tests only, no mesh raycast or per-frame draw. Uses
  // the currently streamed triangulated ground, not a guessed ocean rectangle.
@@ -1476,42 +1493,43 @@ export class World{
  }
  _loadRoadPhoto(){
   if(this._roadRequested||this._disposed||!this.roadMap||typeof document==='undefined')return;
-  this._roadRequested=true;const loader=new THREE.ImageLoader();
+  this._roadRequested=true;const loader=new THREE.ImageLoader(),done=this._beginTextureLoad();
   // Local asset. Rendering is never blocked and any failed network/decode
   // simply keeps the procedural road texture with all lane markings intact.
   loader.load(new URL('./assets/environment/clean_asphalt.webp',import.meta.url).href,img=>{
-    if(this._disposed)return;
-    try{const real=asphalt(img);if(!real||this._disposed){real?.dispose();return;}this.roadMap.image=real.image;this.roadMap.needsUpdate=true;real.dispose();this._photoAttached=true;}catch{/* original atlas remains */}
-  },undefined,()=>{});
+    try{if(this._disposed)return;const real=asphalt(img);if(!real||this._disposed){real?.dispose();return;}this.roadMap.image=real.image;this.roadMap.needsUpdate=true;real.dispose();this._photoAttached=true;}catch{/* original atlas remains */}finally{done();}
+  },undefined,()=>done());
  }
  _loadRoadNormal(){
   if(this._roadNormalRequested||this._disposed||!this.roadMap||this.quality!=='high'||typeof document==='undefined')return;
   this._roadNormalRequested=true;
   // Three r180 Lambert supports tangent normals without the extra PBR lighting
   // work. Keep the Economy material entirely free of normal-map sampling.
-  const loader=new THREE.TextureLoader();let pending=null;
+  const loader=new THREE.TextureLoader(),done=this._beginTextureLoad();let pending=null;
   pending=loader.load(new URL('./assets/environment/asphalt-normal-atlas.webp',import.meta.url).href,map=>{
-   if(this._disposed)return;
-   const image=map.image;if((image.naturalWidth||image.width)!==512||(image.naturalHeight||image.height)!==1024){if(this._assetTextures.delete(map))map.dispose();return;}
-   map.colorSpace=THREE.NoColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;map.needsUpdate=true;
-   this.roadMatHigh.normalMap=map;this.roadMatHigh.normalMapType=THREE.TangentSpaceNormalMap;this.roadMatHigh.normalScale.set(.72,.72);
-   this.roadMatHigh.needsUpdate=true;this._roadNormalAttached=true;
-  },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();});
+   try{
+    if(this._disposed)return;
+    const image=map.image;if((image.naturalWidth||image.width)!==512||(image.naturalHeight||image.height)!==1024){if(this._assetTextures.delete(map))map.dispose();return;}
+    map.colorSpace=THREE.NoColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;map.needsUpdate=true;
+    this.roadMatHigh.normalMap=map;this.roadMatHigh.normalMapType=THREE.TangentSpaceNormalMap;this.roadMatHigh.normalScale.set(.72,.72);
+    this.roadMatHigh.needsUpdate=true;this._roadNormalAttached=true;
+   }finally{done();}
+  },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();done();});
   this._assetTextures.add(pending);
  }
  _loadRoadChip(){
   if(this._roadChipRequested||this._disposed||this.quality!=='high'||typeof document==='undefined')return;
   this._roadChipRequested=true;
-  const loader=new THREE.TextureLoader();let pending=null;
+  const loader=new THREE.TextureLoader(),done=this._beginTextureLoad();let pending=null;
   pending=loader.load(new URL(STRADA_CHIP_SPEC.file,import.meta.url).href,map=>{
-   if(this._disposed)return;
+   try{if(this._disposed)return;
    const image=map.image||{};
    if((image.naturalWidth||image.width)!==STRADA_CHIP_SPEC.width||(image.naturalHeight||image.height)!==STRADA_CHIP_SPEC.height){if(this._assetTextures.delete(map))map.dispose();return;}
    map.colorSpace=THREE.NoColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.flipY=STRADA_CHIP_SPEC.flipY;map.anisotropy=STRADA_CHIP_SPEC.anisotropy;map.needsUpdate=true;
    this._roadChipUniforms.uRoadChipMap.value=map;
    this._roadChipUniforms.uRoadChipMix.value=this.quality==='high'?1:0;
-   this._roadChipAttached=true;
-  },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();});
+   this._roadChipAttached=true;}finally{done();}
+  },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();done();});
   this._assetTextures.add(pending);
  }
  _loadFoliagePhoto(){
@@ -1519,20 +1537,20 @@ export class World{
   this._foliageRequested=true;
   // Identical atlas layout and existing texture object: no additional samplers
   // or tree instances. The hand-painted atlas remains the instant fallback.
-  const loader=new THREE.ImageLoader();
+  const loader=new THREE.ImageLoader(),done=this._beginTextureLoad();
   loader.load(new URL('./assets/environment/foliage-atlas.webp',import.meta.url).href,img=>{
-   if(this._disposed||(img.naturalWidth||img.width)!==1536||(img.naturalHeight||img.height)!==768)return;
-   this.foliageMap.image=img;this.foliageMap.needsUpdate=true;this._foliagePhotoAttached=true;
-  },undefined,()=>{});
+   try{if(this._disposed||(img.naturalWidth||img.width)!==1536||(img.naturalHeight||img.height)!==768)return;
+   this.foliageMap.image=img;this.foliageMap.needsUpdate=true;this._foliagePhotoAttached=true;}finally{done();}
+  },undefined,()=>done());
  }
  _loadMasonryPhoto(){
   if(this._masonryRequested||this._disposed||this.quality!=='high'||typeof document==='undefined')return;
-  this._masonryRequested=true;const loader=new THREE.TextureLoader();let pending=null;
+  this._masonryRequested=true;const loader=new THREE.TextureLoader(),done=this._beginTextureLoad();let pending=null;
   pending=loader.load(new URL('./assets/environment/stone_wall_512.webp',import.meta.url).href,map=>{
-   if(this._disposed)return;const im=map.image;if((im.naturalWidth||im.width)!==512||(im.naturalHeight||im.height)!==512){if(this._assetTextures.delete(map))map.dispose();return;}
+   try{if(this._disposed)return;const im=map.image;if((im.naturalWidth||im.width)!==512||(im.naturalHeight||im.height)!==512){if(this._assetTextures.delete(map))map.dispose();return;}
    map.colorSpace=THREE.SRGBColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;map.needsUpdate=true;
-   this._masonryUniforms.uMasonryMap.value=map;this._masonryAttached=true;
-  },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();});
+   this._masonryUniforms.uMasonryMap.value=map;this._masonryAttached=true;}finally{done();}
+  },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();done();});
   this._assetTextures.add(pending);
  }
  _loadTerrainPhotos(){
@@ -1540,13 +1558,13 @@ export class World{
   if(this._terrainRequested||this._disposed||typeof document==='undefined')return;
   this._terrainRequested=true;const loader=new THREE.TextureLoader(),uniforms=this._photoUniforms;
   for(const [key,file] of [['uCoastRock','rock_06.webp'],['uCoastGround','coast_ground.webp']]){
-   let pending=null;
+   let pending=null;const done=this._beginTextureLoad();
    pending=loader.load(new URL('./assets/environment/'+file,import.meta.url).href,map=>{
-     if(this._disposed)return;
+     try{if(this._disposed)return;
      map.colorSpace=THREE.SRGBColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;map.needsUpdate=true;
-     uniforms[key].value=map;
+     uniforms[key].value=map;}finally{done();}
      // Partial load is deliberately treated as an absent texture pack.
-   },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();});
+   },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();done();});
    this._assetTextures.add(pending);
   }
  }
@@ -1555,25 +1573,25 @@ export class World{
   if(this._floorRequested||this._disposed||this.quality!=='high'||typeof document==='undefined')return;
   this._floorRequested=true;const loader=new THREE.TextureLoader(),u=this._photoUniforms;
   const descriptors=[['uCoastForest','forest-litter-color.webp',true],['uCoastMineral','coast-mineral-color.webp',true],['uCoastForestNormal','forest-litter-normal.webp',false],['uCoastMineralNormal','coast-mineral-normal.webp',false]];
-  for(const [key,file,color] of descriptors){let pending=null;
+  for(const [key,file,color] of descriptors){let pending=null;const done=this._beginTextureLoad();
    pending=loader.load(new URL('./assets/environment/'+file,import.meta.url).href,map=>{
-    if(this._disposed)return;const im=map.image||{};
+    try{if(this._disposed)return;const im=map.image||{};
     if((im.naturalWidth||im.width)!==768||(im.naturalHeight||im.height)!==768){if(this._assetTextures.delete(map))map.dispose();return;}
     map.colorSpace=color?THREE.SRGBColorSpace:THREE.NoColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;map.needsUpdate=true;u[key].value=map;
-    this._floorAttached=descriptors.every(([k])=>u[k].value);
-   },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();});
+    this._floorAttached=descriptors.every(([k])=>u[k].value);}finally{done();}
+   },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();done();});
    this._assetTextures.add(pending);
   }
  }
  _loadSwardPhotos(){
   if(this._swardRequested||this._disposed||this.quality!=='high'||typeof document==='undefined')return;
   this._swardRequested=true;const loader=new THREE.TextureLoader(),u=this._photoUniforms;
-  for(const [key,file,size,color] of SWARD_FILES){let pending=null;
+  for(const [key,file,size,color] of SWARD_FILES){let pending=null;const done=this._beginTextureLoad();
    pending=loader.load(new URL('./assets/environment/'+file,import.meta.url).href,map=>{
-    if(this._disposed)return;const im=map.image||{};
+    try{if(this._disposed)return;const im=map.image||{};
     if((im.naturalWidth||im.width)!==size||(im.naturalHeight||im.height)!==size){if(this._assetTextures.delete(map))map.dispose();return;}
-    map.colorSpace=color?THREE.SRGBColorSpace:THREE.NoColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;map.needsUpdate=true;u[key].value=map;this._swardAttached=SWARD_FILES.every(([k])=>!!u[k].value);
-   },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();});
+    map.colorSpace=color?THREE.SRGBColorSpace:THREE.NoColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;map.needsUpdate=true;u[key].value=map;this._swardAttached=SWARD_FILES.every(([k])=>!!u[k].value);}finally{done();}
+   },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();done();});
    this._assetTextures.add(pending);
   }
  }
@@ -1581,13 +1599,13 @@ export class World{
   if(this._cliffRequested||this._disposed||this.quality!=='high'||typeof document==='undefined')return;
   this._cliffRequested=true;const loader=new THREE.TextureLoader(),u=this._photoUniforms;
   for(const [key,file,dim,color] of [['uCoastCliffAlbedo','cliff-strata-albedo.webp',1024,true],['uCoastCliffNormal','cliff-strata-normal.webp',768,false]]){
-   let pending=null;
+   let pending=null;const done=this._beginTextureLoad();
    pending=loader.load(new URL('./assets/environment/'+file,import.meta.url).href,map=>{
-    if(this._disposed)return;const im=map.image||{};
+    try{if(this._disposed)return;const im=map.image||{};
     if((im.naturalWidth||im.width)!==dim||(im.naturalHeight||im.height)!==dim){if(this._assetTextures.delete(map))map.dispose();return;}
     map.colorSpace=color?THREE.SRGBColorSpace:THREE.NoColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;map.needsUpdate=true;
-    u[key].value=map;this._cliffAttached=!!(u.uCoastCliffAlbedo.value&&u.uCoastCliffNormal.value);
-   },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();});
+    u[key].value=map;this._cliffAttached=!!(u.uCoastCliffAlbedo.value&&u.uCoastCliffNormal.value);}finally{done();}
+   },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();done();});
    this._assetTextures.add(pending);
   }
  }
@@ -1595,13 +1613,13 @@ export class World{
   if(this._houseRequested||this._disposed||this.quality!=='high'||typeof document==='undefined')return;
   this._houseRequested=true;const loader=new THREE.TextureLoader(),u=this._houseUniforms;
   for(const [key,file,dim] of [['uHousePlaster','coastal-plaster.webp',512],['uHouseRoof','coastal-roof.webp',768]]){
-   let pending=null;
+   let pending=null;const done=this._beginTextureLoad();
    pending=loader.load(new URL('./assets/environment/'+file,import.meta.url).href,map=>{
-    if(this._disposed)return;const im=map.image||{};
+    try{if(this._disposed)return;const im=map.image||{};
     if((im.naturalWidth||im.width)!==dim||(im.naturalHeight||im.height)!==dim){if(this._assetTextures.delete(map))map.dispose();return;}
     map.colorSpace=THREE.SRGBColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;map.needsUpdate=true;u[key].value=map;
-    this._houseAttached=!!(u.uHousePlaster.value&&u.uHouseRoof.value);
-   },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();});
+    this._houseAttached=!!(u.uHousePlaster.value&&u.uHouseRoof.value);}finally{done();}
+   },undefined,()=>{if(pending&&this._assetTextures.delete(pending))pending.dispose();done();});
    this._assetTextures.add(pending);
   }
  }
@@ -1787,7 +1805,7 @@ export class World{
  if(this.quality==='high')this._foliageViews.updateLight(sun,this._canopyHemi,phase,u.uSun.value,{mist:this._weather.mist,cloud:this._weather.cloudCover,horizon:this.scene.fog?.color,sun:this._roadWetUniforms?.uRoadSkySun?.value});
  if(this.quality==='low')this.waterMatLow.color.setScalar(clamp(light*.84,.22,.93));
  }
- dispose(){if(this._disposed)return;this._disposed=true;this._oliveHero.dispose();this._hazelNear.dispose();this._foliageViews.sync({...this,quality:'low'});this._foliageViews.dispose();this._groundCover.dispose(this);this._cottage.dispose();this._beacon.dispose();this._yacht.dispose();this._crags.dispose();this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
+ dispose(){if(this._disposed)return;this._disposed=true;this._pendingTextures=0;if(this._textureWaiters?.length){const waiters=this._textureWaiters.splice(0);for(const resolve of waiters)resolve();}this._oliveHero.dispose();this._hazelNear.dispose();this._foliageViews.sync({...this,quality:'low'});this._foliageViews.dispose();this._groundCover.dispose(this);this._cottage.dispose();this._beacon.dispose();this._yacht.dispose();this._crags.dispose();this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
  for(const t of this._assetTextures)t.dispose();this._assetTextures.clear();this._photoUniforms.uCoastRock.value=null;this._photoUniforms.uCoastGround.value=null;this._photoUniforms.uCoastCliffAlbedo.value=null;this._photoUniforms.uCoastCliffNormal.value=null;this._photoUniforms.uCoastCliffMix.value=0;this._photoUniforms.uCoastFloorMix.value=0;this._photoUniforms.uCoastSwardMix.value=0;this._photoUniforms.uCoastSwardColor.value=this._photoUniforms.uCoastSwardNormal.value=null;for(const k of ['uCoastForest','uCoastMineral','uCoastForestNormal','uCoastMineralNormal'])this._photoUniforms[k].value=null;this._masonryUniforms.uMasonryMap.value=null;this._masonryUniforms.uMasonryMix.value=0;this._houseUniforms.uHousePlaster.value=null;this._houseUniforms.uHouseRoof.value=null;this._houseUniforms.uHouseMix.value=0;this._roadChipUniforms.uRoadChipMap.value=null;this._roadChipUniforms.uRoadChipMix.value=0;this._roadChipAttached=false;
  const geometries=new Set([...this.foliageHigh,...this.foliageLow,this.rockHigh,this.rockLow,this.waterGeo,this.waterGeoLow]);
  this.root.traverse(m=>{if(m.geometry)geometries.add(m.geometry);if(m.isInstancedMesh)m.dispose();});for(const g of geometries)g?.dispose();

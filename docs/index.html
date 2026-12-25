@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#101a1c">
+  <meta name="theme-color" content="#0e1216">
   <meta name="description" content="A coastal highway, a garage of cars, and nowhere you have to be. A 3D driving game for touch and keyboard.">
   <title>Coastline · Free Drive</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
@@ -180,7 +180,7 @@
         <div class="panel-foot"><button class="primary" type="button" data-close="settings">Done</button></div>
       </div>
     </section>
-    <div id="loading" class="loading" role="status"><svg aria-hidden="true"><use href="#i-mark"/></svg><span>Preparing the coast…</span></div>
+    <div id="loading" class="loading" role="status" aria-live="polite" aria-busy="true"><div class="loading-card"><svg aria-hidden="true"><use href="#i-mark"/></svg><strong class="loading-brand">COASTLINE</strong><span id="loadingStatus" class="loading-status">Preparing the coast…</span></div></div>
     <noscript><div class="no-script">Enable JavaScript to drive Coastline.</div></noscript>
   </main>
   <script type="module" src="./main.js"></script>
