@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import * as T from './docs/vendor/three.module.js';
 import {World} from './docs/world.js';
@@ -15,6 +16,7 @@ const dist=path.join(root,'docs');
 
 // 1. Original packed PNG binary integrity (read-only) and MIT attribution notice.
 const png=fs.readFileSync(path.join(dist,'assets','environment','strada-chip.png'));
+assert.equal(createHash('sha256').update(png).digest('hex'),'2f63f9f55971623bfcadf13e2659e5fe627681385f0614b4220077d8731780a4','upstream asset hash changed');
 assert.deepEqual([...png.subarray(0,8)],[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a],'invalid PNG signature');
 assert.equal(png.toString('ascii',12,16),'IHDR','missing PNG IHDR');
 const pngW=png.readUInt32BE(16),pngH=png.readUInt32BE(20),bitDepth=png[24],colorType=png[25];
@@ -23,7 +25,7 @@ assert.equal(pngH,1024,'strada-chip height must be 1024');
 assert.equal(bitDepth,8,'strada-chip bit depth must be 8');
 assert.equal(colorType,6,'strada-chip must be RGBA');
 
-const sha=fs.readFileSync(path.join(root,'reference-mit','strada','UPSTREAM-SHA.txt'),'utf8').trim();
+const sha='49c6e860c5370dbeac152e8b1a59f57cb88c219a';
 const notice=fs.readFileSync(path.join(dist,'assets','environment','STRADA-ATTRIBUTION.txt'),'utf8');
 for(const expected of ['MIT License','Leonxlnx and Strada contributors',sha,'docs/assets/environment/strada-chip.png','art/surfaces.py','.359','.129','.166','NoColorSpace','change'])assert.ok(notice.toLowerCase().includes(expected.toLowerCase()),'missing attribution detail: '+expected);
 

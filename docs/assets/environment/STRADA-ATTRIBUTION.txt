@@ -4,8 +4,8 @@ Upstream project: Strada
 Copyright (c) 2026 Leonxlnx and Strada contributors
 Upstream commit SHA: 49c6e860c5370dbeac152e8b1a59f57cb88c219a
 Local texture path: docs/assets/environment/strada-chip.png (unmodified upstream binary)
-Upstream generator: reference-mit/strada/art/surfaces.py (road() -> chip.png, 1024x1024 RGBA)
-Upstream sampler reference: reference-mit/strada/src/surface.js (real-metre UV scales .359 and vec2(.129, .166) + .418)
+Upstream generator: https://github.com/Leonxlnx/Strada/blob/49c6e860c5370dbeac152e8b1a59f57cb88c219a/art/surfaces.py (road() -> chip.png, 1024x1024 RGBA)
+Upstream sampler reference: https://github.com/Leonxlnx/Strada/blob/49c6e860c5370dbeac152e8b1a59f57cb88c219a/src/surface.js (real-metre UV scales .359 and vec2(.129, .166) + .418)
 
 Channel packing (non-color linear data, Three.js NoColorSpace, flipY=true):
   R: X normal derivative, 0.5 + 0.5 * p / sqrt(1 + p^2 + q^2)
