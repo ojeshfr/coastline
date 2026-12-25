@@ -7,6 +7,7 @@ import {
  sampleFreeRoamSurface,sampleSurfaceHeightAtOffset,sampleGroundHeight,
  sampleGroundNormalAndSlope,checkOverlookObstacles,queryDrivability
 } from './offroad-surface.js';
+import {inTownWindow,onTownBranch,townMoveApplies,resolveTownMove} from './town-branch-physics.js';
 export {FIRST_OVERLOOK_ZONE,OVERLOOK_OBSTACLES,OFFROAD_LIMITS,queryDrivability,sampleGroundHeight};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,k)=>a+(b-a)*k;
@@ -510,7 +511,9 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  const ns=offroadSample&&off<-OFFROAD_LIMITS.roadEdge?sampleGroundNormalAndSlope(x,z):null;
  const localGrade=ns?ns.gz:grade,normal=ns?ns.ny:1/Math.hypot(1,grade);
  const wet=physical?wetGripFactor(speed,wetness):1;
- const shoulder=offroadSample?offroadSample.grip:1-.28*smooth((Math.abs(off)-5.9)/.72);
+ // Private, explicit opt-in only: the town street is ordinary asphalt.
+ const town=sim.townBranchEnabled===true&&inTownWindow(z);
+ const shoulder=offroadSample?offroadSample.grip:town&&onTownBranch(x,z)?1:1-.28*smooth((Math.abs(off)-5.9)/.72);
  const dragScale=offroadSample?offroadSample.rollingDrag:1;
  const scale=normal*shoulder;
  const travelHeading=heading+(dir<0?Math.PI:0),gravityOn=physical&&surface.gradeGravity===true;
@@ -528,6 +531,27 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  }else nextSpeed=speedCore(car,speed,gas,brake,h,wetness,scale*left,gravity,dragScale);
  const travel=(speed+nextSpeed)*.5*h,slide=.6*travel;
  let turn=-dir*yawRate*h,nextHeading=heading+turn,contact=false,railHit=false,obsHit=null,rejectReason=null;
+ if(town){
+  const mid=heading+turn*.5,run=manualRun(z,dir*Math.cos(mid),travel);
+  const move={x,z,heading,dx:-dir*Math.sin(mid)*run,dz:-dir*Math.cos(mid)*run,turn,halfW:profile.halfW,halfL:profile.halfL};
+  if(townMoveApplies(move)){
+   const r=resolveTownMove(move,travel,1.6*h*unit(nextSpeed/1.2));
+   if(r.contact){
+    const outward=speed*r.outward;
+    nextSpeed=Math.max(0,nextSpeed-(.3+7*outward)*h);
+    sim.shake=Math.max(sim.shake,.05+.10*smooth(outward/6));
+    sim.railContact=true;sim.offroadRejection='town-edge';
+   }
+   sim.z=r.z;sim.x=r.x;sim.offset=r.x-roadX(r.z);sim.heading=wrap(r.heading);sim.speed=nextSpeed;
+   sim.velocityHeading=wrap(sim.heading+(dir<0?Math.PI:0));
+   sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(r.x-x,roadY(r.z)-roadY(z),r.z-z);
+   if(physical){
+    const a=clamp((nextSpeed-speed)/h-gravity,-grip,grip),load=clamp(profile.b/wheelbase-dir*a/(G*normal)*profile.cg/wheelbase,.34,.72);
+    recordSurface(sim,wetness,wet,scale*wet,gravity,sideGravity,load,0,1,1,a,yawRate*speed,grip);
+   }
+   return;
+  }
+ }
  // A bumper swinging into the rail must pivot the centre inward. Never use
  // more inward movement than this tick's own travel can physically provide.
  const boundAt=a=>{const b=freeBounds(profile,z,a);return off<0?-b.left:b.right;};
