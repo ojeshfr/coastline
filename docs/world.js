@@ -813,6 +813,7 @@ function overlook(b,zc,mobile){
  addViewPavilion(b,zc,viewCtx);
  addVistaFurniture(b,zc+24,viewCtx);
 }
+import {planVillageChapel,addVillageChapel} from './village-chapel.js';
 function village(b,zc,mobile,id){
  const colors=[tint(0xe0d3b1),tint(0xd4b98d),tint(0xcecebd),tint(0xb6bfb2)],roofs=[tint(0x8b6550),tint(0x746e60),tint(0x9b6746)];
  if(mobile){cabin(b,22,zc,1.1);return;}
@@ -820,7 +821,7 @@ function village(b,zc,mobile,id){
  roadStrip(b,zc-40,zc+40,4,z=>11.2,z=>31.4,(o,z)=>ground(o,z)+.042,tint(0xb7ab91));
  for(let n=0;n<12;n++){let z=zc-38+n*6.6,x=roadX(z)+34.2,y=terrainAt(b,34.2,z);box(b,x,y+.46,z,.62,1.24,6.55,mult(sc.stone,.92+hashSeed(id+n)*.12),-Math.atan(roadSlope(z)),true);}
  const houses=[[-29,21.7,7.0,9.2,5.5,true],[-9,19.1,6.7,8.8,3.3,true],[12,24.3,8.2,10.7,5.1,false],[31,21.8,7.5,9.6,3.6,false]];
- let cottage=null;for(let i=0;i<houses.length;i++){const [z,o,w,d,h,shop]=houses[i],start=b.i.length;coastalHouse(b,o,zc+z,w,d,h,colors[i%4],roofs[(i+Math.abs(id))%3],id+i,shop);if(i===2)cottage={id,z:zc+z,o,start,count:b.i.length-start};}
+ let cottage=null;for(let i=0;i<houses.length;i++){const [z,o,w,d,h,shop]=houses[i],start=b.i.length;const chapel=id===-3&&i===3?planVillageChapel(b,o,zc+z,{roadX,roadSlope,terrainAt}):null;if(chapel)addVillageChapel(b,chapel,{box,tint,mult});else coastalHouse(b,o,zc+z,w,d,h,colors[i%4],roofs[(i+Math.abs(id))%3],id+i,shop);if(i===2)cottage={id,z:zc+z,o,start,count:b.i.length-start};}
  // Narrow stone wall between the roadside footpath and the hill village.
  for(let i=0;i<13;i++){let z=zc-36+i*5.7,x=roadX(z)+10.9,y=terrainAt(b,10.9,z);if(i===4||i===8)continue;box(b,x,y+.23,z,.40,.52,5.55,sc.stone,-Math.atan(roadSlope(z)),true);box(b,x,y+.53,z,.49,.12,5.55,sc.white,-Math.atan(roadSlope(z)));}
  for(let i=0;i<4;i++){const z=zc-29+i*19,x=roadX(z)+12.35,y=terrainAt(b,12.35,z);box(b,x,y+1.53,z,.09,3.15,.09,sc.dark);box(b,x+.16,y+3.16,z,.39,.16,.24,sc.steel);box(b,x+.16,y+3.06,z,.23,.105,.19,sc.white);}

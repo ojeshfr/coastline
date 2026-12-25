@@ -1,0 +1,19 @@
+COASTLINE ORIGINAL VILLAGE LANDMARK
+Only the first cultivated forecourt, High tile -3, uses this original
+fictional chapel/campanile in place of one generic house. It is a new
+design and not a replica of a photograph or real church.
+
+Landscape/architecture typology researched:
+  UNESCO, Portovenere and Cinque Terre:
+    https://whc.unesco.org/en/list/826/
+  UNESCO, Costiera Amalfitana:
+    https://whc.unesco.org/en/list/830/
+  Cinque Terre National Park, Manarola (Gothic-Ligurian church / square tower):
+    https://www.parconazionale5terre.it/pun_dettaglio.php?id_pun=1809
+  Municipal Riomaggiore historical thematic trail:
+    https://www.comune.riomaggiore.sp.it/trail_a.html
+
+Existing locally batched CC0 photographic masonry, plaster, and roof
+textures remain unchanged; see MASONRY-ATTRIBUTION.txt and
+RELIEF-AND-HOUSES-ATTRIBUTION.txt. No downloaded model, photo, texture,
+new material, geometry draw, external link at runtime, or real church ID.
