@@ -1,7 +1,12 @@
 /* Unique nonrepeating 576m coastal town approach on main route C1.
    Exact chunks: -20, -21, -22 (3 x 192m, z in [-4224, -3648]).
-   Stage 1 scenic urban through-route ONLY: no navigable side streets,
-   no road/lane/guardrail changes, no new textures or mesh passes. */
+   Stage 1 scenic urban through-route; chunk -20 reserves the private Stage 2b
+   visual service street corridor from town-route-graph.js (still non-drivable). */
+import {
+  TOWN_BRANCH_CHUNK_ID,
+  isInTownBranchReservedEnvelope,
+  doesBoxOverlapBranchEnvelope
+} from './town-route-graph.js';
 const L = 192;
 const PI = Math.PI;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -66,6 +71,7 @@ export function townReserveUpper(z) {
 // overlapping the town's sidewalk, forecourts and terraced buildings.
 export function isTownReserved(o, z, pad = 0) {
   if (o <= 7.5) return false;
+  if (isInTownBranchReservedEnvelope(o, z, pad)) return true;
   const w = townWeight(z);
   if (w <= 0.01) return false;
   return o - pad < townReserveUpper(z);
@@ -164,16 +170,15 @@ export function planTownChunk(id, { surface, roadX, roadSlope, h2 }) {
   // Ordered south-to-north (decreasing z).
   const layouts = {
     [-20]: [
-      // Entry from open coast: gradually steps from 2 to 3 storeys
-      { dz: 148, o: 19.8, w: 8.6, d: 11.4, floors: 2, roof: 'pitched', shop: false, balcony: false },
-      { dz: 132, o: 19.2, w: 9.0, d: 13.2, floors: 2, roof: 'flat',    shop: true,  balcony: true },
-      { dz: 116, o: 18.8, w: 8.8, d: 12.0, floors: 3, roof: 'pitched', shop: true,  balcony: true },
-      { dz: 99,  o: 19.6, w: 9.2, d: 11.8, floors: 2, roof: 'pitched', shop: true,  balcony: false },
-      { dz: 81,  o: 19.0, w: 9.4, d: 13.6, floors: 3, roof: 'flat',    shop: true,  balcony: true },
-      { dz: 63,  o: 19.4, w: 8.8, d: 12.4, floors: 2, roof: 'pitched', shop: true,  balcony: false },
-      { dz: 46,  o: 19.1, w: 9.4, d: 13.8, floors: 3, roof: 'pitched', shop: true,  balcony: true },
-      { dz: 28,  o: 19.6, w: 9.0, d: 12.6, floors: 3, roof: 'flat',    shop: true,  balcony: true },
-      { dz: 10,  o: 19.2, w: 9.2, d: 13.2, floors: 3, roof: 'pitched', shop: true,  balcony: true }
+      // Private Stage 2b layout: respects the reserved 168m service street corridor
+      // curving inland to 28m, framing a central block between C1 and the branch.
+      { dz: 10,  o: 19.2, w: 9.0, d: 12.4, floors: 3, roof: 'pitched', shop: true,  balcony: true },
+      { dz: 26,  o: 21.0, w: 8.4, d: 11.4, floors: 3, roof: 'flat',    shop: true,  balcony: true },
+      { dz: 44,  o: 27.2, w: 7.6, d: 11.6, floors: 3, roof: 'pitched', shop: true,  balcony: true },
+      { dz: 88,  o: 16.8, w: 5.6, d: 10.6, floors: 2, roof: 'pitched', shop: true,  balcony: false },
+      { dz: 104, o: 16.8, w: 5.6, d: 10.6, floors: 2, roof: 'flat',    shop: true,  balcony: false },
+      { dz: 152, o: 26.0, w: 7.6, d: 11.6, floors: 2, roof: 'pitched', shop: true,  balcony: false },
+      { dz: 168, o: 20.5, w: 8.4, d: 11.4, floors: 2, roof: 'flat',    shop: false, balcony: false }
     ],
     [-21]: [
       // Central core: taller 3-4 storey terraced town blocks.
@@ -204,10 +209,12 @@ export function planTownChunk(id, { surface, roadX, roadSlope, h2 }) {
   // Secondary upper hillside row (set back on the upper terrace for skyline depth).
   const rearLayouts = {
     [-20]: [
-      { dz: 120, o: 28.89, w: 6.1, d: 13.0, floors: 3, roof: 'pitched' },
-      { dz: 86,  o: 29.11, w: 6.1, d: 14.0, floors: 3, roof: 'flat' },
-      { dz: 52,  o: 29.0, w: 6.1, d: 13.6, floors: 4, roof: 'pitched' },
-      { dz: 18,  o: 29.18, w: 6.1, d: 14.2, floors: 3, roof: 'flat' }
+      // Upper terrace & outer flank lots clear of the reserved service street envelope.
+      { dz: 60,  o: 32.0, w: 6.0, d: 11.6, floors: 3, roof: 'pitched' },
+      { dz: 78,  o: 38.0, w: 4.6, d: 10.2, floors: 3, roof: 'flat' },
+      { dz: 96,  o: 38.4, w: 4.6, d: 10.8, floors: 4, roof: 'pitched' },
+      { dz: 116, o: 38.0, w: 4.6, d: 10.2, floors: 3, roof: 'flat' },
+      { dz: 134, o: 31.8, w: 6.0, d: 11.6, floors: 3, roof: 'pitched' }
     ],
     [-21]: [
       { dz: 170, o: 29.04, w: 6.1, d: 14.6, floors: 4, roof: 'flat' },
@@ -229,6 +236,7 @@ export function planTownChunk(id, { surface, roadX, roadSlope, h2 }) {
     const lot = sampleLot(spec.o, z, spec.w, spec.d, row, surface, roadX, roadSlope);
     if (!lot) return;
     if (overlapsLegacyReserve(id, lot.minOff, lot.maxOff, lot.minZ, lot.maxZ)) return;
+    if (id === TOWN_BRANCH_CHUNK_ID && doesBoxOverlapBranchEnvelope(lot.minOff, lot.maxOff, lot.minZ, lot.maxZ, 0)) return;
     const seed = Math.abs(id) * 1000 + row * 100 + idx;
     const floorH = spec.shop ? 3.25 : 2.90;
     const upperH = 2.85;
@@ -262,6 +270,7 @@ export function planTownChunk(id, { surface, roadX, roadSlope, h2 }) {
     const z = z0 + dz;
     if (townWeight(z) < 0.25) continue;
     const o = 10.15;
+    if (id === TOWN_BRANCH_CHUNK_ID && isInTownBranchReservedEnvelope(o, z, 0.5)) continue;
     const x = roadX(z) + o;
     const y = surface(x, z);
     if (!Number.isFinite(y)) continue;
@@ -276,6 +285,7 @@ export function planTownChunk(id, { surface, roadX, roadSlope, h2 }) {
     const z = z0 + dz;
     if (townWeight(z) < 0.35) continue;
     const o = 11.55;
+    if (id === TOWN_BRANCH_CHUNK_ID && isInTownBranchReservedEnvelope(o, z, 1.5)) continue;
     const x = roadX(z) + o;
     const y = surface(x, z);
     if (!Number.isFinite(y)) continue;
@@ -296,6 +306,7 @@ export function planTownChunk(id, { surface, roadX, roadSlope, h2 }) {
     const wgt = townWeight(zz);
     if (wgt <= 0.005) continue;
     const hi = sidewalkOuter(zz);
+    if (id === TOWN_BRANCH_CHUNK_ID && doesBoxOverlapBranchEnvelope(TOWN_SIDEWALK_IN, hi, zz - 1.5, zz + 1.5, 0)) continue;
     sidewalk.push({ z: zz, lo: TOWN_SIDEWALK_IN, hi, w: wgt });
   }
 
@@ -498,6 +509,7 @@ function addSidewalk(b, stations, mobile, { roadX, surface, tint, mult }) {
   const curbH = 0.16;
   for (let i = 0; i < stations.length - 1; i++) {
     const a = stations[i], c = stations[i + 1];
+    if (Math.abs(c.z - a.z) > (mobile ? 6.5 : 3.5)) continue;
     const rxa = roadX(a.z), rxc = roadX(c.z);
     const yaLo = surface(rxa + a.lo, a.z) + lift;
     const yaHi = surface(rxa + a.hi, a.z) + lift;
