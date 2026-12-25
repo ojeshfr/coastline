@@ -329,12 +329,23 @@ vec3 coastHighAtmosphere(vec3 d){
  float f=coastCloudDensity(broad,medium,erosion);
  float threshold=mix(.774,.282,cloudCover);
  float nearCloud=smoothstep(.008,.062,y);
+ // Sunlit detached marine banks can have crisp rounded elements and
+ // darker relief. Retain the original full night/twilight, heavy rain,
+ // and geometric horizon behavior. No atlas or sample-count change.
+ float sculpt=smoothstep(.08,.32,sunH)*(1.-smoothstep(.58,.88,cloudCover))*(1.-smoothstep(.06,.35,rain))*smoothstep(.025,.16,y);
+ float core=f-(erosion.g-.5)*.115;
+ // Small erosion modulates only the boundary of the larger condensate
+ // cell, avoiding uniform high-frequency speckle inside clear air.
+ float cellEdge=1.-smoothstep(.025,.12,abs(f-threshold));
+ float relief=(medium.g-.5)*.036+(erosion.r-.5)*.105+(erosion.b-.5)*.048;
+ f+=sculpt*cellEdge*relief;
  float raw=max(f-threshold+.041,0.);
  float density=raw*smoothstep(threshold-.053,threshold+.022,f);
- float optical=density*(9.0+9.4*storm)*(1.+.38*(1.-smoothstep(.08,.66,y)));
+ float optical=density*(9.0+9.4*storm)*(1.+.38*(1.-smoothstep(.08,.66,y)))*mix(1.,1.34,sculpt);
  float body=1.-exp(-optical);
- float cover=smoothstep(threshold-.038,threshold+.044,f);
- float opacity=mix(cover,body,.53)*nearCloud*(.91+.085*cloudCover);
+ float feather=clamp(fwidth(f)*.85,.008,.024);
+ float cover=mix(smoothstep(threshold-.038,threshold+.044,f),smoothstep(threshold-feather,threshold+.023+feather,f),sculpt);
+ float opacity=mix(cover,body,mix(.53,.29,sculpt))*nearCloud*(.91+.085*cloudCover);
 
  // Two up-light samples estimate optical thickness towards the light.
  // Concentrated sun is hidden inside dense clouds. Broad directional
@@ -349,6 +360,17 @@ vec3 coastHighAtmosphere(vec3 d){
  float edgeFacing=smoothstep(-.025,.085,f-ahead);
  float cloudyLight=clamp(.12+direct*.68+edgeFacing*.26-density*.48,.05,.98);
  cloudyLight=mix(cloudyLight,cloudyLight*.67+.10,storm*.64);
+ // Rounded pseudo-height on the same projected deck. The light-facing
+ // difference compares identical low/mid-frequency density fields rather
+ // than directionalizing unpaired fine erosion. Dense undersides darken
+ // gently; the existing solar halo and colour still own the illumination.
+ float roundHeight=sqrt(clamp((core-threshold+.020)/.18,0.,1.));
+ float aheadHeight=sqrt(clamp((ahead-threshold+.020)/.18,0.,1.));
+ float smallSlope=.19*((broad.g-sunA.g)+(medium.b-sunB.b));
+ float face=smoothstep(-.16,.22,roundHeight-aheadHeight+smallSlope*2.8);
+ float underside=smoothstep(.12,.85,roundHeight)*(1.-.35*smoothstep(.1,.8,y));
+ float sculptLight=clamp(.20+direct*.60+face*.40-underside*.27,.07,.98);
+ cloudyLight=mix(cloudyLight,sculptLight,sculpt);
  vec3 cloud=mix(cloudShade,cloudColor,cloudyLight);
  cloud*=1.+.07*edgeFacing*(1.-storm);
  float silver=(min(coastMie(mu,.84)*.0044,.28)+.024*pow(forward,16.))*exp(-density*4.5)*day*(1.-storm*.83);
@@ -364,7 +386,11 @@ vec3 coastHighAtmosphere(vec3 d){
  vec4 cirrusA=texture2D(cloudNoise,streak);
  vec4 cirrusB=texture2D(cloudNoise,streak*2.23+vec2(.29,.38));
  float veil=.71*cirrusA.g+.29*cirrusB.b;
- float wisps=smoothstep(.53,.77,veil)*smoothstep(.025,.14,y)*(.19+.105*cloudCover)*(1.-.93*storm);
+ // Keep the high ice-cloud deck as fine filaments rather than broad
+ // translucent smears. Existing two anisotropic samples and weather gate.
+ float filament=veil+(cirrusA.r-.5)*.075+(cirrusB.g-.5)*.055;
+ float wispShape=mix(smoothstep(.53,.77,veil),smoothstep(.56,.745,filament),sculpt*.75);
+ float wisps=wispShape*smoothstep(.025,.14,y)*(.19+.105*cloudCover)*(1.-.93*storm);
  vec3 cirrusColor=mix(cloudColor,sunColor,.15*day+.26*warm*day);
  cirrusColor=mix(cirrusColor,horizon,exp(-y*8.)*.43);
  // Behind the lower layer.

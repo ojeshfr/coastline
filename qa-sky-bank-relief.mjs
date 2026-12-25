@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {ATMOSPHERE_FRAGMENT,ATMOSPHERE_FRAGMENT_HIGH,generateCloudNoise,sampleAtmosphere,WEATHER_MODES,createAtmosphereSky,applyAtmosphere,disposeAtmosphere,applyMarineFog} from './docs/atmosphere.js';
+import {Fog} from './docs/vendor/three.module.js';
+const sha=b=>createHash('sha256').update(b).digest('hex');assert.equal(sha(ATMOSPHERE_FRAGMENT),'3998019f59eebb182c9cf0e18bd3234b007e059e4dd661a008bc2c76d6e8c15f');assert.equal(sha(generateCloudNoise()),'ff7666e831134d11dc6f5c7aaec50e42be9cb69520307852199da2a119ccbebc');
+const high=ATMOSPHERE_FRAGMENT_HIGH.slice(ATMOSPHERE_FRAGMENT_HIGH.indexOf('float coastSolarDisk('));assert.equal((high.match(/texture2D\(/g)||[]).length,7);assert.equal((ATMOSPHERE_FRAGMENT_HIGH.match(/texture2D\(/g)||[]).length,13);
+const exactSource=['float shadowTop=.054+.88*max(-sunH,0.);','star*=mix(1.,darkStar,starWeather);','float solar=coastSolarDisk(mu,.00495)*sunVisible*sunAtten*5.4*(1.-.90*rain)*(1.-storm*.982);','float transmit=smoothstep(.015,.14,y)*(1.-opacity)*(1.-wisps)*(1.-.86*rain)*(1.-storm*.92)*(1.-haze*.36);'];for(const s of exactSource)assert.ok(high.includes(s));
+assert.match(high,/float sculpt=smoothstep\(\.08,\.32,sunH\)\*\(1\.-smoothstep\(\.58,\.88,cloudCover\)\)\*\(1\.-smoothstep\(\.06,\.35,rain\)\)\*smoothstep\(\.025,\.16,y\);/);
+assert.match(high,/float feather=clamp\(fwidth\(f\)\*\.85,\.008,\.024\)/);assert.match(high,/smallSlope=\.19\*\(\(broad\.g-sunA\.g\)\+\(medium\.b-sunB\.b\)\)/);assert.match(high,/cloudyLight=mix\(cloudyLight,sculptLight,sculpt\)/);assert.match(high,/wispShape=mix\(smoothstep\(\.53,\.77,veil\),smoothstep\(\.56,\.745,filament\),sculpt\*\.75\)/);
+const clamp=x=>Math.min(1,Math.max(0,x)),mix=(a,b,t)=>a+(b-a)*t,smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
+const gate=(s,y)=>smooth(.08,.32,s.sunDir[1])*(1-smooth(.58,.88,s.cloudCover))*(1-smooth(.06,.35,s.rain))*smooth(.025,.16,y);
+let n=0;for(const mode of WEATHER_MODES)for(let i=0;i<25;i++)for(const phase of [0,.05,.25,.5,.715,.758,.93]){const s=sampleAtmosphere(phase,20*i,mode);for(const y of [0,.008,.025,.06,.15,.3,1]){const g=gate(s,y);assert(Number.isFinite(g)&&g>=0&&g<=1);if(y<=.025||s.sunDir[1]<=.08||s.cloudCover>=.88||s.rain>=.35)assert.equal(g,0);n++;}}
+assert.equal(gate(sampleAtmosphere(.5,0,'clear'),.3),1);assert.equal(gate(sampleAtmosphere(.5,0,'partly'),.3),1);assert.equal(gate(sampleAtmosphere(.5,0,'rain'),.3),0);
+const sky=createAtmosphereSky(),mat=sky.material,geo=sky.geometry,tex=mat.uniforms.cloudNoise.value;let disposals=0;tex.addEventListener('dispose',()=>disposals++);
+for(const quality of ['low','high','low','high']){applyAtmosphere(sky,sampleAtmosphere(.5,25,'partly'),{quality,timeSeconds:25});assert.equal(sky.material,mat);assert.equal(sky.geometry,geo);assert.equal(mat.uniforms.cloudNoise.value,tex);assert.equal(mat.fragmentShader,quality==='low'?ATMOSPHERE_FRAGMENT:ATMOSPHERE_FRAGMENT_HIGH);assert.equal(mat.uniforms.detail.value,quality==='high'?1:0);}
+const fog=new Fog(0,150,1050);for(const mode of ['clear','rain']){const s=sampleAtmosphere(.5,20,mode);assert.equal(applyMarineFog(fog,s,'low',2),-1);assert.equal(fog.near,125*s.fogNearFactor);assert.equal(fog.far,560*s.fogFarFactor);}disposeAtmosphere(sky);assert.equal(disposals,1);
+console.log(`High sky relief QA PASS: ${n} smooth gate states, exact Low and atlas SHA, 7 High reads/13 total, unchanged sun/twilight/stars, quality reuse/disposal, original Low fog.`);
