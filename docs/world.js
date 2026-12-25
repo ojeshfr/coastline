@@ -474,6 +474,7 @@ s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#in
 /* Three-dimensional eroded coastal ranges. Three staggered nonuniform
    ridgelines, incised tributaries and wet marine terraces. World-coordinate
    functions with no source imagery or copied terrain; original geometry. */
+import {remoteCape,remoteIsletGuard,foldedCrest,remoteRangeOrigin} from './massif-shapes.js';
 const MASSIF_STEP=24,MASSIF_AHEAD=14,MASSIF_BACK=14;
 const foothill=tint(0x435b49),chaparral=tint(0x7b8764),drySlope=tint(0x938872),upland=tint(0x65796f),lithic=tint(0x92968c),slateRidge=tint(0x68767c),limestone=tint(0xaba99c),wetRidge=tint(0x525952);
 const folded=(x,z,k)=> Math.pow(1-Math.abs(2*noise(x,z,k)-1),2.0);
@@ -482,16 +483,25 @@ function massifProfile(z){
  // A broken first coastline, a dissected inner range and a farther spine.
  // Cross-shore sweep changes independently per range rather than tracking
  // the road's small-radius bends. Macro noise modulates each crest.
- const a=535+155*(noise(z*.0011,2.3,783)-.5)+57*Math.sin(z*.0021+.8);
- const b=1170+244*(noise(z*.00072,7.4,784)-.5)+85*Math.sin(z*.00136-1.2);
- const c=1935+295*(noise(z*.00048,3.7,1181)-.5)+91*Math.sin(z*.00095+1.65);
- const near=sm(-.76,.51,Math.sin(z/510-1.65)+.41*Math.sin(z/970+1.32));
- const middle=.17+.83*sm(-.82,.61,Math.sin(z/1100+1.95)+.39*Math.sin(z/560-2.1));
- const far=.24+.76*sm(-.83,.85,Math.sin(z/1580+.82)+.38*Math.sin(z/670+.7));
+ const a0=535+155*(noise(z*.0011,2.3,783)-.5)+57*Math.sin(z*.0021+.8);
+ const b0=1170+244*(noise(z*.00072,7.4,784)-.5)+85*Math.sin(z*.00136-1.2);
+ const c0=1935+295*(noise(z*.00048,3.7,1181)-.5)+91*Math.sin(z*.00095+1.65);
+ const near0=sm(-.76,.51,Math.sin(z/510-1.65)+.41*Math.sin(z/970+1.32));
+ const middle0=.17+.83*sm(-.82,.61,Math.sin(z/1100+1.95)+.39*Math.sin(z/560-2.1));
+ const far0=.24+.76*sm(-.83,.85,Math.sin(z/1580+.82)+.38*Math.sin(z/670+.7));
+ const guard=remoteIsletGuard(z),cape=remoteCape(z),backCape=remoteCape(z+240),farCape=remoteCape(z+470);
+ const ridgeA=foldedCrest(z+91,735,111),ridgeB=foldedCrest(z-254,1125,211),ridgeC=foldedCrest(z+330,1480,311);
+ const a=mix(a0,Math.max(411,a0-32*cape+34*(ridgeA-.5)),guard);
+ const b=mix(b0,b0+62*(ridgeB-.5)-24*backCape,guard);
+ const c=mix(c0,c0+79*(ridgeC-.5),guard);
+ const near=mix(near0,Math.max(near0,cape),guard),middle=mix(middle0,Math.max(middle0,.81*backCape),guard),far=mix(far0,Math.max(far0,.64*farCape),guard);
  const peak=(p,seed)=>.55*noise(z*p,12,seed)+.27*noise(z*p*2.81,2.6,seed+1)+.18*folded(z*p*4.2,6.7,seed+2);
- const A=(99+143*peak(.0021,795)+32*folded(z*.0071,4,885)+12*folded(z*.014,4.3,892))*near;
- const B=(161+201*peak(.00167,799)+56*folded(z*.0056,8,887)+15*folded(z*.011,8.3,894))*middle;
- const C=(231+262*peak(.00134,819)+66*folded(z*.0040,12.7,889)+21*folded(z*.009,12.3,896))*far;
+ const ap=99+143*peak(.0021,795)+32*folded(z*.0071,4,885)+12*folded(z*.014,4.3,892);
+ const bp=161+201*peak(.00167,799)+56*folded(z*.0056,8,887)+15*folded(z*.011,8.3,894);
+ const cp=231+262*peak(.00134,819)+66*folded(z*.0040,12.7,889)+21*folded(z*.009,12.3,896);
+ const A=mix(ap*near0,(ap*(.91+.17*ridgeA)+18*ridgeA+(36*ridgeA+35)*cape)*near,guard);
+ const B=mix(bp*middle0,(bp*(.92+.14*ridgeB)+22*ridgeB+(35*ridgeB+28)*backCape)*middle,guard);
+ const C=mix(cp*far0,(cp*(.93+.12*ridgeC)+23*ridgeC+32*ridgeC*farCape)*far,guard);
  const v1=mix(a,b,.52),v2=mix(b,c,.51),front=mix(240,a,.22);
  const xs=[175,215,240,front,...[.19,.36,.54,.72,.87,1].map(t=>mix(front,a,t)),
   ...[.17,.36,.59,.80,1].map(t=>mix(a,v1,t)),
@@ -499,9 +509,9 @@ function massifProfile(z){
   ...[.24,.48,.72,1].map(t=>mix(b,v2,t)),
   ...[.25,.48,.72,.88,1].map(t=>mix(v2,c,t)),
   ...[.14,.31,.51,.73,1].map(t=>mix(c,2880,t))];
- return {a,b,c,A,B,C,xs,near,middle,far};
+ return {a,b,c,A,B,C,xs,near,middle,far,guard};
 }
-function erodedRidge(o,z,axis,amp,front,back,seed){
+function erodedRidge(o,z,axis,amp,front,back,seed,guard=0){
  const d=(o-axis)/(o<axis?front:back),r=Math.abs(d),base=shelfShape(r);
  if(base<=0||amp<.03)return 0;
  // Valleys run down the flanks and merge at the foot. The displacement
@@ -513,13 +523,17 @@ function erodedRidge(o,z,axis,amp,front,back,seed){
  const incise=(.32*g+.16*branch*(1-g*.61))*head*foot;
  const shoulders=fb(warp*.0034,o*.008,seed+3)-.48;
  const spine=folded(z*.0073+o*.0028,5.7,seed+7);
- return amp*Math.max(0,base*(1+(.13*shoulders+.065*spine))-incise*sm(.07,.24,base));
+ // Broad rocky shoulder courses and branching tributaries now shape
+ // the flank itself; all new relief dies before the submerged foot.
+ const shelf=guard*.105*(side<0?1:.38)*sm(.28,.43,r)*(1-sm(.61,.86,r))*(.55+.45*spine);
+ const erosion=incise*(1+guard*.22);
+ return amp*Math.max(0,base*(1+(.13*shoulders+.065*spine))+shelf-erosion*sm(.07,.24,base));
 }
 function massifHeight(o,z,m){
  const shell=sm(175,270,o)*(1-sm(2220,2880,o));
- const p1=erodedRidge(o,z,m.a,m.A,345,460,1401);
- const p2=erodedRidge(o,z,m.b,m.B,495,520,1421);
- const p3=erodedRidge(o,z,m.c,m.C,630,710,1441);
+ const p1=erodedRidge(o,z,m.a,m.A,345,460,1401,m.guard);
+ const p2=erodedRidge(o,z,m.b,m.B,495,520,1421,m.guard);
+ const p3=erodedRidge(o,z,m.c,m.C,630,710,1441,m.guard);
  // Keep the landforms physically joined to their submerged base. A low
  // narrow apron supports coastal benches, but never fills the entire bay.
  const v=Math.max(p1,p2,p3),minor=p1+p2+p3-v;
@@ -539,7 +553,7 @@ function massifGeometry(zone,cache){
  // curvature. The fixed row lattice divides the 192m tile exactly.
  for(let z=start-MASSIF_STEP;z<=end+MASSIF_STEP;z+=MASSIF_STEP){
   let v=raw.get(z);
-  if(!v){const m=massifProfile(z),rx=roadX(z);v={z,m,rx,ys:m.xs.map(o=>massifHeight(o,z,m))};raw.set(z,v);}
+  if(!v){const m=massifProfile(z),rx=remoteRangeOrigin(z,roadX(z),m.guard);v={z,m,rx,ys:m.xs.map(o=>massifHeight(o,z,m))};raw.set(z,v);}
   rows.push(v);
  }
  const rowCount=rows.length-2,N=rows[0].m.xs.length;
@@ -562,10 +576,10 @@ function massifGeometry(zone,cache){
    const moisture=clamp(.45+.26*mottle+.15*sm(.3,1.7,curvature)-.11*sm(60,390,y),0,1);
    const farMix=sm(710,1750,o);
    const grass=blend(blend(foothill,chaparral,.20+n*.64),upland,farMix*.62);
-   const exposed=clamp(.10+.70*sm(.30,1.22,slope)+.37*sm(128,340,y)-.13*sm(.35,1.6,curvature),0,.95);
+   const exposed=clamp(.10+.70*sm(.30,1.22,slope)+.37*sm(128,340,y)-.13*sm(.35,1.6,curvature)+.10*m.guard*sm(.46,1.1,slope),0,.95);
    const bed=.5+.5*Math.sin(y*.049+o*.0037+z*.0032+n*1.7);
    const stone=blend(blend(blend(drySlope,lithic,.32+farMix*.50),slateRidge,.28*n),limestone,sm(.49,.83,bed)*sm(125,320,y)*.46);
-   const shade=(.79+.26*n)*(1-.23*sm(.05,2.2,curvature))*(.93+.12*moisture);
+   const shade=(.79+.26*n)*(1-.23*sm(.05,2.2,curvature))*(.93+.12*moisture)*(1-.095*m.guard*sm(.18,1.9,curvature));
    const wet=1-sm(WATER+.6,WATER+11.5,y);
    const col=mult(blend(blend(grass,stone,exposed),wetRidge,wet*.73),shade);
     ready.p.set([rx-o,y,z],j*3);ready.c.set(col,j*3);

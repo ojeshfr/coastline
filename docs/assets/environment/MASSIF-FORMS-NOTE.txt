@@ -1,0 +1,24 @@
+COASTLINE / ORIGINAL ACROSS-BAY REMOTE RANGE SHAPES
+The existing three-dimensional High-only across-bay mesh, 24m world row
+spacing, 34 cross-shore stations, 14,784 triangles, vertex-color material,
+haze shader, cache, draw and Low behavior remain unchanged. Two selectively
+placed coastal headlands and independent asymmetric crest/saddle fields
+give the long drive recognizably layered distant silhouettes. The wide
+original empty bays are deliberately retained elsewhere. No imported
+models, textures, lights, new sampler or extra pass.
+
+Primary geological/landscape typology (not copied source terrain):
+  UNESCO, Costiera Amalfitana:
+    https://whc.unesco.org/en/list/830/
+  UNESCO, Portovenere and Cinque Terre:
+    https://whc.unesco.org/en/list/826/
+  U.S. National Park Service, Tectonic Folding:
+    https://www.nps.gov/articles/tectonic-folding.htm
+
+The existing local roadway, coastline, vegetation, architecture, traffic,
+cliff beds and sea remain exact. Original far-islet envelopes are guarded,
+with existing geometry/vertex color protected in their central region.
+All ridge depth/color effects in this change follow actual surface
+locations through the unchanged previously verified airlight shader.
+Native browser before/after and performance gate still required; CPU
+diagnostics are actual geometry projections, not rendered game footage.
