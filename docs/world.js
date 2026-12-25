@@ -640,7 +640,7 @@ float coastMassNoise(vec2 p){
  return mix(mix(coastMassHash(i),coastMassHash(i+vec2(1.,0.)),f.x),
             mix(coastMassHash(i+vec2(0.,1.)),coastMassHash(i+1.),f.x),f.y);
 }
-vec3 coastMassSurface(vec3 p){
+vec3 coastMassSurface(vec3 p,vec3 wn,out float bedHeight,out float bedReliefGate){
  // Nonperiodic mineral grains and vegetation bands are anchored to real
  // mountain surfaces and attenuated when their footprint is subpixel.
  vec2 q=vec2(p.z+.39*p.x,p.x-.34*p.y);
@@ -653,12 +653,58 @@ vec3 coastMassSurface(vec3 p){
  float layer=.5+.5*sin(p.y*.117+p.x*.017+p.z*.011+3.5*broad);
  float damp=clamp(.66+.44*broad-.16*rib+.16*(finer-.5)*detail,0.,1.);
  float bed=clamp(.79+.21*layer+.23*broad+.28*(finer-.5)*detail,0.,1.35);
- // Broad, muted dry stone and green wet folds, not high-frequency noise.
- return mix(vec3(.71,.80,.74),vec3(1.12,1.08,.99),damp)*bed;
+ vec3 oldSurface=mix(vec3(.71,.80,.74),vec3(1.12,1.08,.99),damp)*bed;
+ // Fixed aspect and exposed slopes determine the ecological zones. The
+ // same world noise breaks the boundaries of the karst and maquis, rather
+ // than painting uniform altitude stripes or changing them as the sun moves.
+ float slope=1.-clamp(wn.y,0.,1.);
+ float high=smoothstep(80.,250.,p.y);
+ float shelter=.52*broad+.22*(1.-rib)+.12*(.5+.5*wn.z)+.14*(1.-high);
+ float rock=clamp(.74*smoothstep(.08,.40,slope)+.26*high+.18*rib,0.,1.);
+ float forest=smoothstep(.32,.64,shelter)*(1.-smoothstep(.13,.43,slope))*(1.-.35*high)*(1.-.62*rock);
+ float ecotone=forest-rock+.42*(finer-.5)*detail;
+ float wood=smoothstep(-.10,.45,ecotone),lithic=smoothstep(-.10,.40,-ecotone);
+ float split=.5+.5*sin(p.y*.31+p.x*.022+p.z*.018+2.4*tributary+2.*finer);
+ float fractured=smoothstep(.23,.69,.58*finer+.42*rib);
+ vec3 zoned=mix(vec3(1.18,1.17,1.08),vec3(.64,.82,.65),wood);
+ zoned=mix(zoned,vec3(1.53,1.46,1.29),lithic);
+ float canopy=smoothstep(.25,.72,finer);
+ float gain=1.+lithic*((.10*(layer-.5)+.12*(split-.5))*(.25+.75*fractured)+.08*(rib-.5)+.19*(fractured-.5))
+            +(.14*(finer-.5)+.30*wood*(canopy-.5))*detail;
+ // Match the existing islet exclusion from massif-shapes.js, including
+ // world-cell seams. Material effects end before the protected envelope.
+ float isletDistance=abs(mod(p.z+505.+1632.,3264.)-1632.);
+ float reserve=smoothstep(184.,278.,isletDistance);
+ float shore=smoothstep(2.,20.,p.y+11.6);
+ float dist=length(cameraPosition-p);
+ float surfaceGate=reserve*shore*(1.-smoothstep(900.,1650.,dist));
+ // Bounded replacement, not another dark overlay. Keep the existing
+ // material within a bounded factor of its old tone, even on rocky crests.
+ vec3 target=clamp(clamp(zoned*gain,vec3(.64),vec3(1.68)),oldSurface*.62,oldSurface*1.50);
+ // Height uses the unfiltered ecotone, not screen derivatives from detail.
+ float bedRock=smoothstep(-.10,.40,rock-forest);
+ bedHeight=bedRock*(1.48*(layer-.5)+.70*(split-.5)+1.22*(rib-.5)+.85*(finer-.5));
+ float worldFootprint=max(length(dFdx(p)),length(dFdy(p)));
+ bedReliefGate=reserve*shore*(1.-smoothstep(3.,12.,worldFootprint))*(1.-smoothstep(850.,1550.,dist));
+ return mix(oldSurface,target,surfaceGate*.68);
 }
 `+s.fragmentShader;
-  s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-   diffuseColor.rgb*=coastMassSurface(vMassifWorld);
+  s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+   float massifBedHeight,massifReliefGate;
+   vec3 massifWorldNormal=inverseTransformDirection(normal,viewMatrix);
+   diffuseColor.rgb*=coastMassSurface(vMassifWorld,massifWorldNormal,massifBedHeight,massifReliefGate);
+   // A procedural scalar height and its surface gradient feed the real
+   // Lambert light. Compute differentials before the optional relief gate;
+   // no derivative of the screen-footprint LOD, texture read or extra light.
+   vec3 msx=dFdx(-vViewPosition),msy=dFdy(-vViewPosition);
+   float mhx=dFdx(massifBedHeight),mhy=dFdy(massifBedHeight);
+   vec3 mr1=cross(msy,normal),mr2=cross(normal,msx);
+   float mdet=dot(msx,mr1)*faceDirection;
+   if(massifReliefGate>.0001&&abs(mdet)>1.e-6){
+    vec3 mg=sign(mdet)*(mhx*mr1+mhy*mr2)/abs(mdet);
+    mg*=min(1.,.16*inversesqrt(max(dot(mg,mg),1.e-12)));
+    normal=normalize(normal-mg*massifReliefGate);
+   }
   `);
   // Mix in LINEAR light before Three applies tone mapping/output conversion.
   // Coastal lowlands share the existing fog range. Taller mountain surfaces
@@ -727,7 +773,7 @@ vec3 coastMassSurface(vec3 p){
    #include <tonemapping_fragment>
   `);
  };
- mat.customProgramCacheKey=()=>'coast-massif-airlight-3';return mat;
+ mat.customProgramCacheKey=()=>'coast-massif-airlight-4-ecotones';return mat;
 }
 function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
  const m=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});

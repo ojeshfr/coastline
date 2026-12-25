@@ -39,5 +39,5 @@ for(const g of [a,b]){
 }
 assert.ok(minOff>=180,'remote land cannot intrude on nearby shore');
 assert.ok(cache.raw.size<=227&&cache.shaded.size<=225);
-const mat=m.massifMaterial({});assert.equal(mat.customProgramCacheKey(),'coast-massif-airlight-3');assert.equal(mat.fog,false);mat.dispose();
+const mat=m.massifMaterial({});assert.equal(mat.customProgramCacheKey(),'coast-massif-airlight-4-ecotones');assert.equal(mat.fog,false);mat.dispose();
 console.log(JSON.stringify({samples,profiles,nearOpenStations:open,triangles:14784,vertices:225*34,streamingExact:true,minimumEmergedOffset:minOff,existingHazeProgram:true}));
