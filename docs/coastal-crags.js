@@ -18,6 +18,18 @@ vec3 coastBedColor(vec3 p){
  return mix(ac,bc,zone);
 }
 `;
+// The reduced scans are rectangular source crops. An asymmetric, rounded
+// erosion envelope suppresses the imposed panel boundary without discarding
+// the real central stratification. No extra geometry, stochastic shader noise
+// or dependent texture fetches.
+export function erosionWeight(sx,sy,source,phase){
+ const dx=2*(sx-.5)+.14*Math.sin(sy*13.3+phase)+.055*Math.sin(sy*32.9-phase*.8)+(sy-.5)*.18;
+ const dy=2*(sy-.51)+.10*Math.sin(sx*15.2-phase)+.04*Math.sin(sx*34.2+phase*.6);
+ const d=Math.hypot(dx,dy*.84);
+ const t=clamp((1.12-d)/.47,0,1);
+ return source*t*t*(3-2*t);
+}
+const smooth01=t=>{const u=clamp(t,0,1);return u*u*(3-2*u);};
 export function decodeCrags(ab){
  const b=new Uint8Array(ab);if(b.length<32||b.length>550000||String.fromCharCode(...b.subarray(0,8))!=='CRAGV012')throw Error('Invalid coastal mesh');
  const dv=new DataView(ab);let off=8;const out=[];
@@ -52,6 +64,21 @@ function groundAt(t,p,x,z){
   const diag=mix(p[d],p[b],f),yD=mix(p[d+1],p[b+1],f);if(x<=diag)return mix(mix(p[a+1],p[b+1],f),yD,clamp((x-lo)/Math.max(1e-7,diag-lo),0,1));
   return mix(yD,mix(p[d+1],p[c+1],f),clamp((x-diag)/Math.max(1e-7,hi-diag),0,1));}return -Infinity;
 }
+// The low-relief perimeter uses the adjoining real terrain's interpolated
+// normal, at the same X/Z on the same two triangles used by groundAt.
+// It fades to the actual scan normal in the central exposed relief.
+function hostNormalAt(t,p,n,x,z){
+ const stride=t.terrainStride,step=t.terrainStep,j=clamp(Math.floor((z-t.id*192)/step),0,t.terrainCount-1),f=clamp((z-t.id*192)/step-j,0,1),r=j*stride*3,next=r+stride*3;
+ for(let i=11;i<28;i++){
+  const a=r+i*3,b=next+i*3,d=a+3,c=b+3,lo=mix(p[a],p[b],f),hi=mix(p[d],p[c],f);
+  if(x<lo-1e-7||x>hi+1e-7)continue;
+  const diag=mix(p[d],p[b],f),left=x<=diag;
+  const u=left?clamp((x-lo)/Math.max(1e-7,diag-lo),0,1):clamp((x-diag)/Math.max(1e-7,hi-diag),0,1);
+  const out=[0,1,2].map(k=>{const e=mix(n[d+k],n[b+k],f);return left?mix(mix(n[a+k],n[b+k],f),e,u):mix(e,mix(n[d+k],n[c+k],f),u);});
+  const size=Math.hypot(...out);return size>1e-7?out.map(v=>v/size):null;
+ }
+ return null;
+}
 export class CoastalCrags{
  constructor(world,env){this.w=world;this.env=env;this.loaded=false;this.done=false;this.requested=false;this.tiles=new Map();this.maps=[];this.zone=Infinity;this.job=null;this.cancelJob=null;this.ctl=null;this.samples=null;this.mat=null;}
  _load(){
@@ -82,23 +109,26 @@ export class CoastalCrags{
      vec3 host=mix(texture2D(uCoastCliffAlbedo,uv).rgb,texture2D(uCoastCliffAlbedo,uv*.348+vec2(.31,.63)).rgb,.27);
      vec3 matched=vec3(.345,.323,.273)*clamp(host/vec3(.134,.10945,.0907),vec3(.34),vec3(2.3));
      vec3 field=vec3(.303,.287,.245)*clamp(coastBedColor(p)/vec3(.232,.227,.196),vec3(.33),vec3(2.34)); matched=mix(matched,field,.76);
-     diffuseColor.rgb=mix(diffuseColor.rgb,matched,uCoastCliffMix*(.26+.60*(1.-smoothstep(.14,.92,vEmbed))));
-    }`);};this.mat.customProgramCacheKey=()=>'coast-crag-embedded-v12-a';
+     diffuseColor.rgb=mix(diffuseColor.rgb,matched,uCoastCliffMix*(1.-.74*smoothstep(.13,.82,vEmbed)));
+    }`);
+   s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+    normal=normalize(mix(nonPerturbedNormal,normal,smoothstep(.14,.84,vEmbed)));
+   `);};this.mat.customProgramCacheKey=()=>'coast-crag-eroded-v15-a';
   this.loaded=true;this.sync(this.w.zone);return true;
  }
  make(t){
   if(t.mobile||['village','viaduct'].includes(t.feature))return null;
-  const host=t.group.children.find(m=>m.material===this.w.landMat)?.geometry.attributes.position.array;if(!host)return null;
-  const {h2,roadX,rightCut}=this.env;const pos=[],uv=[],weight=[],inds=[],stats=[];const id=t.id,z0=id*192;
+  const mesh=t.group.children.find(m=>m.material===this.w.landMat),host=mesh?.geometry.attributes.position.array,hostNormals=mesh?.geometry.attributes.normal.array;if(!host||!hostNormals)return null;
+  const {h2,roadX,rightCut}=this.env;const pos=[],uv=[],weight=[],blend=[],inds=[],stats=[];const id=t.id,z0=id*192;
   for(let j=0;j<5;j++){
    const r=k=>h2(id,j,20400+k),center=z0+19+j*38+(r(1)-.5)*5;
    const width=Math.min(2*(center-z0-1),2*(z0+191-center),15+12*r(2)),cut=rightCut(center);
    if(width<12||cut.weight<.40||cut.weight*cut.height<5.5)continue;
    const sel=(Math.floor(r(7)*7)+j)&1,src=this.samples[sel],base=pos.length/3;
-   const reversed=r(3)>.5,full=.45+.28*r(4),lo=-.14-.06*r(5),tilt=(r(8)-.5)*.048,bulge=.52+.53*r(9),maxOut=.92+.43*r(10);
+   const reversed=r(3)>.5,full=.45+.28*r(4),lo=-.14-.06*r(5),tilt=(r(8)-.5)*.048,bulge=.52+.53*r(9),maxOut=.92+.43*r(10),phase=r(11)*Math.PI*2;
    let minClear=Infinity,maxVisible=0,edgeBurial=Infinity,below=0,minSpan=Infinity;
    for(let i=0;i<src.nv;i++){
-    const k=i*6,sx=src.a[k]/65535,sy=src.a[k+1]/65535,sd=src.a[k+2]/65535,ew=src.a[k+5]/65535;
+    const k=i*6,sx=src.a[k]/65535,sy=src.a[k+1]/65535,sd=src.a[k+2]/65535,ew=erosionWeight(sx,sy,src.a[k+5]/65535,phase);
     const z=center+(sx-.5)*(reversed?-width:width),fx=clamp(lo+sy*full+tilt*(sx-.5),.008,.976);
     const [hx,yy,span]=sample(t,host,z,fx),y=yy+Math.min(0,lo+sy*full+tilt*(sx-.5))*span;minSpan=Math.min(minSpan,span);
     // Edges lie behind native terrain (positive X). Depressed cracks can
@@ -108,7 +138,7 @@ export class CoastalCrags{
     let anchored=y;if(ew<.33){const real=groundAt(t,host,x,z),k=1-clamp((ew-.025)/.305,0,1),drape=k*k*(3.-2.*k);
       if(Number.isFinite(real))anchored=mix(y,Math.min(y,real-.46),drape);
     }
-    pos.push(x,anchored,z);uv.push(src.a[k+3]/65535,src.a[k+4]/65535);weight.push(ew);
+    pos.push(x,anchored,z);uv.push(src.a[k+3]/65535,src.a[k+4]/65535);weight.push(ew);blend.push(ew*smooth01((hx-x-.02)/.50));
     minClear=Math.min(minClear,x-roadX(z)-7.5);maxVisible=Math.max(maxVisible,hx-x);if(ew<.01)edgeBurial=Math.min(edgeBurial,x-hx);if(x>=hx)below++;
    }
    for(let i=0;i<src.ix.length;i+=3){const ia=base+src.ix[i],ib=base+src.ix[i+1],ic=base+src.ix[i+2];if(reversed)inds.push(ia,ic,ib);else inds.push(ia,ib,ic);}
@@ -128,7 +158,16 @@ export class CoastalCrags{
      if(Number.isFinite(surface))sink=Math.max(sink,y-surface+margin);}
    sinks[a]=Math.max(sinks[a],sink);sinks[b]=Math.max(sinks[b],sink);
   }
-  for(let i=0;i<sinks.length;i++)pos[i*3+1]-=sinks[i];const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setAttribute('coastEmbed',new THREE.Float32BufferAttribute(weight,1));g.setIndex(inds);g.computeVertexNormals();g.computeBoundingSphere();
+  for(let i=0;i<sinks.length;i++)pos[i*3+1]-=sinks[i];const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setAttribute('coastEmbed',new THREE.Float32BufferAttribute(blend,1));g.setIndex(inds);g.computeVertexNormals();
+  const normals=g.attributes.normal.array,positions=g.attributes.position.array;
+  for(let i=0;i<blend.length;i++){
+   const fade=1-smooth01((blend[i]-.12)/.67);if(fade<.003)continue;
+   const k=i*3,hn=hostNormalAt(t,host,hostNormals,positions[k],positions[k+2]);if(!hn)continue;
+   const same=normals[k]*hn[0]+normals[k+1]*hn[1]+normals[k+2]*hn[2]>=0?1:-1;
+   for(let c=0;c<3;c++)normals[k+c]=mix(normals[k+c],hn[c]*same,fade);
+   const len=Math.hypot(normals[k],normals[k+1],normals[k+2]);if(len>1e-7)for(let c=0;c<3;c++)normals[k+c]/=len;
+  }
+  g.computeBoundingSphere();
   const m=new THREE.Mesh(g,this.mat);m.name='Photogrammetry · coastal quarry beds';m.castShadow=false;m.receiveShadow=true;m.userData.cragSites=stats;m.matrixAutoUpdate=false;m.updateMatrix();this.w.root.add(m);return m;
  }
  _clearJob(){if(this.job!==null){this.cancelJob?.(this.job);this.job=null;this.cancelJob=null;}}
