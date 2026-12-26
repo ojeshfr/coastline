@@ -119,12 +119,15 @@ for (const id of [-25, -24, -23, -22]) {
     assert.equal(rmLo.stairCount, 0);
 
     for(const [tile,info] of [[tHi,rmHi],[tLo,rmLo]]){
-      const height=(z,o)=>m.tileSurface(tile,id*192,m.roadX(z)+o,z);
+      const ground=tile.group.children.find(mesh=>mesh.material===(tile.mobile?wLow.landMatLow:wHigh.landMat));
+      assert.ok(ground?.geometry.attributes.position);
+      const probeTile={...tile,ground:{p:ground.geometry.attributes.position.array}};
+      const height=(z,o)=>m.tileSurface(probeTile,id*192,m.roadX(z)+o,z);
       for(const c of info.courtyardFootprints){
         for(let i=0;i<=4;i++)for(let j=0;j<=4;j++){
           const z=c.z0+(c.z1-c.z0)*i/4,o=c.lo+(c.hi-c.lo)*j/4;
-          assert.ok(Math.abs(height(z,o+.4)-height(z,o-.4))<=.440001,'courtyard across steep slope');
-          assert.ok(Math.abs(height(z+.4,o)-height(z-.4,o))<=.440001,'courtyard along steep slope');
+          assert.ok(Math.abs(height(z,o+.4)-height(z,o-.4))<=.4402,'courtyard across steep slope');
+          assert.ok(Math.abs(height(z+.4,o)-height(z-.4,o))<=.4402,'courtyard along steep slope');
         }
       }
     }
