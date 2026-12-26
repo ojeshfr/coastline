@@ -4,7 +4,11 @@
    visual service street corridor from town-route-graph.js (still non-drivable). */
 import {
   TOWN_BRANCH_CHUNK_ID,
+  BRANCH_ASPHALT_HALF_WIDTH,
+  BRANCH_Z_START,
+  BRANCH_Z_END,
   sampleBranchAtZ,
+  projectOntoBranch,
   isInTownBranchReservedEnvelope,
   doesBoxOverlapBranchEnvelope
 } from './town-route-graph.js';
@@ -98,6 +102,28 @@ export const TOWN_STREET_LIFE_LIMITS = Object.freeze({
   maxSlopeDelta: 0.44,
   minBuildingPad: 0.28,
   minBranchCorridorClear: 4.28
+});
+
+// Bounded pedestrian doorstep-access limits connecting real building entrances
+// to the existing service-street sidewalk or main C1 promenade.
+const BRANCH_CURB_WIDTH = 0.28;
+const BRANCH_SIDEWALK_WIDTH = 0.75;
+const BRANCH_SIDEWALK_OUTER = BRANCH_ASPHALT_HALF_WIDTH + BRANCH_CURB_WIDTH + BRANCH_SIDEWALK_WIDTH; // 4.28m
+export const TOWN_DOORSTEP_LIMITS = Object.freeze({
+  minWidth: 1.25,
+  maxWidth: 1.65,
+  maxRiser: 0.22,
+  minTread: 0.26,
+  minStepsForHandrail: 3,
+  maxSlopeDrop: 2.85,
+  minBurial: 0.16,
+  minBranchEdgeDist: BRANCH_SIDEWALK_OUTER,
+  minC1Offset: 8.70,
+  minPropPad: 0.18,
+  minTreePad: 0.88,
+  minLampPad: 0.45,
+  minBuildingPad: 0.12,
+  maxLinksPerChunk: 18
 });
 
 function pick(arr, r) {
@@ -1058,8 +1084,12 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
 
   if (!mobile) addBranchFurniture(tile, branchFurniture, { box, tint, mult });
   if (!mobile) addTownStreetLife(b, streetLife, { box, tint, mult });
+  const doorstepAccess = mobile ? [] : planTownDoorstepAccess(id, plan, branchFurniture, streetLife, { roadX, roadSlope, surface, h2 });
+  if (!mobile) addDoorstepAccess(b, doorstepAccess, { box, tint, mult });
   const streetLifeCounts = {};
   for (const it of streetLife) streetLifeCounts[it.kind] = (streetLifeCounts[it.kind] || 0) + 1;
+  const doorstepAccessCounts = {};
+  for (const lk of doorstepAccess) doorstepAccessCounts[lk.targetType] = (doorstepAccessCounts[lk.targetType] || 0) + 1;
   const vertexCount = b.p.length / 3 - firstV;
   const triangles = (b.i.length - firstI) / 3;
   return {
@@ -1073,6 +1103,9 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     branchFurniture,
     streetLife,
     streetLifeCounts,
+    doorstepAccess,
+    doorstepAccessCount: doorstepAccess.length,
+    doorstepAccessCounts,
     sidewalkSegments: Math.max(0, plan.sidewalk.length - 1),
     buildings: plan.buildings.map(s => ({
       z: s.z, o: s.o, w: s.w, d: s.d, h: s.h,
@@ -1083,4 +1116,508 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     vertexCount,
     triangles
   };
+}
+
+// Compute the exact doorway anchor matching addHighBuilding() so every
+// walkway/stair run originates directly at a rendered door step.
+function getBuildingDoorAnchor(s, side) {
+  if (side === 'rear') {
+    if (s.id !== TOWN_BRANCH_CHUNK_ID || s.row !== 0) return null;
+    const faceX = s.w * 0.5;
+    return {
+      side: 'rear',
+      dir: 1,
+      faceX,
+      doorZ: 0,
+      doorWidth: 0.94,
+      stepTopY: s.yFloor + 0.18,
+      stepDepth: 0.44
+    };
+  }
+  const faceX = -s.w * 0.5;
+  if (s.shop) {
+    const bayCount = s.d > 12.8 ? 3 : 2;
+    const span = s.d - 1.5;
+    const bayW = Math.min(3.1, span / bayCount - 0.72);
+    const bz = -span * 0.5 + span * 0.5 / bayCount;
+    const doorWidth = Math.min(1.06, bayW * 0.44);
+    const doorZ = bz - bayW * 0.5 + doorWidth * 0.5 + 0.04;
+    return {
+      side: 'front',
+      dir: -1,
+      faceX,
+      doorZ,
+      doorWidth,
+      stepTopY: s.yFloor + 0.18,
+      stepDepth: 0.50
+    };
+  }
+  return {
+    side: 'front',
+    dir: -1,
+    faceX,
+    doorZ: -s.d * 0.16,
+    doorWidth: 1.06,
+    stepTopY: s.yFloor + 0.21,
+    stepDepth: 0.54
+  };
+}
+
+// Interpolate actual rendered C1 sidewalk outer edge (hi) at world z.
+function sampleSidewalkOuterAtZ(sidewalk, z) {
+  for (let i = 1; i < sidewalk.length; i++) {
+    const a = sidewalk[i - 1], c = sidewalk[i];
+    if (z < a.z || z > c.z || c.z - a.z > 3.5) continue;
+    const t = (z - a.z) / Math.max(1e-6, c.z - a.z);
+    return { lo: mix(a.lo, c.lo, t), hi: mix(a.hi, c.hi, t) };
+  }
+  return null;
+}
+
+// Exact oriented quadrilateral prism with outward normals in the prop batch.
+function addSlopedRailBeam(b, p0, p1, halfW, halfH, col) {
+  const dx = p1[0] - p0[0], dz = p1[2] - p0[2];
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-4) return;
+  const px = (-dz / len) * halfW;
+  const pz = (dx / len) * halfW;
+  const aLT = [p0[0] - px, p0[1] + halfH, p0[2] - pz];
+  const aRT = [p0[0] + px, p0[1] + halfH, p0[2] + pz];
+  const aLB = [p0[0] - px, p0[1] - halfH, p0[2] - pz];
+  const aRB = [p0[0] + px, p0[1] - halfH, p0[2] + pz];
+  const bLT = [p1[0] - px, p1[1] + halfH, p1[2] - pz];
+  const bRT = [p1[0] + px, p1[1] + halfH, p1[2] + pz];
+  const bLB = [p1[0] - px, p1[1] - halfH, p1[2] - pz];
+  const bRB = [p1[0] + px, p1[1] - halfH, p1[2] + pz];
+  b.face(aRT, bRT, bLT, aLT, col);
+  b.face(aLB, bLB, bRB, aRB, col);
+  b.face(aRB, bRB, bRT, aRT, col);
+  b.face(aLT, bLT, bLB, aLB, col);
+}
+
+// Deterministic planner for visible terraced stone walkways, landings, stairs,
+// masonry retaining edges, iron handrails and selective grounded planter pockets
+// connecting real building doorways to the service-street sidewalk or C1 promenade.
+export function planTownDoorstepAccess(id, plan, branchFurniture = [], streetLife = [], { roadX, surface }) {
+  if (!isTownChunk(id)) return [];
+  const { buildings, lamps, streetTrees, sidewalk } = plan;
+  const links = [];
+  const acceptedSegs = [];
+
+  const pointHitsBuilding = (other, x, z, pad) => {
+    const dx = x - other.x, dz = z - other.z;
+    const lx = dx * other.co - dz * other.si;
+    const lz = dx * other.si + dz * other.co;
+    return Math.abs(lx) < other.w * 0.5 + pad && Math.abs(lz) < other.d * 0.5 + pad;
+  };
+
+  const pointHitsLink = (seg, x, z, pad) => {
+    const dx = x - seg.sx, dz = z - seg.sz;
+    const along = dx * seg.ux + dz * seg.uz;
+    const lat = dx * seg.px + dz * seg.pz;
+    return along >= -pad && along <= seg.length + pad && Math.abs(lat) < seg.width * 0.5 + pad;
+  };
+
+  const tryEvaluateLink = (s, anchor, targetType, targetShift, width) => {
+    const doorZ = anchor.doorZ; // exact actual doorway centre, never move the door to fit
+    if (Math.abs(doorZ) > s.d * 0.5 - 0.95) return null;
+    const [fx, fz] = s.toWorld(anchor.faceX, doorZ);
+    const startLx = anchor.faceX + anchor.dir * (anchor.stepDepth - 0.06);
+    const [sx, sz] = s.toWorld(startLx, doorZ);
+    const nx = anchor.dir * s.co;
+    const nz = -anchor.dir * s.si;
+
+    let tx = NaN, tz = NaN, endY = NaN, targetBranchDist = null;
+    if (targetType === 'branch') {
+      if (id !== TOWN_BRANCH_CHUNK_ID) return null;
+      const proj = projectOntoBranch(sx, sz, { searchRadius: 24, maxDistance: 12.0 });
+      if (!proj.ok) return null;
+      if (proj.z < BRANCH_Z_END + 2.0 || proj.z > BRANCH_Z_START - 2.0) return null;
+      // Only link to the matching side of the service street that the door faces.
+      const sideSign = proj.signedSide >= 0 ? 1 : -1;
+      const dotFace = nx * (-sideSign * proj.normalX) + nz * (-sideSign * proj.normalZ);
+      if (dotFace < 0.45) return null;
+      const bs = sampleBranchAtZ(proj.z + targetShift);
+      if (!bs) return null;
+      tx = bs.x + sideSign * BRANCH_SIDEWALK_OUTER * bs.normalX;
+      tz = bs.z + sideSign * BRANCH_SIDEWALK_OUTER * bs.normalZ;
+      const tOff = tx - roadX(tz);
+      if (tOff < TOWN_DOORSTEP_LIMITS.minC1Offset + 0.12) return null;
+      // Must leave enough room outside the branch sidewalk edge.
+      if (proj.distance <= BRANCH_SIDEWALK_OUTER + 0.35) return null;
+      const surfT = surface(tx, tz);
+      if (!Number.isFinite(surfT)) return null;
+      endY = Math.max(bs.y + 0.04, surfT + 0.075);
+      targetBranchDist = BRANCH_SIDEWALK_OUTER;
+    } else {
+      if (anchor.side !== 'front') return null;
+      if (nx > -0.65) return null;
+      const sw = sampleSidewalkOuterAtZ(sidewalk, sz + targetShift);
+      if (!sw) return null;
+      const sOff = sx - roadX(sz);
+      const gap = sOff - sw.hi;
+      if (gap < 0.40 || gap > 8.5) return null;
+      tz = sz + targetShift;
+      tx = roadX(tz) + sw.hi - 0.04;
+      const surfT = surface(tx, tz);
+      if (!Number.isFinite(surfT)) return null;
+      endY = surfT + 0.12;
+    }
+
+    const dx = tx - sx, dz = tz - sz;
+    const length = Math.hypot(dx, dz);
+    if (length < 0.38 || length > 9.5) return null;
+    const ux = dx / length, uz = dz / length;
+    const alignDot = ux * nx + uz * nz;
+    if (alignDot < 0.62) return null;
+    const px = -uz, pz = ux;
+
+    // A low stone threshold (up to 8cm above the existing door step) can
+    // level an otherwise safe landing on the cross-slope without burying it.
+    let doorstepGround=-Infinity;
+    const initialLen=Math.min(.65,length*.45);
+    for(let i=0;i<=5;i++)for(const lat of [-width*.5,0,width*.5]){const a=initialLen*i/5;doorstepGround=Math.max(doorstepGround,surface(sx+ux*a+px*lat,sz+uz*a+pz*lat));}
+    const startY=Math.max(anchor.stepTopY,doorstepGround+.015);
+    const thresholdRise=startY-anchor.stepTopY;
+    if(!Number.isFinite(startY)||thresholdRise>.08)return null;
+    const elevDiff = startY - endY;
+    if (Math.abs(elevDiff) > TOWN_DOORSTEP_LIMITS.maxSlopeDrop) return null;
+
+    // Sample terrain, road clearances, building clearances & prop clearances across footprint.
+    const stepsLong = Math.max(3, Math.ceil(length / 0.65));
+    const halfW = width * 0.5;
+    let minGroundY = Infinity;
+    let maxGroundY = -Infinity;
+    let minC1Offset = Infinity;
+    let minBranchDist = id === TOWN_BRANCH_CHUNK_ID ? Infinity : null;
+
+    for (let i = 0; i <= stepsLong; i++) {
+      const t = i / stepsLong;
+      const along = t * length;
+      const isTargetEnd = i === stepsLong;
+      const isOwnerStart = along < 0.35;
+      for (const lat of [-halfW, 0, halfW]) {
+        const wx = sx + ux * along + px * lat;
+        const wz = sz + uz * along + pz * lat;
+        const gy = surface(wx, wz);
+        if (!Number.isFinite(gy)) return null;
+        minGroundY = Math.min(minGroundY, gy);
+        maxGroundY = Math.max(maxGroundY, gy);
+
+        const off = wx - roadX(wz);
+        minC1Offset = Math.min(minC1Offset, off);
+        // Strictly clear of C1 asphalt/shoulder.
+        if (off < (isTargetEnd && targetType === 'c1' ? TOWN_DOORSTEP_LIMITS.minC1Offset : TOWN_DOORSTEP_LIMITS.minC1Offset + 0.08)) {
+          return null;
+        }
+        if (overlapsLegacyReserve(id, off - 0.12, off + 0.12, wz - 0.12, wz + 0.12)) return null;
+
+        if (id === TOWN_BRANCH_CHUNK_ID) {
+          const bp = projectOntoBranch(wx, wz, { searchRadius: 16, maxDistance: 14 });
+          if (bp.ok) {
+            minBranchDist = Math.min(minBranchDist, bp.distance);
+            const minAllowed = isTargetEnd && targetType === 'branch'
+              ? BRANCH_SIDEWALK_OUTER - 0.18
+              : BRANCH_SIDEWALK_OUTER - 0.04;
+            if (bp.distance < minAllowed) return null;
+          }
+        }
+
+        for (const other of buildings) {
+          if (other === s) continue;
+          if (pointHitsBuilding(other, wx, wz, TOWN_DOORSTEP_LIMITS.minBuildingPad)) return null;
+        }
+        if (!isOwnerStart) {
+          if (pointHitsBuilding(s, wx, wz, 0.02)) return null;
+        }
+        for (const seg of acceptedSegs) {
+          if (pointHitsLink(seg, wx, wz, 0.25)) return null;
+        }
+      }
+
+      // Check prop clearances along centerline.
+      const cx = sx + ux * along;
+      const cz = sz + uz * along;
+      if (lamps.some(l => Math.hypot(cx - l.x, cz - l.z) < halfW + TOWN_DOORSTEP_LIMITS.minLampPad)) return null;
+      if (streetTrees.some(tr => Math.hypot(cx - tr.x, cz - tr.z) < halfW + TOWN_DOORSTEP_LIMITS.minTreePad)) return null;
+      if (branchFurniture.some(f => Math.hypot(cx - f.x, cz - f.z) < halfW + f.radius + TOWN_DOORSTEP_LIMITS.minPropPad)) return null;
+      if (streetLife.some(it => Math.hypot(cx - it.x, cz - it.z) < halfW + it.radius + TOWN_DOORSTEP_LIMITS.minPropPad)) return null;
+    }
+
+    // Determine landing & stair run with realistic riser height / tread depth.
+    const absElev = Math.abs(elevDiff);
+    let landingLen = length >= 2.2 ? clamp(length * 0.24, 0.65, 1.15) : Math.min(length * 0.45, 0.65);
+    let stairRun = Math.max(0, length - landingLen);
+    let stepCount = 0;
+    let riserHeight = 0;
+    let treadDepth = 0;
+
+    if (absElev > 0.16 && stairRun >= 0.34) {
+      stepCount = Math.max(1, Math.min(14, Math.ceil(absElev / 0.19)));
+      riserHeight = absElev / stepCount;
+      if (riserHeight > TOWN_DOORSTEP_LIMITS.maxRiser) return null;
+      treadDepth = stairRun / stepCount;
+      if (treadDepth < TOWN_DOORSTEP_LIMITS.minTread) {
+        // Reclaim some landing depth for comfortable treads.
+        const needed = stepCount * TOWN_DOORSTEP_LIMITS.minTread;
+        if (needed <= length - 0.32) {
+          stairRun = needed;
+          landingLen = length - stairRun;
+          treadDepth = stairRun / stepCount;
+        } else {
+          // Reduce step count only if riser stays within limit.
+          const fitSteps = Math.max(1, Math.floor(stairRun / TOWN_DOORSTEP_LIMITS.minTread));
+          const fitRiser = absElev / fitSteps;
+          if (fitRiser > TOWN_DOORSTEP_LIMITS.maxRiser) return null;
+          stepCount = fitSteps;
+          riserHeight = fitRiser;
+          treadDepth = stairRun / stepCount;
+        }
+      }
+    } else if (absElev > 0.26) {
+      return null;
+    }
+
+    // The terrace mesh can rise above the analytic landing or a tread near a
+    // retaining edge. Prove the actual rendered surface remains below the
+    // walkable top, using dense cross-sections before accepting any link.
+    const walkSamples=Math.max(4,Math.ceil(length/.08));
+    for(let j=0;j<=walkSamples;j++){
+      const along=Math.min(length-1e-6,length*j/walkSamples);
+      let top=startY;
+      if(along>=landingLen){
+        if(stepCount>0){const i=Math.min(stepCount,Math.floor((along-landingLen)/(stairRun/stepCount))+1);top=startY+(endY-startY)*i/stepCount;}
+        else top=(startY+endY)*.5;
+      }
+      for(const lat of [-halfW,-halfW*.5,0,halfW*.5,halfW]){
+        const xx=sx+ux*along+px*lat,zz=sz+uz*along+pz*lat;
+        if(surface(xx,zz)>top+.01)return null;
+      }
+    }
+
+    const foundationY = minGroundY - 0.28;
+    const minBurial = minGroundY - foundationY;
+    const hasHandrail = stepCount >= TOWN_DOORSTEP_LIMITS.minStepsForHandrail || absElev >= 0.52;
+    const doubleHandrail = stepCount >= 5;
+
+    // Optional single grounded planter pocket beside longer landings (never floating/overlapping).
+    let hasPlanterPocket = false;
+    let planterPos = null;
+    if (length >= 3.2 && landingLen >= 0.65) {
+      for (const sideSgn of [1, -1]) {
+        const plLat = sideSgn * (halfW + 0.56);
+        const plAlong = landingLen * 0.55;
+        const plx = sx + ux * plAlong + px * plLat;
+        const plz = sz + uz * plAlong + pz * plLat;
+        const plOff = plx - roadX(plz);
+        if (plOff < TOWN_DOORSTEP_LIMITS.minC1Offset + 0.65) continue;
+        if (overlapsLegacyReserve(id, plOff - 0.55, plOff + 0.55, plz - 0.55, plz + 0.55)) continue;
+        if (id === TOWN_BRANCH_CHUNK_ID) {
+          const bp = projectOntoBranch(plx, plz, { searchRadius: 12, maxDistance: 10 });
+          if (bp.ok && bp.distance < BRANCH_SIDEWALK_OUTER + 0.60) continue;
+        }
+        if (buildings.some(other => pointHitsBuilding(other, plx, plz, 0.42))) continue;
+        if (lamps.some(l => Math.hypot(plx - l.x, plz - l.z) < 0.95)) continue;
+        if (streetTrees.some(tr => Math.hypot(plx - tr.x, plz - tr.z) < 1.25)) continue;
+        if (branchFurniture.some(f => Math.hypot(plx - f.x, plz - f.z) < f.radius + 0.62)) continue;
+        if (streetLife.some(it => Math.hypot(plx - it.x, plz - it.z) < it.radius + 0.62)) continue;
+        if (acceptedSegs.some(seg => pointHitsLink(seg, plx, plz, 0.52))) continue;
+        const ply = surface(plx, plz);
+        if (!Number.isFinite(ply)) continue;
+        hasPlanterPocket = true;
+        planterPos = [plx, ply, plz];
+        break;
+      }
+    }
+
+    return {
+      id,
+      buildingSeed: s.seed,
+      buildingRow: s.row,
+      side: anchor.side,
+      targetType,
+      doorPoint: [fx, fz],
+      stepPoint: [sx, sz],
+      targetPoint: [tx, tz],
+      startY, thresholdRise,
+      endY,
+      elevationDelta: endY - startY,
+      width,
+      length,
+      landingLen,
+      stairRun,
+      stepCount,
+      riserHeight,
+      treadDepth,
+      hasHandrail,
+      doubleHandrail,
+      hasPlanterPocket,
+      planterPos,
+      minGroundY,
+      maxGroundY,
+      foundationY,
+      minBurial,
+      minC1Offset,
+      minBranchDist,
+      targetBranchDist,
+      angle: Math.atan2(-uz, ux),
+      ux, uz, px, pz,
+      sx, sz,
+      latShift: 0, targetShift
+    };
+  };
+
+  for (const s of buildings) {
+    if (links.length >= TOWN_DOORSTEP_LIMITS.maxLinksPerChunk) break;
+    const candidateSides = s.id === TOWN_BRANCH_CHUNK_ID && s.row === 0
+      ? ['front', 'rear']
+      : ['front'];
+
+    for (const side of candidateSides) {
+      if (links.length >= TOWN_DOORSTEP_LIMITS.maxLinksPerChunk) break;
+      const anchor = getBuildingDoorAnchor(s, side);
+      if (!anchor) continue;
+      // On chunk -20, prefer the service-street sidewalk first when the door faces it.
+      const targets = id === TOWN_BRANCH_CHUNK_ID ? ['branch', 'c1'] : ['c1'];
+      let chosen = null;
+      for (const targetType of targets) {
+        // Keep each door fixed; vary only sidewalk landing within a small scan.
+        for (const width of [targetType === 'branch' ? 1.44 : 1.48, 1.36, 1.25]) {
+          for(const shift of [0,.55,-.55,1.05,-1.05]){
+            const cand=tryEvaluateLink(s,anchor,targetType,shift,width);
+            if(cand){chosen=cand;break;}
+          }
+          if(chosen)break;
+        }
+        if (chosen) break;
+      }
+      if (chosen) {
+        links.push(chosen);
+        acceptedSegs.push(chosen);
+      }
+    }
+  }
+
+  return links;
+}
+
+// Emit terraced stone walkways, landings, stair runs, buried masonry retaining
+// cheeks, wrought-iron handrails and selective grounded planter pockets into tile.prop.
+function addDoorstepAccess(b, links, { box, tint, mult }) {
+  if (!links.length) return;
+  const pave = tint(0xc1b8a6);
+  const treadCol = tint(0xb7ae9c);
+  const cheekStone = tint(0x9e9585);
+  const iron = tint(0x3a403e);
+  const terra = tint(0xad6a4b);
+  const soil = tint(0x4b3f33);
+  const leafA = tint(0x486b42);
+  const leafB = tint(0x5b7f4d);
+  const petal = tint(0xcf6a60);
+
+  for (const lk of links) {
+    const { sx, sz, ux, uz, px, pz, angle, width, length, landingLen, stairRun, stepCount, startY, endY, foundationY } = lk;
+    const halfW = width * 0.5;
+    const at = (along, lat) => [sx + ux * along + px * lat, sz + uz * along + pz * lat];
+
+    // 1. Stone threshold landing attached cleanly to the door step, buried into terrain.
+    const landH = Math.max(0.24, startY - foundationY);
+    const [lx, lz] = at(landingLen * 0.5, 0);
+    box(b, lx, foundationY + landH * 0.5, lz, landingLen + 0.08, landH, width, pave, angle, true);
+
+    // 2. Stepped stone stair run or gentle paved apron to the sidewalk curb edge.
+    if (stepCount > 0 && stairRun > 0.01) {
+      const td = stairRun / stepCount;
+      const dy = (endY - startY) / stepCount;
+      for (let i = 0; i < stepCount; i++) {
+        const s0 = landingLen + i * td;
+        const stepTop = startY + (i + 1) * dy;
+        const stepH = Math.max(0.22, stepTop - foundationY);
+        const [wx, wz] = at(s0 + td * 0.5, 0);
+        const col = i % 2 === 0 ? treadCol : mult(treadCol, 0.95);
+        box(b, wx, foundationY + stepH * 0.5, wz, td + 0.04, stepH, width, col, angle, true);
+      }
+      // Flush nose apron bridging the last riser into the sidewalk edge.
+      if (landingLen + stairRun < length - 0.02) {
+        const rem = length - (landingLen + stairRun);
+        const [ax, az] = at(landingLen + stairRun + rem * 0.5, 0);
+        const apH = Math.max(0.20, endY - foundationY);
+        box(b, ax, foundationY + apH * 0.5, az, rem + 0.04, apH, width, pave, angle, true);
+      }
+    } else {
+      const apronLen = Math.max(0.20, length - landingLen);
+      const midY = (startY + endY) * 0.5;
+      const apH = Math.max(0.22, midY - foundationY);
+      const [ax, az] = at(landingLen + apronLen * 0.5, 0);
+      box(b, ax, foundationY + apH * 0.5, az, apronLen + 0.06, apH, width, pave, angle, true);
+    }
+
+    // 3. Low masonry retaining cheek walls along both edges where above grade.
+    const riseAboveGrade = Math.max(startY, endY) - lk.minGroundY;
+    const hasCheek = riseAboveGrade > 0.24 && length >= 1.15;
+    if (hasCheek) {
+      const cheekThick = 0.16;
+      const cheekLat = halfW + cheekThick * 0.5 - 0.01;
+      for (const sideSgn of [-1, 1]) {
+        const lat = sideSgn * cheekLat;
+        // Landing cheek block
+        const lTop = startY + 0.16;
+        const lH = Math.max(0.28, lTop - foundationY);
+        const [clx, clz] = at(landingLen * 0.5, lat);
+        box(b, clx, foundationY + lH * 0.5, clz, landingLen + 0.06, lH, cheekThick, cheekStone, angle, true);
+        // Down-slope stepped cheek segments (2-3 spans, crisp silhouette)
+        if (stairRun > 0.35) {
+          const segs = stairRun > 2.6 ? 3 : 2;
+          const segLen = stairRun / segs;
+          for (let j = 0; j < segs; j++) {
+            const tMid = (j + 0.5) / segs;
+            const cTop = mix(startY, endY, tMid) + 0.16;
+            const cH = Math.max(0.26, cTop - foundationY);
+            const [cx, cz] = at(landingLen + (j + 0.5) * segLen, lat);
+            box(b, cx, foundationY + cH * 0.5, cz, segLen + 0.04, cH, cheekThick, mult(cheekStone, 0.96), angle, true);
+          }
+        }
+      }
+    }
+
+    // 4. Slim dark wrought-iron handrail on steep runs (>= 3 risers).
+    if (lk.hasHandrail) {
+      const railSides = lk.doubleHandrail ? [-1, 1] : [1];
+      const railH = 0.88;
+      const railBaseOff = hasCheek ? 0.16 : 0.0;
+      for (const sideSgn of railSides) {
+        const lat = sideSgn * (halfW + 0.06);
+        const sTop = Math.max(0.15, landingLen * 0.72);
+        const sBot = Math.max(sTop + 0.35, landingLen + stairRun - 0.12);
+        const yTop = startY + railBaseOff;
+        const yBot = endY + railBaseOff;
+        const [tx0, tz0] = at(sTop, lat);
+        const [bx0, bz0] = at(sBot, lat);
+        // End posts
+        box(b, tx0, yTop + railH * 0.5 - 0.08, tz0, 0.048, railH + 0.16, 0.048, iron, angle);
+        box(b, bx0, yBot + railH * 0.5 - 0.08, bz0, 0.048, railH + 0.16, 0.048, iron, angle);
+        // Mid post on longer stair runs
+        if (sBot - sTop > 2.2) {
+          const [mx0, mz0] = at((sTop + sBot) * 0.5, lat);
+          const yMid = (yTop + yBot) * 0.5;
+          box(b, mx0, yMid + railH * 0.5 - 0.08, mz0, 0.044, railH + 0.16, 0.044, iron, angle);
+        }
+        // Sloped top rail bar with exact outward normals
+        addSlopedRailBeam(b, [tx0, yTop + railH, tz0], [bx0, yBot + railH, bz0], 0.028, 0.024, iron);
+      }
+    }
+
+    // 5. Selective stone-curbed planter pocket beside longer landings.
+    if (lk.hasPlanterPocket && lk.planterPos) {
+      const [plx, ply, plz] = lk.planterPos;
+      const bedBot = ply - 0.24;
+      const bedTop = ply + 0.24;
+      box(b, plx, (bedBot + bedTop) * 0.5, plz, 0.78, bedTop - bedBot, 0.78, cheekStone, angle, true);
+      box(b, plx, bedTop + 0.04, plz, 0.68, 0.09, 0.68, terra, angle);
+      box(b, plx, bedTop + 0.09, plz, 0.58, 0.04, 0.58, soil, angle);
+      box(b, plx - 0.08, bedTop + 0.28, plz - 0.06, 0.38, 0.36, 0.36, leafA, angle + 0.22);
+      box(b, plx + 0.10, bedTop + 0.24, plz + 0.09, 0.32, 0.30, 0.32, leafB, angle - 0.31);
+      box(b, plx, bedTop + 0.44, plz, 0.20, 0.14, 0.20, petal, angle + 0.1);
+    }
+  }
 }
