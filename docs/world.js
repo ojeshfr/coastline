@@ -1579,6 +1579,34 @@ export class World{
  }
  // Coarse visibility tests only, no mesh raycast or per-frame draw. Uses
  // the currently streamed triangulated ground, not a guessed ocean rectangle.
+ // Conservative eligibility for existing seaward slot-5 cards only. The
+ // actual model's ground stool has a 0.404m source radius / 7.005m crown;
+ // support is checked on the exact streamed triangle surface, not a slope guess.
+ coastalHazelFit(s){
+  if(this.quality!=='high'||!s||s.off>=0)return false;
+  const {x,y,z,w,h}=s,root=this.tiles.get(Math.floor(z/L)),radius=w*.5+.15,foot=w*.404/7.004179683429874+.02;
+  if(!root?.vergeTerrain||root.mobile||root.feature&&root.feature!=='grove'||!Number.isFinite(x+y+z+w+h))return false;
+  if(root.stonegate||root.harbourRockReserve||root.rockfallGallery)return false;
+  const check=(xx,zz)=>{const t=this.tiles.get(Math.floor(zz/L)),o=xx-roadX(zz);
+   if(!t?.vergeTerrain||t.mobile||t.feature&&t.feature!=='grove'||t.stonegate||t.harbourRockReserve||t.rockfallGallery||o>=-8.5||o < -cliffEdge(zz)+.60||reservedScenery(o,zz)||isTownReserved(o,zz,.15)||isRidgeMarketReserved(o,zz,.15))return null;
+   const ground=tileSurface(t,t.id*L,xx,zz);return Number.isFinite(ground)&&ground>WATER+.60?ground:null;
+  };
+  const center=check(x,z);if(center===null||Math.abs(center-y-.05)>.025)return false;
+  const lower=y-.040003256574370885*h/4.494152260639501-.015,upper=y+Math.min(.28,h*.12);
+  for(let i=0;i<16;i++){
+   const a=i*TAU/16,dx=Math.cos(a),dz=Math.sin(a);
+   if(check(x+radius*dx,z+radius*dz)===null)return false;
+   const f=check(x+foot*dx,z+foot*dz);if(f===null||f<lower||f>upper)return false;
+  }
+  // Do not substitute a real rooted stool through a nearby existing boulder.
+  for(const tid of [root.id-1,root.id,root.id+1]){const t=this.tiles.get(tid);if(!t)continue;
+   for(const bank of [t.rocks||[],t.woodlandRocks||[]])for(const r of bank){
+    const [rx,ry,rz,sx,sy,sz]=r;if(!Number.isFinite(rx+ry+rz+sx+sy+sz))return false;
+    if(Math.hypot(rx-x,rz-z)<Math.max(sx,sz)+foot+.15&&ry+sy>lower&&ry-sy<upper)return false;
+   }
+  }
+  return true;
+ }
  planarSurfaceHeight(x,z){
   const t=this.tiles.get(Math.floor(z/L));
   return t?.vergeTerrain?tileSurface(t,t.id*L,x,z):terrainHeight(x-roadX(z),z,false);

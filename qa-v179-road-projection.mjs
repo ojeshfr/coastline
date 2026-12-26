@@ -10,12 +10,15 @@ import {roadStradaUV,roadStradaGLSL,roadStradaNormalGLSL,roadStradaReference} fr
 import {stonegateChunkMesh} from './docs/stonegate-render.js';
 import {roadX} from './docs/road.js';
 import {reverseV179Road} from './qa-support/v179-road-pin.mjs';
+import {reverseV188HazelWorld} from './qa-support/v188-hazel-world-pin.mjs';
 // Exact preceding road module is byte-identical in V160 and V171.
 const exact='6e7ba24ccde4a45f84ff8609387e7bb435a5adfd';
 const oldFile=p=>execFileSync('git',['show',exact+':'+p],{encoding:'utf8',cwd:new URL('.',import.meta.url)});
 const source=fs.readFileSync(new URL('./docs/world.js',import.meta.url),'utf8'),beforeWorld=reverseV179Road(source.replaceAll('\r\n','\n'));
-assert.equal(beforeWorld,reverseV180Road(source),'exact immediate V178 comparator');
-const exactV171=reverseV172Shoulder(reverseV178World(beforeWorld));
+// Retain V188 in both runtime worlds; reverse only for the exact historical source oracle.
+const pinnedBeforeWorld=reverseV179Road(reverseV188HazelWorld(source));
+assert.equal(pinnedBeforeWorld,reverseV180Road(source),'exact immediate V178 comparator after V188 reversal');
+const exactV171=reverseV172Shoulder(reverseV178World(pinnedBeforeWorld));
 const sourcePin=createHash('sha256').update(exactV171).digest('hex')==='ebc63c62c861ec8ac9b98476eb617cf5cee5b85cf0231681981f45fa57d3e5d2';
 assert(sourcePin,'exact historical V171 source pin');
 const oldRoadSrc=oldFile('docs/road-strada.js');

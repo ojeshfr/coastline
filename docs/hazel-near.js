@@ -4,6 +4,7 @@ import {roadX} from './road.js';
 import {installHazelIndirect} from './hazel-indirect-light.js';
 
 export const HAZEL_CAP=3;
+export const HAZEL_DESKTOP_CAP=6;
 const BURIED=.040003256574370885,ABOVE=4.494152260639501,DIAMETER=7.004179683429874;
 const ENTER=34,LEAVE=44,PRELOAD=520,STEP=3,MAX_BYTES=400000;
 const URI=new URL('./assets/environment/hazel-shrub-near.glb',import.meta.url);
@@ -42,13 +43,16 @@ function releaseScene(scene){
 
 // Inspect only completed slot-5 rows, including the authored groups appended
 // after the original plant pool. No terrain queries, RNG or new placements.
-export function hazelSites(mesh){
+export function hazelSites(mesh,coastalFit=null){
  if(!mesh?.instanceColor||mesh.castShadow)return [];
  const a=mesh.instanceMatrix.array,c=mesh.instanceColor.array,sites=[];
  for(let i=0;i<mesh.count;i++){
   const j=i*16,x=a[j+12],y=a[j+13],z=a[j+14],h=a[j+5],w=Math.hypot(a[j],a[j+2]),off=x-roadX(z),k=3*i;
-  if(!finite(x+y+z+h+w+off+c[k]+c[k+1]+c[k+2])||c[k]<0||h<1||h>4.4||w<1.5||w>5.5||off<Math.max(10.5,8.5+w*.5)||off>36)continue;
-  sites.push({index:i,x,y,z,w,h,off,rgb:[c[k],c[k+1],c[k+2]]});
+  if(!finite(x+y+z+h+w+off+c[k]+c[k+1]+c[k+2])||c[k]<0||h<1||h>4.4||w<1.5||w>5.5)continue;
+  const s={index:i,x,y,z,w,h,off,rgb:[c[k],c[k+1],c[k+2]]};
+  if(off<0){if(!coastalFit||-off<Math.max(10.5,8.5+w*.5)||-off>36||!coastalFit(s))continue;}
+  else if(off<Math.max(10.5,8.5+w*.5)||off>36)continue;
+  sites.push(s);
  }
  return sites.sort((a,b)=>a.z-b.z||a.index-b.index);
 }
@@ -66,9 +70,16 @@ export function selectHazelSites(sites,z,active=[]){
  return ranked.sort((a,b)=>a.score-b.score||a.a.index-b.a.index).slice(0,HAZEL_CAP).map(x=>x.a).sort((a,b)=>a.index-b.index);
 }
 
+// Add at most three independently ranked seaward slots. Inland selection is
+// the original exact function, not displaced by the new closer coastal side.
+export function selectBilateralHazelSites(sites,z,active=[]){
+ const inland=selectHazelSites(sites.filter(s=>s.off>0),z,active),coastal=selectHazelSites(sites.filter(s=>s.off<0),z,active);
+ return [...inland,...coastal].sort((a,b)=>a.index-b.index);
+}
+function desktopPointer(){try{return typeof matchMedia==='function'&&matchMedia('(pointer:fine)').matches&&!matchMedia('(pointer:coarse)').matches;}catch{return false;}}
 export class HazelNear{
- constructor(w,{fetcher=globalThis.fetch?.bind(globalThis),loaderFactory=()=>new GLTFLoader(),browser=typeof document!=='undefined'}={}){
-  this.w=w;this.fetcher=fetcher;this.loaderFactory=loaderFactory;this.browser=browser;this.sites=[];this.parts=[];this.active=[];this.preferred=[];
+ constructor(w,{fetcher=globalThis.fetch?.bind(globalThis),loaderFactory=()=>new GLTFLoader(),browser=typeof document!=='undefined',desktop=desktopPointer()}={}){
+  this.w=w;this.fetcher=fetcher;this.loaderFactory=loaderFactory;this.browser=browser;this.desktop=!!desktop;this.cap=this.desktop?HAZEL_DESKTOP_CAP:HAZEL_CAP;this.sites=[];this.parts=[];this.active=[];this.preferred=[];
   this.requested=false;this.failed=false;this.disposed=false;this.token=0;this.controller=null;this.latestZ=0;this.lastRank=NaN;
   this.matrix=new T.Matrix4();this.color=new T.Color();
  }
@@ -79,7 +90,7 @@ export class HazelNear{
   this.active=[];this.lastRank=NaN;for(const p of this.parts){p.count=0;p.visible=false;}
  }
  beginRefill(){this.preferred=this.active.map(s=>({x:s.x,z:s.z}));this._restore();this.sites=[];}
- collect(){this.sites=this.w.quality==='high'?hazelSites(this.w.foliage[5]):[];
+ collect(){this.sites=this.w.quality==='high'?hazelSites(this.w.foliage[5],this.desktop&&typeof this.w.coastalHazelFit==='function'?s=>this.w.coastalHazelFit(s):null):[];
   // Remap only world-coordinate identity, never stale slot indices. Preserve
   // the existing choice at a tile boundary when the original shrub survives.
   this.preferred=this.sites.filter(s=>this.preferred.some(p=>p.x===s.x&&p.z===s.z));this.lastRank=NaN;
@@ -108,7 +119,7 @@ export class HazelNear{
    const src=p[i],prev=src.material,leaf=i===1,material=new T.MeshLambertMaterial({map:prev.map,vertexColors:true,side:leaf?T.DoubleSide:T.FrontSide,alphaTest:leaf?.5:0});
    material.forceSinglePass=true;material.map.anisotropy=4;material.map.needsUpdate=true;
    installHazelIndirect(material,leaf,this.w.foliageMat.color,this.w._foliageViews.light.uCoastLeafBounce);prev.dispose();
-   const mesh=new T.InstancedMesh(src.geometry,material,HAZEL_CAP);mesh.name=leaf?'CC0 hazel near leaf clusters':'CC0 hazel near rooted wood';
+   const mesh=new T.InstancedMesh(src.geometry,material,this.cap);mesh.name=leaf?'CC0 hazel near leaf clusters':'CC0 hazel near rooted wood';
    mesh.count=0;mesh.visible=false;mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
    this.w.root.add(mesh);this.parts.push(mesh);
   }
@@ -133,7 +144,7 @@ export class HazelNear{
   const m=this.w.foliage[5];
   if(!this.w._foliageViews.mat||m.material!==this.w._foliageViews.mat||m.castShadow){if(this.active.length)this._restore();return;}
   if(Math.abs(this.latestZ-this.lastRank)<STEP)return;this.lastRank=this.latestZ;
-  const chosen=selectHazelSites(this.sites,this.latestZ,this.active.length?this.active:this.preferred);this.preferred=[];
+  const chosen=(this.desktop?selectBilateralHazelSites:selectHazelSites)(this.sites,this.latestZ,this.active.length?this.active:this.preferred);this.preferred=[];
   if(chosen.length===this.active.length&&chosen.every((s,i)=>s===this.active[i]))return;
   this._restore();this.lastRank=this.latestZ;this.active=chosen;
   const a=m.instanceColor.array;

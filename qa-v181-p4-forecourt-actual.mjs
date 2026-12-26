@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import{readFileSync}from'node:fs';
 import{createHash}from'node:crypto';
+import{reverseV188HazelWorld,V185_WORLD_SHA,V188_WORLD_SHA}from'./qa-support/v188-hazel-world-pin.mjs';
 import{pathToFileURL}from'node:url';
 import path from 'node:path';
 // Stage may remain source-only: use the exact V180 host read-only by setting
@@ -9,8 +10,11 @@ const root=process.env.COASTLINE_P4_WORLD_ROOT?pathToFileURL(path.resolve(proces
 const worldURL=new URL('./docs/world.js',root),baselineURL=new URL('./qa-support/v180-hamlet-forecourt.js',import.meta.url),liveURL=new URL('./docs/hamlet-forecourt.js',import.meta.url);
 const sha=b=>createHash('sha256').update(b).digest('hex');
 assert.equal(sha(readFileSync(baselineURL)),'44b88bdaeb27fd4aa5f7347c04b497880c86c90d6db146316b469ce152b8b353','raw V180 baseline source pin');
-const raw=readFileSync(worldURL),exact=sha(raw)==='1d3ab17aecff05b3d4c182562443eba79b7bc1aa13aeb7244171eba4272bbcc2';
-if(process.argv.includes('--exact-v180'))assert(exact,'raw V180 world pin');
+const raw=readFileSync(worldURL),rawSha=sha(raw),rawExact=rawSha===V185_WORLD_SHA;
+// Exact V180 world is byte-identical in V185. Keep strict old numerical assertions
+// for that raw base and the one reviewed V188 reversal; runtime A/B uses raw current world.
+const exact=rawExact||(rawSha===V188_WORLD_SHA&&sha(reverseV188HazelWorld(raw.toString('utf8')))===V185_WORLD_SHA);
+if(process.argv.includes('--exact-v180'))assert(exact,'raw V180/V185 world or exact V188 hazel reversal pin');
 const T=await import(new URL('./docs/vendor/three.module.js',root));
 const old=await import(baselineURL),current=await import(liveURL);
 async function hostModule(moduleURL){
@@ -131,4 +135,4 @@ for(const [quality,id]of [['high',-3],['low',-3],['high',-21]]){
  }
  for(const m of mats)w[m].dispose();
 }
-console.log(JSON.stringify({ok:true,exactV180:exact,baselineTriangles:ref.triangles,triangles:result.triangles,added:result.added,area:result.area,areaDelta:result.area-ref.area,float32AreaDelta:areaF-ref.area,dark,light,maxDarkFromEdge,boundaryLengthDelta:length(now)-length(was),maxError,minFloat32TwiceArea:minF,samples,unchangedVertices,integratedRangeVertices,integratedForecourtLinks,cottageCommonDelta,lowExact:true,noNewDraw:true,actualTag:7},null,2));
+console.log(JSON.stringify({ok:true,exactV180:exact,rawExactV180:rawExact,baselineTriangles:ref.triangles,triangles:result.triangles,added:result.added,area:result.area,areaDelta:result.area-ref.area,float32AreaDelta:areaF-ref.area,dark,light,maxDarkFromEdge,boundaryLengthDelta:length(now)-length(was),maxError,minFloat32TwiceArea:minF,samples,unchangedVertices,integratedRangeVertices,integratedForecourtLinks,cottageCommonDelta,lowExact:true,noNewDraw:true,actualTag:7},null,2));
