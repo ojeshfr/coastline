@@ -40,7 +40,7 @@ function segmentDistance(x,z,a,b){
   return Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz);
 }
 export function planTownPeople(id,plan,streetLife,branchFurniture,doorstepAccess,tile,range,{roadX,roadSlope,overlapsLegacyReserve,townWeight}){
-  if(![-20,-21,-22].includes(id))return [];
+  if(![-20,-21,-22].includes(id)||!Array.isArray(tile.plants)||!Array.isArray(tile.rocks))return [];
   const r=PEOPLE_RADIUS,batch=tile.prop,selected=[],z0=id*192;
   const nearby=[...streetLife,...branchFurniture];
   const blocked=(x,z,o)=>{
