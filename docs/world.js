@@ -13,7 +13,7 @@ import {coastalCandidates,createStemIndex} from './coastal-planting.js';
 import { VergeDetail } from './verge-detail.js';
 import {setCanopyLight} from './canopy-light.js';
 import { coastRegion, regionalTerraceHeight,regionalTerrainColor,regionalTree,terraceBreaks } from './coast-regions.js';
-import { isTownChunk, townWeight, townShelfHeight, isTownReserved, buildCoastalTown } from './coastal-town.js';
+import { isTownChunk, townWeight, townShelfHeight, townHighHillsideHeight, isTownReserved, buildCoastalTown } from './coastal-town.js';
 import { isRidgeMarketChunk, ridgeMarketWeight, ridgeMarketShelfHeight, isRidgeMarketReserved, buildRidgeMarket } from './ridge-market.js';
 import { branchShelfHeight, buildTownBranchGeometry } from './town-branch-render.js';
 import { ridgeSpurShelfHeight, buildRidgeSpurGeometry, ridgeSpurStations, ridgeSpurMeshHeight } from './ridge-spur-render.js';
@@ -137,7 +137,7 @@ function seawardBedContext(z,row=null){
  return face;
 }
 function terrainHeight(o,z,mobile,cut=null,row=null){
- const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),rawOld=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge),oldTown=o>8.4&&o<62?townShelfHeight(o,z,rawOld,g):rawOld,old=o>8.4&&o<64?ridgeMarketShelfHeight(o,z,oldTown,g):oldTown;if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=0||t>=5.6||bridge>.16)return old;const face=seawardBedContext(z,row);return layeredSeawardHeight(seawardRelief(old,o,z,face),t,face.profile);}if(mobile||o<8.4||o>65)return o>8.4&&o<46?ridgeSpurShelfHeight(o,z,branchShelfHeight(o,z,old,g),g):old;
+ const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),rawOld=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge),oldTown=!mobile&&o>46&&o<132?townHighHillsideHeight(o,z,rawOld,g):o>8.4&&o<62?townShelfHeight(o,z,rawOld,g):rawOld,old=o>8.4&&o<64?ridgeMarketShelfHeight(o,z,oldTown,g):oldTown;if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=0||t>=5.6||bridge>.16)return old;const face=seawardBedContext(z,row);return layeredSeawardHeight(seawardRelief(old,o,z,face),t,face.profile);}if(mobile||o<8.4||o>65)return o>8.4&&o<46?ridgeSpurShelfHeight(o,z,branchShelfHeight(o,z,old,g),g):old;
  const m=cut||rightCut(z),t=o-m.toe,w=m.weight*sm(8.4,10.1,o)*(1-sm(8.5,39,t));
  if(w<.001)return o>8.4&&o<46?ridgeSpurShelfHeight(o,z,branchShelfHeight(o,z,old,g),g):old;
  // Successive rock beds rise steeply, with short shelves supporting moss

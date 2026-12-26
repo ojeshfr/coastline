@@ -66,6 +66,22 @@ export function townShelfHeight(o, z, base, roadYVal) {
   return mix(base, target, w * lat);
 }
 
+// High-quality inland transition behind the founded town. The old shelf fades
+// back to raw hills over only 16m (46..62), creating a steep artificial wall.
+// Keep the entire existing foreground shelf intact, ease into broad foothill
+// grade, then continuously rejoin the original natural terrain farther inland.
+export function townHighHillsideHeight(o, z, base, roadYVal) {
+  if (o <= 46) return townShelfHeight(o, z, base, roadYVal);
+  if (o >= 132) return base;
+  const w = townWeight(z);
+  if (w <= 0) return base;
+  const distance = o - 46;
+  const shelf = roadYVal + 0.92 + 3.15 + 0.03 * (o - 34);
+  const rise = 0.36 * distance * sm(46, 66, o);
+  const shoulder = shelf + rise;
+  return mix(base, shoulder, w * (1 - sm(46, 132, o)));
+}
+
 export function townReserveUpper(z) {
   const w = townWeight(z);
   if (w <= 0) return 0;
