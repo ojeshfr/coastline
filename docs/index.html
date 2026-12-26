@@ -80,10 +80,12 @@
         <div class="route-preview-head"><span id="routeLabel">Road ahead</span><span>180 m</span></div>
         <svg viewBox="0 0 132 88" aria-hidden="true" focusable="false">
           <path class="route-grid" d="M12 20H120M12 42H120M12 64H120M33 10V80M66 10V80M99 10V80"/>
+          <path id="routePathAlternate" class="route-path-alternate" d=""/>
           <path id="routePathBase" class="route-path-base" d=""/>
           <path id="routePathLine" class="route-path-line" d=""/>
           <g id="routePlayer"><path d="m66 63-5 12 5-3 5 3z" fill="#e5fff0" stroke="#11261d" stroke-width="1.2" stroke-linejoin="round"/></g>
         </svg>
+        <div id="routeCue" class="route-cue" hidden></div>
       </section>
       <div class="scene-info"><svg aria-hidden="true"><use href="#i-sun"/></svg><span id="timeOfDay">Daylight</span></div>
       <div class="key-hints" aria-label="Keyboard controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> Drive <span id="driftKeyHint" class="drift-key" hidden><kbd>Space</kbd> Handbrake</span></div>

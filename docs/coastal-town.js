@@ -1,5 +1,6 @@
 import {SHOP_SIGN_LABELS,shopLabelIndex,shopLabelAtlasUV} from './wayfinding.js';
 import { planTownPeople } from './town-people-layout.js';
+import {planScanLamp} from './town-scan-lamps.js';
 /* Unique nonrepeating 576m coastal town approach on main route C1.
    Exact chunks: -20, -21, -22 (3 x 192m, z in [-4224, -3648]).
    Stage 1 scenic urban through-route; chunk -20 reserves the private Stage 2b
@@ -508,6 +509,51 @@ function sideQuad(b, p, fz, dirZ, y0, y1, x0, x1, col, tag = null) {
   else b.face(p(x1, y0, fz), p(x0, y0, fz), p(x0, y1, fz), p(x1, y1, fz), col, uv);
 }
 
+// Raised masonry casing with a genuine shallow return to the inset glass.
+// The underlying wall stays solid; trim, reveals and separate panes form a single
+// opaque facade assembly, not coplanar plates painted over one another.
+function addInsetUpperWindow(b, p, faceX, dir, cy, cz, ww, wh, trim, glass, mult, lit, style) {
+  const innerZ0 = cz - ww * 0.5, innerZ1 = cz + ww * 0.5;
+  const innerY0 = cy - wh * 0.5, innerY1 = cy + wh * 0.5;
+  const outerZ0 = innerZ0 - 0.09, outerZ1 = innerZ1 + 0.09;
+  const outerY0 = innerY0 - 0.09, outerY1 = innerY1 + 0.09;
+  const front = faceX + dir * 0.145, recess = faceX + dir * 0.045;
+  const x0 = Math.min(recess, front), x1 = Math.max(recess, front);
+  const stoneTint = mult(trim, [0.94, 0.86, 1.0][style]);
+  // Four non-overlapping casing faces. Existing masonry UVs provide real texture.
+  wallQuad(b, p, front, dir, outerY0, innerY0, outerZ0, outerZ1, stoneTint, true);
+  wallQuad(b, p, front, dir, innerY1, outerY1, outerZ0, outerZ1, stoneTint, true);
+  wallQuad(b, p, front, dir, innerY0, innerY1, outerZ0, innerZ0, stoneTint, true);
+  wallQuad(b, p, front, dir, innerY0, innerY1, innerZ1, outerZ1, stoneTint, true);
+  // Four actual 10cm inner reveal surfaces; side faces point into aperture.
+  sideQuad(b, p, innerZ0, 1, innerY0, innerY1, x0, x1, stoneTint, true);
+  sideQuad(b, p, innerZ1, -1, innerY0, innerY1, x0, x1, stoneTint, true);
+  const flat = (y, z0, z1, xa, xb, up, c) => {
+    const a = p(xa, y, z0), d = p(xb, y, z0), c1 = p(xb, y, z1), e = p(xa, y, z1);
+    if (up) b.face(a, e, c1, d, c, 'xz'); else b.face(a, d, c1, e, c, 'xz');
+  };
+  flat(innerY0, innerZ0, innerZ1, x0, x1, true, stoneTint);
+  flat(innerY1, innerZ0, innerZ1, x0, x1, false, stoneTint);
+  // Outer casing returns join the original plaster with no hanging edges.
+  const xa = Math.min(faceX, front), xb = Math.max(faceX, front);
+  sideQuad(b, p, outerZ0, -1, outerY0, outerY1, xa, xb, stoneTint, true);
+  sideQuad(b, p, outerZ1, 1, outerY0, outerY1, xa, xb, stoneTint, true);
+  flat(outerY0, outerZ0, outerZ1, xa, xb, false, stoneTint);
+  flat(outerY1, outerZ0, outerZ1, xa, xb, true, stoneTint);
+  // Independent opaque panes; upper/light interior tone varies by window style.
+  // Keep the same lit-window atlas tag and restrained neutral glass palette.
+  const midY = cy + [0.08, 0.19, -0.06][style], barY = 0.028, barZ = 0.037;
+  const sash = mult(trim, [0.76, 0.83, 0.92][style]);
+  const topGlass = mult(glass, [0.96, 1.10, 0.85][style]);
+  const bottomGlass = mult(glass, [0.80, 0.84, 0.95][style]);
+  for (const [za, zb] of [[innerZ0, cz - barZ], [cz + barZ, innerZ1]]) {
+    wallQuad(b, p, recess, dir, innerY0, midY - barY, za, zb, bottomGlass, lit ? 5 : null);
+    wallQuad(b, p, recess, dir, midY + barY, innerY1, za, zb, topGlass, lit ? 5 : null);
+    wallQuad(b, p, recess, dir, midY - barY, midY + barY, za, zb, sash);
+  }
+  wallQuad(b, p, recess, dir, innerY0, innerY1, cz - barZ, cz + barZ, sash);
+}
+
 // Slim angled wrought-iron struts supporting sloped canvas awnings.
 function addAwningBrackets(b, p, faceX, dir, ay0, z0, z1, proj, drop, iron) {
   const xWall = faceX + dir * 0.04;
@@ -943,15 +989,10 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }, stats = null, signBatch=
       const ww = 0.92, wh = isBalconyFloor && i === 1 ? 1.85 : 1.18;
       const wcy = isBalconyFloor && i === 1 ? wy - 0.30 : wy;
       const isLit = h2(s.seed, f * 17 + i, 5311) > 0.52;
-      // Stone surround + recessed glass
-      bx(faceX - 0.05, wcy, wz, 0.10, wh + 0.18, ww + 0.18, trim);
-      bx(faceX - 0.08, wcy, wz, 0.04, wh, ww, darkRecess);
-      bx(faceX - 0.10, wcy, wz, 0.025, wh * 0.84, ww * 0.82, glass, isLit ? 5 : false);
+      const windowStyle = Math.floor(h2(s.seed, f * 53 + i, 5391) * 3) % 3;
+      addInsetUpperWindow(b, p, faceX, -1, wcy, wz, ww, wh, trim, glass, mult, isLit, windowStyle);
       if (stats && isLit) stats.litPanes++;
-      // Crossbar muntins + sill
-      bx(faceX - 0.115, wcy, wz, 0.03, wh, 0.055, trim);
-      bx(faceX - 0.115, wcy + 0.08, wz, 0.03, 0.045, ww, trim);
-      bx(faceX - 0.14, wcy - wh * 0.54, wz, 0.22, 0.09, ww + 0.26, trim);
+      bx(faceX - 0.14, wcy - wh * 0.54, wz, 0.22, 0.09, ww + 0.26, trim, true);
       // Shutters on sides + selective horizontal louvers on visible front windows
       for (const side of [-1, 1]) {
         bx(faceX - 0.10, wcy, wz + side * (ww * 0.5 + 0.24), 0.055, wh + 0.04, 0.32, shutter);
@@ -1032,9 +1073,8 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }, stats = null, signBatch=
       const y = s.yFloor + (f === 0 ? 1.6 : s.floorH + (f - 1) * s.upperH + 1.42);
       for (const zz of [-s.d * 0.27, s.d * 0.27]) {
         const lit = h2(s.seed, f + Math.round(zz * 4), 5344) > 0.58;
-        bx(rear + 0.04, y, zz, 0.09, 1.25, 1.07, trim);
-        bx(rear + 0.09, y, zz, 0.035, 1.06, 0.87, glass, lit ? 5 : false);
-        bx(rear + 0.12, y, zz, 0.025, 1.03, 0.045, trim);
+        const windowStyle = Math.floor(h2(s.seed, f * 47 + Math.round(zz * 4), 5392) * 3) % 3;
+        addInsetUpperWindow(b, p, rear, 1, y, zz, 0.87, 1.06, trim, glass, mult, lit, windowStyle);
         bx(rear + 0.13, y - 0.67, zz, 0.23, 0.09, 1.20, stone, true);
         bx(rear + 0.09, y, zz - 0.69, 0.05, 1.09, 0.29, shutter);
         bx(rear + 0.09, y, zz + 0.69, 0.05, 1.09, 0.29, shutter);
@@ -1771,11 +1811,14 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     const lanternGlass = tint(0xe8d9b5);
     const curbStone = tint(0xa39b8d);
     for (const lp of plan.lamps) {
+      const lampStartVertex=b.p.length/3;
+      const lampSite=planScanLamp(b,peopleWalkRange,lp,id,{roadX,roadSlope,streetTrees:plan.streetTrees,streetLife,branchFurniture});
       const foot = lp.y - 0.10;
       const top = lp.y + 3.85;
       box(b, lp.x, (foot + top) * 0.5, lp.z, 0.11, top - foot, 0.11, poleCol, lp.angle);
       box(b, lp.x - 0.24, top - 0.08, lp.z, 0.52, 0.10, 0.12, poleCol, lp.angle);
       box(b, lp.x - 0.42, top - 0.20, lp.z, 0.24, 0.16, 0.22, lanternGlass, lp.angle, 5);
+      if(lampSite){(tile.townScanLampSites??=[]).push({...lampSite,vertexStart:lampStartVertex,vertexCount:b.p.length/3-lampStartVertex});}
     }
     for (const tr of plan.streetTrees) {
       // Low stone curb rim framing each sidewalk street-tree pit.

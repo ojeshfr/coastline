@@ -12,7 +12,28 @@ const oldTown=execFileSync('git',['show',baseline+':docs/coastal-town.js'],{enco
 const baseTownURL=data(rewrite(oldTown,new URL('./docs/coastal-town.js',import.meta.url)));
 const old=rewrite(world,url).replace(new URL('./coastal-town.js',url).href,baseTownURL);
 const mod=s=>import(data(s+'\nexport {makeTile,roadX};'));
-const [a,b]=await Promise.all([mod(rewrite(world,url)),mod(old)]);
+
+// Reverse just the three verified facade-helper hunks in the live V160 town,
+// retaining every other source byte, including V157 lamp metadata.
+// Independent source pins prevent normalizing away unrelated changes.
+const townURL=new URL('./docs/coastal-town.js',import.meta.url);
+const currentTown=readFileSync(townURL,'utf8').replaceAll('\r\n','\n');
+const sourceHash=x=>createHash('sha256').update(x.replaceAll('\r\n','\n').replaceAll('\n','\r\n')).digest('hex');
+const one=(x,from,to='')=>{assert.equal(x.split(from).length,2,'unexpected or repeated scoped facade hunk');return x.replace(from,to);};
+const helperStart='// Raised masonry casing with a genuine shallow return to the inset glass.';
+const helperEnd='// Slim angled wrought-iron struts supporting sloped canvas awnings.';
+assert.equal(currentTown.split(helperStart).length,2);assert.equal(currentTown.split(helperEnd).length,2);
+const helper=currentTown.slice(currentTown.indexOf(helperStart),currentTown.indexOf(helperEnd));
+let preFacade=one(currentTown,helper);
+preFacade=one(preFacade,"      const windowStyle = Math.floor(h2(s.seed, f * 53 + i, 5391) * 3) % 3;\n      addInsetUpperWindow(b, p, faceX, -1, wcy, wz, ww, wh, trim, glass, mult, isLit, windowStyle);\n      if (stats && isLit) stats.litPanes++;\n      bx(faceX - 0.14, wcy - wh * 0.54, wz, 0.22, 0.09, ww + 0.26, trim, true);","      // Stone surround + recessed glass\n      bx(faceX - 0.05, wcy, wz, 0.10, wh + 0.18, ww + 0.18, trim);\n      bx(faceX - 0.08, wcy, wz, 0.04, wh, ww, darkRecess);\n      bx(faceX - 0.10, wcy, wz, 0.025, wh * 0.84, ww * 0.82, glass, isLit ? 5 : false);\n      if (stats && isLit) stats.litPanes++;\n      // Crossbar muntins + sill\n      bx(faceX - 0.115, wcy, wz, 0.03, wh, 0.055, trim);\n      bx(faceX - 0.115, wcy + 0.08, wz, 0.03, 0.045, ww, trim);\n      bx(faceX - 0.14, wcy - wh * 0.54, wz, 0.22, 0.09, ww + 0.26, trim);");
+preFacade=one(preFacade,"        const windowStyle = Math.floor(h2(s.seed, f * 47 + Math.round(zz * 4), 5392) * 3) % 3;\n        addInsetUpperWindow(b, p, rear, 1, y, zz, 0.87, 1.06, trim, glass, mult, lit, windowStyle);","        bx(rear + 0.04, y, zz, 0.09, 1.25, 1.07, trim);\n        bx(rear + 0.09, y, zz, 0.035, 1.06, 0.87, glass, lit ? 5 : false);\n        bx(rear + 0.12, y, zz, 0.025, 1.03, 0.045, trim);");
+assert.equal(sourceHash(preFacade),'ff0780b694990be2c972a050f67f32902d5f38046f03a3d6f31b9ba733d4e9dd','exact independently verified pre-facade/lamp-only town source');
+let exactV156=preFacade;
+for(const hunk of ["\nimport {planScanLamp} from './town-scan-lamps.js';", "      const lampStartVertex=b.p.length/3;\n      const lampSite=planScanLamp(b,peopleWalkRange,lp,id,{roadX,roadSlope,streetTrees:plan.streetTrees,streetLife,branchFurniture});\n", "\n      if(lampSite){(tile.townScanLampSites??=[]).push({...lampSite,vertexStart:lampStartVertex,vertexCount:b.p.length/3-lampStartVertex});}"])exactV156=one(exactV156,hunk);
+assert.equal(sourceHash(exactV156),'d9f68db3e0406a20e91b2b9b8003257722df56056009592bf71fac2abd684c06','exact V156 town source still pinned');
+const preFacadeWorld=rewrite(world,url).replace(new URL('./coastal-town.js',url).href,data(rewrite(preFacade,townURL)));
+
+const [a,b,c]=await Promise.all([mod(rewrite(world,url)),mod(old),mod(preFacadeWorld)]);
 const names=['foamMat','landMat','landMatLow','roadMat','propMat','propMatHigh','signMat','signMatHigh'];
 const makeHost=q=>({quality:q,_cottage:{variant:'sculta'},...Object.fromEntries(names.map(k=>[k,new T.MeshBasicMaterial({side:T.DoubleSide})]))});
 function sha(g){
@@ -48,20 +69,27 @@ function shaWithoutCourtyard(g,yard){
 }
 let added=0,faces=0,rays=0,clearance=Infinity;const labelUse=new Set(),summary={};
 for(const q of ['high','low'])for(const id of [-24,-23,-22,-21,-20,-19]){
- const h=makeHost(q),t=a.makeTile(h,id),o=b.makeTile(h,id);
+ const h=makeHost(q),t=a.makeTile(h,id),o=b.makeTile(h,id),pre=c.makeTile(h,id);
  const byMat=(tile,m)=>tile.group.children.find(x=>x.material===h[m]);
  const town=[-22,-21,-20].includes(id),signs=byMat(t,q==='high'?'signMatHigh':'signMat'),oldSigns=byMat(o,q==='high'?'signMatHigh':'signMat');
  for(const name of names.filter(k=>!k.startsWith('sign'))){
-  const m=byMat(t,name),p=byMat(o,name);assert.equal(!!m,!!p);
+  const m=byMat(t,name),p=byMat(o,name),beforeFacade=byMat(pre,name);assert.equal(!!m,!!p);assert.equal(!!m,!!beforeFacade);
   if(m){
-   const courtyard=id===-20&&name===(q==='high'?'propMatHigh':'propMat')?t.coastalTown?.courtyard:null;
-   if(courtyard)assert.equal(shaWithoutCourtyard(m.geometry,courtyard),sha(p.geometry),'all legacy town prop bytes unchanged outside exact courtyard');
-   else assert.equal(sha(m.geometry),sha(p.geometry),'original terrain/road/prop index and attributes unchanged');
+   const changedFacade=q==='high'&&town&&name==='propMatHigh';
+   const comparator=changedFacade?beforeFacade:m;
+   const courtyard=id===-20&&name===(q==='high'?'propMatHigh':'propMat')?(changedFacade?pre:t).coastalTown?.courtyard:null;
+   if(courtyard)assert.equal(shaWithoutCourtyard(comparator.geometry,courtyard),sha(p.geometry),'all historical prop bytes outside exact courtyard and verified facade replacement');
+   else assert.equal(sha(comparator.geometry),sha(p.geometry),'original terrain/road/prop index and attributes unchanged');
+   if(changedFacade){
+    assert.equal(beforeFacade.geometry.index.count-m.geometry.index.count,3*({'-20':480,'-21':1200,'-22':912}[id]),'exact verified facade-only triangle reduction');
+    if(courtyard)assert.equal(t.coastalTown.courtyard.triangles,courtyard.triangles);
+   }else assert.equal(sha(m.geometry),sha(beforeFacade.geometry),'actual non-facade buffers remain exact');
   }
  }
+ const preSigns=byMat(pre,q==='high'?'signMatHigh':'signMat');assert.equal(!!signs,!!preSigns);if(signs)assert.equal(sha(signs.geometry),sha(preSigns.geometry),'actual signage bytes unchanged by facade');
  if(q==='low'||!town){assert.equal(!!signs,!!oldSigns);if(signs)assert.equal(sha(signs.geometry),sha(oldSigns.geometry));assert.equal(t.group.children.length,o.group.children.length);}
  else {
-  const records=t.coastalTown.shopSignage;
+  const records=t.coastalTown.shopSignage;assert.deepEqual(records,pre.coastalTown.shopSignage,'actual signage metadata unchanged by facade');
   assert.ok(records.length>=15&&records.length<=45);
   const g=signs.geometry,prop=byMat(t,'propMatHigh');prop.updateMatrixWorld(true);signs.updateMatrixWorld(true);
   const oldUV=oldSigns?.geometry.attributes.uv.array||[],oldP=oldSigns?.geometry.attributes.position.array||[];
@@ -110,7 +138,7 @@ for(const q of ['high','low'])for(const id of [-24,-23,-22,-21,-20,-19]){
    assert.deepEqual(pair[0].s.uv,pair[1].s.uv);
   }
  }
- for(const tile of [t,o])tile.group.traverse(m=>m.geometry?.dispose());for(const name of names)h[name].dispose();
+ for(const tile of [t,o,pre])tile.group.traverse(m=>m.geometry?.dispose());for(const name of names)h[name].dispose();
 }
 assert.equal(added,2);assert.ok(faces<=120&&faces>=60);assert.equal(labelUse.size,8);
 

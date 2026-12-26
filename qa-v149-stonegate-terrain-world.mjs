@@ -149,7 +149,22 @@ for (const quality of ['high', 'low']) {
     assert.equal(tile.retainingSite, undefined, 'no retaining wall on the bench');
     for (const mesh of scenery) {
       const p = mesh.geometry.attributes.position;
-      for (let i = 0; i < p.count; i++) clearOfRoad(p.getX(i), p.getZ(i), 'prop or sign vertex');
+      // V158 appends only thin paint/repair/gravel overlays to the existing
+      // prop batch. Keep the original corridor protection for every legacy
+      // prop, every sign, and all new standing posts/grilles. Independently
+      // check each declared flat overlay against the canonical road corridor.
+      const detail = mesh.material === onHost.propMat || mesh.material === onHost.propMatHigh ? tile.stonegateDetails : null;
+      const ranges = detail ? Object.entries(detail.ranges).filter(([name]) => ['paint', 'repair', 'shoulder'].includes(name)) : [];
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = p.getZ(i);
+        const overlay = ranges.find(([, r]) => i >= r.vertexStart && i < r.vertexStart + r.vertexCount);
+        if (!overlay) { clearOfRoad(x, z, 'prop or sign vertex'); continue; }
+        assert.ok(x - roadX(z) > 8.0, 'Stonegate overlay on C1');
+        if (overlay[0] === 'shoulder') {
+          const d = distance(x, z);
+          assert.ok(d >= R.STONEGATE_ASPHALT_HALF_WIDTH - 0.02 && d <= R.STONEGATE_CORRIDOR_HALF_WIDTH + 0.035, 'gravel outside canonical shoulder');
+        } else assert.ok(G.stonegateRibbonContains(x, z), 'paint/repair outside actual rendered asphalt');
+      }
     }
   }
 

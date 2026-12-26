@@ -1,0 +1,304 @@
+{
+  "slug": "street_lamp_01",
+  "license": "CC0",
+  "license_url": "https://polyhaven.com/license",
+  "authors": {
+    "Josh Dean": "All"
+  },
+  "files": [
+    {
+      "path": "street_lamp_01_1k.gltf",
+      "bytes": 6419,
+      "md5": "d29d1fc30bbdad99a58371754f144e65",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/street_lamp_01/street_lamp_01_1k.gltf",
+      "sha256": "5d0358ede168b5e04547780b99d8e6d651cbe644e468e67cb505019047cbd5c8"
+    },
+    {
+      "path": "textures/street_lamp_01_arm_1k.jpg",
+      "bytes": 664324,
+      "md5": "63d980174db10cf22a1b175743c465c9",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/street_lamp_01/street_lamp_01_arm_1k.jpg",
+      "sha256": "4b5487a6c7ee300c3cf5449629e01c35409e5c7ac1695edb9fe69d4821853c7c"
+    },
+    {
+      "path": "textures/street_lamp_01_diff_1k.jpg",
+      "bytes": 307889,
+      "md5": "82efb7531a25cda3ef8af2aff8ecccf7",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/street_lamp_01/street_lamp_01_diff_1k.jpg",
+      "sha256": "3e9d3471b33eb1f8075ed741c2b1932103598626d057ca12ef38005ea5fcb165"
+    },
+    {
+      "path": "textures/street_lamp_01_nor_gl_1k.jpg",
+      "bytes": 438623,
+      "md5": "c27d8102c7e851a8f0f654bb959b9d67",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/street_lamp_01/street_lamp_01_nor_gl_1k.jpg",
+      "sha256": "172af0fd7ed4999e9f520b9f56e1f357a6dba87adbd7b8aa87e0a0b95840c63d"
+    },
+    {
+      "path": "street_lamp_01.bin",
+      "bytes": 748908,
+      "md5": "324bc6295e3962322514ddcfc7037b23",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/street_lamp_01/street_lamp_01.bin",
+      "sha256": "c283db9b6d95835d9e8fc1692829acadcb21a0623b2daaa7231cec1440488401"
+    },
+    {
+      "path": "textures/street_lamp_01_opacity_1k.jpg",
+      "bytes": 121668,
+      "md5": "d22432cc1d7480501361d3e99037211c",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/street_lamp_01/street_lamp_01_opacity_1k.jpg",
+      "sha256": "1b445030f582838b374a82012de9a19b518689841c2f0fee31564bcb3bd5c76e"
+    }
+  ],
+  "source_url": "https://polyhaven.com/a/street_lamp_01",
+  "source_api_urls": [
+    "https://api.polyhaven.com/files/street_lamp_01",
+    "https://api.polyhaven.com/info/street_lamp_01"
+  ],
+  "notice": "Street Lamp 01 by Josh Dean, Poly Haven, CC0. Modified for Coastline: cast-iron geometry decimation, preserve original glass and bulb geometry, 512px texture pack with original source opacity restored, modest warm bulb emission, original real scale.",
+  "metrics": {
+    "asset": "street_lamp_01",
+    "source": {
+      "triangles": 30610,
+      "materials_triangles": {
+        "street_lamp_01": 30050,
+        "street_lamp_01_glass": 336,
+        "street_lamp_01_bulb": 224
+      },
+      "mesh_count": 1,
+      "bounds_blender_xyz": [
+        [
+          -0.35216811299324036,
+          -0.19324658811092377,
+          0.0
+        ],
+        [
+          0.35216811299324036,
+          0.19324657320976257,
+          3.8705554008483887
+        ]
+      ],
+      "dimensions_m": [
+        0.7043362259864807,
+        0.38649316132068634,
+        3.8705554008483887
+      ],
+      "vertices": 17664,
+      "uv_layers": [
+        "UVMap"
+      ]
+    },
+    "optimized_pre_export": {
+      "triangles": 3960,
+      "materials_triangles": {
+        "street_lamp_01_bulb": 224,
+        "street_lamp_01": 3400,
+        "street_lamp_01_glass": 336
+      },
+      "mesh_count": 3,
+      "bounds_blender_xyz": [
+        [
+          -0.35216811299324036,
+          -0.19324658811092377,
+          0.0
+        ],
+        [
+          0.35216811299324036,
+          0.19324657320976257,
+          3.8705554008483887
+        ]
+      ],
+      "dimensions_m": [
+        0.7043362259864807,
+        0.38649316132068634,
+        3.8705554008483887
+      ],
+      "vertices": 2237,
+      "uv_layers": [
+        "UVMap",
+        "UVMap",
+        "UVMap"
+      ]
+    },
+    "scale_correction": [
+      0.9995164312712402,
+      1.0055740349138134,
+      0.9999887442842105
+    ],
+    "embedded_textures": [
+      {
+        "name": "street_lamp_01_nor_gl_512",
+        "mime": "image/jpeg",
+        "dimensions": [
+          512,
+          512
+        ],
+        "bytes": 53822
+      },
+      {
+        "name": "street_lamp_01_diff_512",
+        "mime": "image/jpeg",
+        "dimensions": [
+          512,
+          512
+        ],
+        "bytes": 54746
+      },
+      {
+        "name": "street_lamp_01_arm_512",
+        "mime": "image/jpeg",
+        "dimensions": [
+          512,
+          512
+        ],
+        "bytes": 103164
+      },
+      {
+        "name": "street_lamp_01_glass_diff_opacity_512",
+        "mime": "image/png",
+        "dimensions": [
+          512,
+          512
+        ],
+        "bytes": 253599
+      }
+    ],
+    "prepack_bytes": 2332284,
+    "packed_bytes": 590764,
+    "glTF_materials": [
+      {
+        "doubleSided": true,
+        "name": "street_lamp_01_bulb",
+        "normalTexture": {
+          "index": 0
+        },
+        "pbrMetallicRoughness": {
+          "baseColorTexture": {
+            "index": 1
+          },
+          "metallicRoughnessTexture": {
+            "index": 2
+          },
+          "metallicFactor": 0
+        },
+        "emissiveFactor": [
+          0.32,
+          0.21,
+          0.095
+        ]
+      },
+      {
+        "doubleSided": true,
+        "name": "street_lamp_01",
+        "normalTexture": {
+          "index": 3
+        },
+        "pbrMetallicRoughness": {
+          "baseColorTexture": {
+            "index": 4
+          },
+          "metallicRoughnessTexture": {
+            "index": 5
+          }
+        },
+        "occlusionTexture": {
+          "index": 5,
+          "strength": 0.6
+        }
+      },
+      {
+        "alphaMode": "BLEND",
+        "doubleSided": false,
+        "name": "street_lamp_01_glass",
+        "normalTexture": {
+          "index": 6
+        },
+        "pbrMetallicRoughness": {
+          "baseColorTexture": {
+            "index": 7
+          },
+          "metallicRoughnessTexture": {
+            "index": 8
+          },
+          "baseColorFactor": [
+            1,
+            1,
+            1,
+            0.65
+          ],
+          "metallicFactor": 0,
+          "roughnessFactor": 0.8
+        }
+      }
+    ],
+    "reimport": {
+      "triangles": 3960,
+      "materials_triangles": {
+        "street_lamp_01_bulb": 224,
+        "street_lamp_01": 3400,
+        "street_lamp_01_glass": 336
+      },
+      "mesh_count": 3,
+      "bounds_blender_xyz": [
+        [
+          -0.35216811299324036,
+          -0.19324658811092377,
+          0.0
+        ],
+        [
+          0.35216811299324036,
+          0.19324657320976257,
+          3.8705554008483887
+        ]
+      ],
+      "dimensions_m": [
+        0.7043362259864807,
+        0.38649316132068634,
+        3.8705554008483887
+      ],
+      "vertices": 3044,
+      "uv_layers": [
+        "UVMap",
+        "UVMap",
+        "UVMap"
+      ]
+    },
+    "glb_bytes": 590764,
+    "glb_sha256": "a28ea327dec2ec817c46a30e1561145a7b7444f53c8e24c4b62712fd45d6ec15",
+    "reimport_images": [
+      {
+        "name": "street_lamp_01_arm_512",
+        "size": [
+          512,
+          512
+        ],
+        "colorspace": "Non-Color"
+      },
+      {
+        "name": "street_lamp_01_diff_512",
+        "size": [
+          512,
+          512
+        ],
+        "colorspace": "sRGB"
+      },
+      {
+        "name": "street_lamp_01_glass_diff_opacity_512",
+        "size": [
+          512,
+          512
+        ],
+        "colorspace": "sRGB"
+      },
+      {
+        "name": "street_lamp_01_nor_gl_512",
+        "size": [
+          512,
+          512
+        ],
+        "colorspace": "Non-Color"
+      }
+    ]
+  },
+  "glass_notes": "Original glTF source alphaMode BLEND but JPEG color texture lacks alpha; source-authored opacity map was downloaded separately from official 1K manifest. Restored in RGBA glass texture, non-metallic alpha BLEND factor 0.65, single-sided to keep bounded passes. Source opacity UV vertex samples from glass ranged 63\u2013189; no invented image. Bulb emissiveFactor [0.32,0.21,0.095]; no actual punctual light.",
+  "placement": "Visual-only, pivot at base center: X \u00b10.352168m, Y 0..3.870555m, Z \u00b10.193247m. Place on existing sidewalk surface, no collision changes. Three meshes/material batches, keep transparent glass separate. Nearest 8\u201312 instances only, unique streetlamp source shared. At night existing light pool or emissive animation can be optional; no per-lamp dynamic lights required."
+}
