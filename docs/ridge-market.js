@@ -292,7 +292,16 @@ export function planRidgeMarketChunk(id, { surface, roadX: rxFn = roadX, roadSlo
     const hi = id === -23 && Math.abs(zm + 4325) < 12 ? 15.2 : 14.0;
     if (overlapsLandmarkReserve(id, lo, hi, z, z1)) continue;
     if (id === -24 && doesBoxOverlapFutureCorridor(lo, hi, z, z1, 0)) continue;
-    courtyards.push({ z0: z, z1, lo, hi, w: wgt });
+    // A market walk is not a ramp up an exposed cliff. Require a bounded
+    // local grade across the actual rendered terrain before accepting it.
+    let walkable = true;
+    for(let iz=0;iz<=4&&walkable;iz++)for(let ix=0;ix<=4;ix++){
+      const zz=mix(z,z1,iz/4),o=mix(lo,hi,ix/4),x=rxFn(zz)+o;
+      const a=surface(x-.40,zz),b=surface(x+.40,zz);
+      const c=surface(rxFn(zz-.40)+o,zz-.40),d=surface(rxFn(zz+.40)+o,zz+.40);
+      if(![a,b,c,d].every(Number.isFinite)||Math.abs(b-a)>.44||Math.abs(d-c)>.44){walkable=false;break;}
+    }
+    if(walkable)courtyards.push({ z0: z, z1, lo, hi, w: wgt });
   }
 
   // Grounded terrace retaining walls & stone access steps between tiers (outside drivable envelope).
@@ -511,7 +520,15 @@ function addCourtyards(b, courtyards, mobile, { roadX: rxFn, surface, tint, mult
     if (![y00, y01, y10, y11].every(Number.isFinite)) continue;
     const shade = 0.94 + 0.04 * Math.sin(c.z0 * 0.17);
     const tag = mobile ? null : 'xz';
-    b.face([xa0, y00, c.z0], [xb0, y10, c.z1], [xb1, y11, c.z1], [xa1, y01, c.z0], mult(pave, shade), tag);
+    if(mobile)b.face([xa0,y00,c.z0],[xb0,y10,c.z1],[xb1,y11,c.z1],[xa1,y01,c.z0],mult(pave,shade),tag);
+    else{
+      const q=(z,o)=>{const x=rxFn(z)+o;return [x,surface(x,z)+lift,z];};
+      for(let iz=0;iz<4;iz++)for(let ix=0;ix<5;ix++){
+        const za=mix(c.z0,c.z1,iz/4),zb=mix(c.z0,c.z1,(iz+1)/4);
+        const oa=mix(c.lo,c.hi,ix/5),ob=mix(c.lo,c.hi,(ix+1)/5);
+        b.face(q(za,oa),q(zb,oa),q(zb,ob),q(za,ob),mult(pave,shade),'xz');
+      }
+    }
     b.face([xa0, y00 - 0.18, c.z0], [xb0, y10 - 0.18, c.z1], [xb0, y10, c.z1], [xa0, y00, c.z0], mult(curb, 0.88), mobile ? null : 'zy');
   }
 }
@@ -588,6 +605,7 @@ export function buildRidgeMarket(tile, id, mobile, { roadX: rxFn, roadSlope: rsF
     futureCorridorActivated: false,
     buildingCount: plan.buildings.length,
     courtyardSegments: plan.courtyards.length,
+    courtyardFootprints: plan.courtyards.map(({z0,z1,lo,hi})=>({z0,z1,lo,hi})),
     wallCount: mobile ? 0 : plan.walls.length,
     stairCount: mobile ? 0 : plan.stairs.length,
     lampCount: mobile ? 0 : plan.lamps.length,

@@ -118,6 +118,16 @@ for (const id of [-25, -24, -23, -22]) {
     assert.equal(rmLo.wallCount, 0);
     assert.equal(rmLo.stairCount, 0);
 
+    for(const [tile,info] of [[tHi,rmHi],[tLo,rmLo]]){
+      const height=(z,o)=>m.tileSurface(tile,id*192,m.roadX(z)+o,z);
+      for(const c of info.courtyardFootprints){
+        for(let i=0;i<=4;i++)for(let j=0;j<=4;j++){
+          const z=c.z0+(c.z1-c.z0)*i/4,o=c.lo+(c.hi-c.lo)*j/4;
+          assert.ok(Math.abs(height(z,o+.4)-height(z,o-.4))<=.440001,'courtyard across steep slope');
+          assert.ok(Math.abs(height(z+.4,o)-height(z-.4,o))<=.440001,'courtyard along steep slope');
+        }
+      }
+    }
     // Determinism.
     const tHi2 = m.makeTile(wHigh, id);
     assert.deepEqual(tHi2.ridgeMarket.buildings, rmHi.buildings);
