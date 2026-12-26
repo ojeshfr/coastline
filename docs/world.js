@@ -16,6 +16,7 @@ import { coastRegion, regionalTerraceHeight,regionalTerrainColor,regionalTree,te
 import { isTownChunk, townWeight, townShelfHeight, isTownReserved, buildCoastalTown } from './coastal-town.js';
 import { isRidgeMarketChunk, ridgeMarketWeight, ridgeMarketShelfHeight, isRidgeMarketReserved, buildRidgeMarket } from './ridge-market.js';
 import { branchShelfHeight, buildTownBranchGeometry } from './town-branch-render.js';
+import { ridgeSpurShelfHeight, buildRidgeSpurGeometry } from './ridge-spur-render.js';
 import { woodlandPocket, woodlandCorridor, woodlandHeight, woodlandColor, woodlandStand, woodlandEnclosureCandidates } from './woodland-pocket.js';
 // Shared bounded directional woodland-valley GLSL (zero texture fetches, exits
 // immediately outside u in [8.90, 12.22]). High desktop materials only.
@@ -135,9 +136,9 @@ function seawardBedContext(z,row=null){
  return face;
 }
 function terrainHeight(o,z,mobile,cut=null,row=null){
- const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),rawOld=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge),oldTown=o>8.4&&o<62?townShelfHeight(o,z,rawOld,g):rawOld,old=o>8.4&&o<64?ridgeMarketShelfHeight(o,z,oldTown,g):oldTown;if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=0||t>=5.6||bridge>.16)return old;const face=seawardBedContext(z,row);return layeredSeawardHeight(seawardRelief(old,o,z,face),t,face.profile);}if(mobile||o<8.4||o>65)return o>8.4&&o<46?branchShelfHeight(o,z,old,g):old;
+ const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),rawOld=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge),oldTown=o>8.4&&o<62?townShelfHeight(o,z,rawOld,g):rawOld,old=o>8.4&&o<64?ridgeMarketShelfHeight(o,z,oldTown,g):oldTown;if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=0||t>=5.6||bridge>.16)return old;const face=seawardBedContext(z,row);return layeredSeawardHeight(seawardRelief(old,o,z,face),t,face.profile);}if(mobile||o<8.4||o>65)return o>8.4&&o<46?ridgeSpurShelfHeight(o,z,branchShelfHeight(o,z,old,g),g):old;
  const m=cut||rightCut(z),t=o-m.toe,w=m.weight*sm(8.4,10.1,o)*(1-sm(8.5,39,t));
- if(w<.001)return o>8.4&&o<46?branchShelfHeight(o,z,old,g):old;
+ if(w<.001)return o>8.4&&o<46?ridgeSpurShelfHeight(o,z,branchShelfHeight(o,z,old,g),g):old;
  // Successive rock beds rise steeply, with short shelves supporting moss
  // and shrubs. Independent fracture offsets break the face without moving lanes.
  const warp=(.85*Math.sin(z*.060+t*.88)+.61*Math.sin(z*.137-t*.67)+(noise(z*.066,Math.max(0,t)*.42,911)-.5)*1.65)*sm(-.12,.67,t);
@@ -150,7 +151,7 @@ function terrainHeight(o,z,mobile,cut=null,row=null){
  const bed=(row?row.roadY:roadY(z))-.12+.24*sm(8.4,m.toe,o)+m.height*layers+fracture*sm(.05,.65,t)*(1-sm(5.3,8.5,t));
  const top=mix(bed,Math.max(old,bed+Math.max(0,t-5.08)*.24),sm(4.8,6.5,t));
  const cutOut=mix(old,top,w);
- return o>8.4&&o<46?branchShelfHeight(o,z,cutOut,g):cutOut;
+ return o>8.4&&o<46?ridgeSpurShelfHeight(o,z,branchShelfHeight(o,z,cutOut,g),g):cutOut;
 }
 function cliffTag(o,z,cut,row=null){
  if(o<0)return seawardTag(o,z,{edge:row?row.edge:cliffEdge(z),bridge:row?row.bridge:bridgeWeight(z)});
@@ -1342,6 +1343,7 @@ if(!mobile&&id===-3&&tile.feature==='village')tile.hamletTerraces=addHamletTerra
 if(isTownChunk(id))tile.coastalTown=buildCoastalTown(tile,id,mobile,{roadX,roadSlope,surface:props.surface,h2,box,tint,mult});
 if(isRidgeMarketChunk(id))tile.ridgeMarket=buildRidgeMarket(tile,id,mobile,{roadX,roadSlope,surface:props.surface,h2,box,tint,mult});
 if(id===-20)tile.townBranch=buildTownBranchGeometry(tile,id,mobile,{roadX,roadY,tint,mult});
+if(id===-24)tile.ridgeSpur=buildRidgeSpurGeometry(tile,id,mobile,{roadX,roadY,tint,mult});
 if(!mobile&&tile.cottageCandidate){
  const c=tile.cottageCandidate,site=planCottageSite(c,(x,z)=>tileSurface(tile,z0,x,z),w._cottage.variant);
  if(site){
