@@ -10,7 +10,7 @@
  */
 import * as THREE from './vendor/three.module.js';
 import { roadX, roadSlope, roadY, roadGrade, roadMetric, roadPitch, roadRoll } from './road.js';
-import { createCar, CAR_TYPES, updateCarVisual, setTrafficVisualDistance } from './cars.js';
+import { createCar, CAR_TYPES, updateCarVisual, setTrafficVisualDistance, setTrafficHeadlamps } from './cars.js';
 import {routeDirection} from './driving.js';
 import {describeSweptImpact} from './collision-response.js';
 import {BRANCH_Z_START,BRANCH_Z_END} from './town-route-graph.js';
@@ -18,6 +18,7 @@ import {branchLateral} from './town-branch-physics.js';
 import {TOWN_LANE,TOWN_HOLD_Z,townCruise,townTrafficEnabled,townSlope,townLateral,townHidden,
   townMetric,townAdvance,townEligible,townSlowTo,townMergeClear} from './town-traffic.js';
 import {startHit,advanceHit,shovedLateral,HIT_BRAKE,HIT_BRAKE_TIME} from './traffic-dynamics.js';
+import {curveAccel} from './traffic-curve-speed.js';
 
 const LANES = [-5.25, -1.75, 1.75, 5.25];
 const PAINTS = [0xe5e0d3,0x7b8a93,0x31475b,0xb5b4ab,0x914b41,0xe4e4dc,0x63775f,0x46505d,0xceaa78,0x818691];
@@ -135,6 +136,8 @@ export class Traffic {
     this.setQuality(quality);
     this.reset(0);
   }
+  // Presentation only: headlamp glow follows the sky's night/rain state.
+  setAtmosphere(state){setTrafficHeadlamps(state);}
   // Garage preview must never be occluded by frozen road traffic. Visibility
   // is presentation-only: preserve every actor, transform, speed and score.
   setPresentationVisible(visible){
@@ -297,7 +300,9 @@ export class Traffic {
       if(d<0&&-d-b<rear){rear=-d-b;rearV=pv;}
     }
     this._front=front;this._frontV=frontV;this._rear=rear;this._rearV=rearV;
-    return accel(a.v,desired,front,frontV,headway,a.maxAccel,wet);
+    const follow=accel(a.v,desired,front,frontV,headway,a.maxAccel,wet);
+    // Bend comfort is for ordinary highway cars; the town-routed car is exempt.
+    return a.route?follow:min(follow,curveAccel(a.z,a.dir,a.v,a.type,a.maxAccel,wet));
   }
   _safeLane(a) {
     const lead=this._front,leadV=this._frontV,lag=this._rear,lagV=this._rearV;

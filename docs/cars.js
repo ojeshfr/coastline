@@ -47,6 +47,30 @@ function material(k,tint='#ffffff'){
  M.set(key,m);return m;
 }
 function mesh(g,m,n){let o=new THREE.Mesh(g,m);o.name=n;return o;}
+// Traffic headlamps live inside the existing trim draw. A per-vertex mask and one
+// shared uniform light them: no extra mesh, light, texture or per-car material.
+const trafficLampLevel={value:0};
+function lampGeo(batch,ranges){
+ const g=batch.geo(),mask=new Float32Array(batch.p.length/3);for(const [from,to] of ranges)mask.fill(1,from,to);
+ g.setAttribute('coastLamp',new THREE.BufferAttribute(mask,1));return g;
+}
+function markLamp(batch,ranges,draw){const from=batch.p.length/3;draw();ranges.push([from,batch.p.length/3]);}
+function trafficTrimMaterial(){
+ const key='trafficTrim';if(M.has(key))return M.get(key);
+ const m=new THREE.MeshStandardMaterial({color:'#ffffff',vertexColors:true,metalness:.13,roughness:.59});
+ m.onBeforeCompile=shader=>{
+  shader.uniforms.coastLampLevel=trafficLampLevel;
+  shader.vertexShader='attribute float coastLamp;\nvarying float vCoastLamp;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastLamp=coastLamp;');
+  shader.fragmentShader='uniform float coastLampLevel;\nvarying float vCoastLamp;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=diffuseColor.rgb*(2.4*coastLampLevel*vCoastLamp);');
+ };
+ m.customProgramCacheKey=()=>'coast-traffic-lamp-1';
+ M.set(key,m);return m;
+}
+// Same on-rule as the player's beam (dark, or partly in daytime rain).
+export function setTrafficHeadlamps({night=0,rain=0}={}){
+ const level=Math.max(Number.isFinite(night)?night:0,Number.isFinite(rain)?rain*.42:0),t=clamp((level-.15)/.67,0,1);
+ trafficLampLevel.value=t*t*(3-2*t);
+}
 const INK='#17222a',RUBBER='#22292a',SEAM='#3a4140',CHROME='#a0aeb1',ALLOY='#7d898e',DARKGLASS='#193140';
 function profile(d,z){
  let f=Math.abs(z/(d.l*.5)),t=Math.pow(f,3.5), front=z<0;
@@ -170,7 +194,7 @@ function make(id,lod){
 // All geometry is generated locally once per type; no model/texture requests.
 const trafficLods=new WeakMap();
 function distantTrafficGeometry(id){
- const d=DATA[id],P=new Batch(),D=new Batch(),w=d.w/2,h=d.l/2,tall=id==='suv'||id==='van';
+ const d=DATA[id],P=new Batch(),D=new Batch(),w=d.w/2,h=d.l/2,tall=id==='suv'||id==='van',lamps=[];
  const slices=[-h,-.82*h,d.front-d.r*.9,d.front,d.front+d.r*.9,d.glassF,
    0,d.glassR,d.rear-d.r*.9,d.rear,d.rear+d.r*.9,.87*h,h].sort((a,b)=>a-b);
  // A bevelled six-edge side profile follows the same fender and shoulder curves as the main model.
@@ -211,7 +235,7 @@ function distantTrafficGeometry(id){
    }
   }
   const q=profile(d,-h),y=q.s-.005,a=q.w*(tall?.63:.54),b=q.w*.91;
-  D.q([side*a,y-.018,-h-.025],[side*b,y-.004,-h-.025],[side*b,y+.035,-h-.025],[side*a,y+.017,-h-.025],'#d7eeef',[0,0,-1]);
+  markLamp(D,lamps,()=>D.q([side*a,y-.018,-h-.025],[side*b,y-.004,-h-.025],[side*b,y+.035,-h-.025],[side*a,y+.017,-h-.025],'#d7eeef',[0,0,-1]));
  }
  const fascia=profile(d,-h),yy=mix(d.base,fascia.s,.45);
  D.q([-w*.50,yy-.07,-h-.012],[w*.50,yy-.07,-h-.012],[w*.50,yy+.07,-h-.012],[-w*.50,yy+.07,-h-.012],INK,[0,0,-1]);
@@ -219,7 +243,7 @@ function distantTrafficGeometry(id){
  const aft=profile(d,h),backY=mix(d.base,aft.s,.49),backZ=h+.029;
  D.q([-.185,backY-.0545,backZ],[.185,backY-.0545,backZ],[.185,backY+.0545,backZ],[-.185,backY+.0545,backZ],'#d6d4b8',[0,0,1]);
  D.q([-aft.w*.86,d.base-.005,h+.009],[aft.w*.86,d.base-.005,h+.009],[aft.w*.86,d.base+.095,h+.009],[-aft.w*.86,d.base+.095,h+.009],INK,[0,0,1]);
- return {paint:P.geo(),trim:D.geo()};
+ return {paint:P.geo(),trim:lampGeo(D,lamps)};
 }
 // Hysteresis prevents geometry churn around the boundary. The exact same mesh,
 // material and tail-lamp objects survive every transition, including active braking.
@@ -238,7 +262,7 @@ export function setTrafficVisualDistance(car,metres){
 // remain fixed; the brake lamp mesh is unchanged from the original.
 function nearTrafficGeometry(id){
  const d=DATA[id],P=new Batch(),D=new Batch(),T=new Batch(),w=d.w*.5,h=d.l*.5,tall=id==='suv'||id==='van',van=id==='van',sport=id==='gt'||id==='apex';
- const frontWrap=sport?.175:van?.085:.135, rearWrap=sport?.085:van?.045:.068;
+ const frontWrap=sport?.175:van?.085:.135, rearWrap=sport?.085:van?.045:.068,lamps=[];
  // Longitudinal samples: chamfered nose/tail, full 8-segment open wheel arches,
  // and smooth mid-body stations without redundant strips.
  const zs=new Set([-h,-h+.08,-h+.25,h-.25,h-.08,h]);
@@ -431,9 +455,9 @@ function nearTrafficGeometry(id){
   D.patch(2,1,(u,v)=>frontPt(mix(a,b,u),mix(hy-.050,hy+(tall?.030:.018),v)+u*.012,.012),n,'#182127');
   // Metallic reflector step & crisp DRL signature inside housing.
   D.patch(2,1,(u,v)=>frontPt(mix(a+sg*.012,b-sg*.010,u),mix(hy-.040,hy+(tall?.022:.012),v)+u*.012,.016),n,'#8899a0');
-  D.patch(2,1,(u,v)=>frontPt(mix(a+sg*.014,b-sg*.012,u),mix(hy+.002,hy+(tall?.022:.014),v)+u*.012,.021),n,'#e5f3ef');
+  markLamp(D,lamps,()=>D.patch(2,1,(u,v)=>frontPt(mix(a+sg*.014,b-sg*.012,u),mix(hy+.002,hy+(tall?.022:.014),v)+u*.012,.021),n,'#e5f3ef'));
   const px=sg*mix(hIn,hOut,.62);
-  D.q(frontPt(px-.025,hy-.030,.024),frontPt(px+.025,hy-.030,.024),frontPt(px+.025,hy+.006,.024),frontPt(px-.025,hy+.006,.024),'#fff1cc',n);
+  markLamp(D,lamps,()=>D.q(frontPt(px-.025,hy-.030,.024),frontPt(px+.025,hy-.030,.024),frontPt(px+.025,hy+.006,.024),frontPt(px-.025,hy+.006,.024),'#fff1cc',n));
   // Lower side brake-duct / fog pocket.
   D.q(frontPt(sg*ff.w*.64,intakeY-.040,.016),frontPt(sg*ff.w*.88,intakeY-.032,.016),frontPt(sg*ff.w*.88,intakeY+.022,.016),frontPt(sg*ff.w*.64,intakeY+.014,.016),'#161d21',n);
  }
@@ -490,7 +514,7 @@ function nearTrafficGeometry(id){
  }
  if(sport)tyre.q([outer-.011,-.05,ri*.42],[outer-.011,.05,ri*.42],[outer-.011,.05,ri*.66],[outer-.011,-.05,ri*.66],'#a53f2b',[1,0,0]);
  const track=w-rad*.335-d.track;for(const z of [d.front,d.rear])for(const s of [-1,1])D.append(tyre,[s*track,rad,z],s);
- return {paint:P.geo(),trim:D.geo(),tails:T.geo()};
+ return {paint:P.geo(),trim:lampGeo(D,lamps),tails:T.geo()};
 }
 
 // Sculpted player-only Marée GT coupe geometry.
@@ -839,7 +863,7 @@ export function createCar(typeId='gt',tint,opts={}){
  const preset=CAR_TYPES.find(x=>x.id===id),paint=tint??preset?.color??'#c8c8ba';
  o.name=preset?.name??'Coastal delivery van';o.userData.typeId=id;o.userData.wheels=[];
  o.userData.width=DATA[id].w;o.userData.length=DATA[id].l;o.userData.height=DATA[id].h;
- for(let [k,m] of [['paint',material('paint',paint)],['glass',material('glass')],['trim',material('trim')],['bulbs',material('light')],['tails',material('tail')]]){if(!spec[k])continue;let item=mesh(spec[k],m,k);item.castShadow=k==='paint'||(!traffic&&k==='trim');item.receiveShadow=k==='paint';o.add(item);if(k==='tails')o.userData.tailLights=item;}
+ for(let [k,m] of [['paint',material('paint',paint)],['glass',material('glass')],['trim',traffic?trafficTrimMaterial():material('trim')],['bulbs',material('light')],['tails',material('tail')]]){if(!spec[k])continue;let item=mesh(spec[k],m,k);item.castShadow=k==='paint'||(!traffic&&k==='trim');item.receiveShadow=k==='paint';o.add(item);if(k==='tails')o.userData.tailLights=item;}
  if(traffic)trafficLods.set(o,{id,near:spec,paint:o.getObjectByName('paint'),trim:o.getObjectByName('trim'),far:false});
  if(!traffic)for(let [x,y,z] of spec.locs){let w=mesh(x<0?spec.wheelL:spec.wheel,material('trim'),'alloy wheel');let pivot=new THREE.Group();pivot.position.set(x,y,z);pivot.add(w);o.add(pivot);o.userData.wheels.push(w);}
  return o;

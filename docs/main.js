@@ -117,6 +117,7 @@ function lighting(visualDelta=0){
  const timeLabel=timeMode==='live'?state.label:({day:'Daylight',golden:'Golden hour',dusk:'Dusk',night:'Night'}[timeMode]||state.label);
  const timeEl=$('timeOfDay');if(timeEl)timeEl.textContent=timeLabel+' · '+state.weatherLabel;
  world?.setWeather?.(state);
+ traffic?.setAtmosphere?.(state);
  if(fallback||!sky)return;
  applyAtmosphere(sky,state,{quality,timeSeconds:sim.simSeconds});
  scene.fog.color.setRGB(...state.colors.horizon);

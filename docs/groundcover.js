@@ -4,6 +4,8 @@
 import * as T from './vendor/three.module.js';
 import {coastRegion,terraceBreaks} from './coast-regions.js';
 import {MAX_VISIBLE_SUCCESSION} from './succession-pockets.js';
+import {scenicKind} from './offroad-surface.js';
+import {woodlandCorridor} from './woodland-pocket.js';
 const TAU=Math.PI*2,PI=Math.PI,SIZE=192,ROWS=6,POOL=1024;
 export const COVER_WIDTH=768,COVER_HEIGHT=1536;
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -88,7 +90,55 @@ export function plantCover({id,h2,at,surface,roadX,allowed,rocks,plants,water}){
   if(!empty(x,z,Math.min(.75,Math.max(.115,w*.17))))continue;
   cover.push([slot,x,y-.034,z,w,h,a,k,band]);
  }
+ const drifts=placeSeawardDrifts({id,h2,at,surface,roadX,allowed,rocks,plants,water,empty});
+ if(drifts.length)cover.drifts=drifts;
  return cover;
+}
+export const MAX_TILE_DRIFT=32,MAX_VISIBLE_DRIFT=72;
+// Sparse grass / heather drifts on the seaward bench. They use their own salts
+// and live beside the legacy list, never in it: grove, succession, gallery and
+// the legacy pool order all iterate the array entries only.
+export function seawardDriftCandidates(id,h2,at){
+ const out=[];
+ // Open coast only: landmarks, their props and the periodic lighthouse tile
+ // keep their whole tile clear.
+ if(scenicKind(id)!==''||((id%16)+16)%16===14)return out;
+ for(let i=0;i<6;i++){
+  if(h2(id,i,9861)<.30)continue;
+  const z=(id+(i+.2+.6*h2(id,i,9860))/6)*SIZE,zone=at(z),outer=zone.edge-1.7;
+  if(zone.bridge>.12||zone.village>.12||outer<13)continue;
+  const o=-(12.5+(outer-12.5)*h2(id,i,9862)),choose=h2(id,i,9863),main=choose<.42?4:choose<.74?1:5;
+  for(let j=0;j<8;j++){
+   const k=i*8+j,r=Math.sqrt(h2(id,k,9864)),theta=h2(id,k,9865)*TAU;
+   const slot=h2(id,k,9866)<.18?1:main,u=h2(id,k,9867);
+   // Lower, tighter plants than the legacy maxima: an understated drift.
+   const h=HT[slot][0]+u*(HT[slot][1]-HT[slot][0])*.72,w=h*ASPECT[slot]*(.85+.30*h2(id,k,9868));
+   out.push({slot,o:o+1.3*r*Math.cos(theta),z:clamp(z+3.4*r*Math.sin(theta),id*SIZE+.8,(id+1)*SIZE-.8),w,h,a:h2(id,k,9869)*TAU,k:.76+.22*h2(id,k,9870),band:6});
+  }
+ }
+ return out;
+}
+// `empty` already holds rocks, trunks and every accepted legacy plant; running
+// last, a drift can only fill space the legacy pass left free.
+function placeSeawardDrifts({id,h2,at,surface,roadX,allowed,rocks,plants,water,empty}){
+ const out=[];
+ for(const {slot,o,z,w,h,a,k,band} of seawardDriftCandidates(id,h2,at)){
+  if(out.length>=MAX_TILE_DRIFT)break;
+  const half=w*.56;
+  // Whole card seaward of rail, apron and gallery piers, inland of the brow.
+  if(o+half>-11.6||[z-half,z,z+half].some(zz=>o-half<-(at(zz).edge-1.1)))continue;
+  // Woodland enclosure props are placed later on both verges; stay out.
+  if(woodlandCorridor(z,0,0)>.05||!allowed(o,z,w,h,band))continue;
+  const x=roadX(z)+o,y=surface(x,z);
+  if(!Number.isFinite(y)||y<water+2)continue;
+  const d=Math.max(.4,w*.5),near=[surface(x+d,z),surface(x-d,z),surface(x,z+d),surface(x,z-d)];
+  if(!near.every(v=>Math.abs(v-y)<=d*.75)||!(surface(x-1.2,z)>=y-1.1))continue;
+  if(rocks.some(([rx,,rz,rw,,rd])=>(x-rx)**2+(z-rz)**2<(Math.max(rw,rd)*1.15+half)**2))continue;
+  if(plants.some(([ps,px,,pz,pw])=>(x-px)**2+(z-pz)**2<(pw*(ps<5?.07:.36)+w*.3)**2))continue;
+  if(!empty(x,z,Math.max(.14,w*.26)))continue;
+  out.push([slot,x,y-.034,z,w,h,a,k,band]);
+ }
+ return out;
 }
 export function coverGeometry() {
  const p=[],uv=[],index=[];
@@ -173,7 +223,10 @@ export function groundcoverMaterial(map,light,uniforms=createCoverUniforms()){
  return material;
 }
 export class GroundCover{
- constructor(){this.requested=false;this.ended=false;this.mesh=null;this.image=null;this.zone=null;this.material=null;this.map=null;this.obj=new T.Object3D();this.col=new T.Color();}
+ constructor(){this.requested=false;this.ended=false;this.mesh=null;this.image=null;this.zone=null;this.material=null;this.map=null;this.obj=new T.Object3D();this.col=new T.Color();
+  // Data references the pool was last built from: groundcover of id-3..id+3,
+  // then authored pocket members of id-1..id+1.
+  this.seen=new Array(10).fill(null);}
  request(w,loader){
   if(this.ended||this.requested||w.quality!=='high'||!w.foliageMap||(!loader&&typeof document==='undefined'))return;
   this.requested=true;
@@ -183,7 +236,7 @@ export class GroundCover{
   },undefined,()=>{});}catch{/* no additional plants rendered */}
  }
  sync(w){
-  if(this.ended)return;if(w.quality!=='high'){if(this.mesh){this.mesh.visible=false;this.mesh.count=0;}this.zone=null;return;}
+  if(this.ended)return;if(w.quality!=='high'){if(this.mesh){this.mesh.visible=false;this.mesh.count=0;}this.zone=null;this.seen.fill(null);return;}
   if(!this.mesh&&this.image){
    this.map=new T.Texture(this.image);this.map.colorSpace=T.SRGBColorSpace;this.map.anisotropy=4;this.map.needsUpdate=true;
    const uniforms=createCoverUniforms();this.material=groundcoverMaterial(this.map,w.foliageMat.color,uniforms);
@@ -193,7 +246,15 @@ export class GroundCover{
   this.request(w);
  }
  refill(w,id){
-  const m=this.mesh;if(!m||w.quality!=='high'||!Number.isFinite(id)||this.zone===id||!w.tiles.has(id)||w.tiles.get(id).mobile)return;
+  const m=this.mesh;if(!m||w.quality!=='high'||!Number.isFinite(id)||!w.tiles.has(id)||w.tiles.get(id).mobile)return;
+  // A U-turn swaps far tiles without changing id, so compare the data too.
+  let changed=this.zone!==id;
+  for(let i=0;i<10;i++){
+   const pocket=i>6,t=w.tiles.get(id+(pocket?i-8:i-3));
+   const data=pocket?t?.successionCover?.members:t&&!t.mobile?t.groundcover:null,used=(data?.length||(!pocket&&data?.drifts?.length))?data:null;
+   if(this.seen[i]!==used){this.seen[i]=used;changed=true;}
+  }
+  if(!changed)return;
   this.zone=id;m.count=0;
   // Nearest tiles are emitted first; tiny vegetation is not worth rendering
   // beyond 2 tile widths. Thin short plants in the second ring; juniper persists to ring 3.
@@ -218,7 +279,17 @@ export class GroundCover{
     const i=m.count++;m.setMatrixAt(i,this.obj.matrix);m.geometry.attributes.coverRow.setX(i,slot/ROWS);this.col.setRGB(k,k*.994,k*.98);m.setColorAt(i,this.col);extra++;
    }
   }
+  // Seaward drifts take only spare pool slots, after everything above.
+  let drift=0;
+  drifts:for(const tileId of [id,id-1,id+1]){
+   const t=w.tiles.get(tileId);if(!t||t.mobile)continue;
+   for(const [slot,x,y,z,width,height,a,k] of t.groundcover?.drifts||[]){
+    if(drift>=MAX_VISIBLE_DRIFT||m.count>=POOL)break drifts;
+    this.obj.position.set(x,y,z);this.obj.rotation.set(0,a,0);this.obj.scale.set(width,height,width);this.obj.updateMatrix();
+    const i=m.count++;m.setMatrixAt(i,this.obj.matrix);m.geometry.attributes.coverRow.setX(i,slot/ROWS);this.col.setRGB(k,k*.994,k*.98);m.setColorAt(i,this.col);drift++;
+   }
+  }
   m.instanceMatrix.needsUpdate=true;m.geometry.attributes.coverRow.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
  }
- dispose(w){if(this.ended)return;this.ended=true;if(this.mesh){w.root.remove(this.mesh);this.mesh.geometry.dispose();this.mesh.dispose();this.material.dispose();this.map.dispose();}this.mesh=this.map=this.material=this.image=null;}
+ dispose(w){if(this.ended)return;this.ended=true;if(this.mesh){w.root.remove(this.mesh);this.mesh.geometry.dispose();this.mesh.dispose();this.material.dispose();this.map.dispose();}this.mesh=this.map=this.material=this.image=null;this.seen.fill(null);}
 }

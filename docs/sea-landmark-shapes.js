@@ -1,6 +1,9 @@
 // Original High-only sea stack and sea arch shapes. Appends into the existing
 // prop batch (cliff tag 2): no new draws, materials, textures or other resources.
-const PI=Math.PI,TAU=2*PI,UV=.31;
+const PI=Math.PI,TAU=2*PI;
+// Atlas repeats per metre. The broad islets use longer repeats so the same
+// beds do not stack into fine stripes at viewing distance.
+const UV=.2,UV_LARGE=.13;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const sm=(a,b,n)=>{const t=clamp((n-a)/(b-a),0,1);return t*t*(3-2*t);};
 const lerp=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
@@ -12,8 +15,11 @@ const LARGE_LEVELS=[.04,.06,.085,.11,.15,.21,.28,.35,.42,.49,.56,.63,.70,.77,.83
 const taperAt=v=>{let i=1;while(i<UP.length-2&&v>UP[i+1])i++;return TAPER[i]+(TAPER[i+1]-TAPER[i])*clamp((v-UP[i])/(UP[i+1]-UP[i]),0,1);};
 // Arc length round a closed reference section, snapped to whole texture repeats
 // so the duplicated seam column samples the same texels on both sides.
-function around(ring){const s=[0];for(let i=1;i<=ring.length;i++)s.push(s[i-1]+dist(ring[i-1],ring[i%ring.length]));
- const total=s[ring.length],repeats=Math.max(1,Math.round(total*UV));return s.map(a=>a/total*repeats);}
+function around(ring,density){const s=[0];for(let i=1;i<=ring.length;i++)s.push(s[i-1]+dist(ring[i-1],ring[i%ring.length]));
+ const total=s[ring.length],repeats=Math.max(1,Math.round(total*density));return s.map(a=>a/total*repeats);}
+// One V per ring, advanced by the mean distance to the previous ring. Summing
+// each column separately made the beds drift apart and zigzag up the rock.
+const step=(a,b)=>a.reduce((s,p,i)=>s+dist(p,b[i]),0)/a.length;
 
 export function addSeaStack(b,x,z,sx,sz,h,seed,{rng,WATER,sc,mult,blend}){
  // Same first draws as the previous 16x7 form: it remains the footprint,
@@ -48,19 +54,21 @@ export function addSeaStack(b,x,z,sx,sz,h,seed,{rng,WATER,sc,mult,blend}){
  const fit=(axis,mid,lo,hi)=>{const all=[...upper.flat(),center],most=Math.max(0,...all.map(p=>p[axis]-mid)),least=Math.min(0,...all.map(p=>p[axis]-mid));
   const up=most>hi-mid?(hi-mid)/most:1,down=least<lo-mid?(lo-mid)/least:1;for(const p of all){const d=p[axis]-mid;p[axis]=mid+d*(d>0?up:down);}};
  fit(0,x,minX,maxX);fit(2,z,minZ,maxZ);
- const rings=[low,water,shelf,...upper],U=around(shelf);
- const V=[low.map((p,i)=>WATER*UV-dist(p,water[i])*UV),water.map(()=>WATER*UV)];
- for(let j=2;j<rings.length;j++)V.push(rings[j].map((p,i)=>V[j-1][i]+dist(p,rings[j-1][i])*UV));
+ // U follows a mid-height section, sharing the taper's stretch between the
+ // broad foot and the narrow head instead of crowding it all into the head.
+ const density=large?UV_LARGE:UV,rings=[low,water,shelf,...upper],U=around(upper[levels.length>>1],density);
+ const V=[WATER*density-step(low,water)*density,WATER*density];
+ for(let j=2;j<rings.length;j++)V.push(V[j-1]+step(rings[j],rings[j-1])*density);
  let prev=null;
  for(let j=0;j<rings.length;j++){
   const colors=rings[j].map(p=>{const v=(p[1]-WATER)/h;let c=j===0?sc.shale:j<3?blend(sc.shale,sc.sand,.13):j>=rings.length-2?blend(sc.shale,sc.moss,.55):blend(sc.shale,sc.stone,.26+.18*Math.sin(v*23+phase[2])+.16*S());
    return mult(c,(v>.035&&v<.11?.78:.86)+.17*S()+.2*clamp(v,0,1));});
-  const row=Array.from({length:n+1},(_,i)=>b.v(rings[j][i%n],colors[i%n],null,[U[i],V[j][i%n],2]));
+  const row=Array.from({length:n+1},(_,i)=>b.v(rings[j][i%n],colors[i%n],null,[U[i],V[j],2]));
   if(prev)for(let i=0;i<n;i++)b.q(prev[i+1],prev[i],row[i],row[i+1]);
   prev=row;
  }
  // The dipped crown gets its own planar mapping, avoiding a pinched fan.
- const flat=(p,c)=>b.v(p,c,null,[p[0]*UV,p[2]*UV,2]);
+ const flat=(p,c)=>b.v(p,c,null,[p[0]*density,p[2]*density,2]);
  const cap=inner.map(p=>flat(p,mult(blend(sc.shale,sc.moss,.55),.9+.18*S()))),mid=flat(center,sc.moss);
  for(let i=0;i<n;i++)b.i.push(mid,cap[(i+1)%n],cap[i]);
 }
@@ -94,11 +102,11 @@ export function addSeaArch(b,{x,z,H,span,depth,R,id,WATER,sc,mult,blend}){
   }
   rings.push(ring);colors.push(tone);
  }
- const U=around(rings[n]),V=[rings[0].map(p=>p[1]*UV)];
- for(let j=1;j<=rows;j++)V.push(rings[j].map((p,i)=>V[j-1][i]+dist(p,rings[j-1][i])*UV));
+ const U=around(rings[n],UV),V=[rings[0].reduce((s,p)=>s+p[1],0)/cols*UV];
+ for(let j=1;j<=rows;j++)V.push(V[j-1]+step(rings[j],rings[j-1])*UV);
  let prev=null;
  for(let j=0;j<=rows;j++){
-  const row=Array.from({length:cols+1},(_,i)=>b.v(rings[j][i%cols],colors[j][i%cols],null,[U[i],V[j][i%cols],2]));
+  const row=Array.from({length:cols+1},(_,i)=>b.v(rings[j][i%cols],colors[j][i%cols],null,[U[i],V[j],2]));
   // Outward winding (same cell diagonal as the cage).
   if(prev)for(let i=0;i<cols;i++)b.q(prev[i],row[i],row[i+1],prev[i+1]);
   prev=row;

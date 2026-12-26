@@ -138,10 +138,16 @@ await test('hazards respect the indicator instance capacity',()=>{
   t._syncIndicators();assert.equal(t._indicators.count,4);
 });
 
-await test('no contact: trajectory and RNG match V126 exactly',async()=>{
+await test('no contact: reaction system preserves trajectory and RNG with the same curve comfort',async()=>{
   const docs=new URL('./docs/',import.meta.url);
-  const source=execFileSync('git',['show',BASE+':docs/traffic.js'],{encoding:'utf8',cwd:new URL('.',import.meta.url)})
-    .replace(/from '\.\/([^']+)'/g,(_,path)=>"from '"+new URL(path,docs).href+"'");
+  // V136 changes ordinary curve trajectories by design. Apply only its exact
+  // _sense change to the frozen V126 source, leaving collision response absent.
+  const raw=execFileSync('git',['show',BASE+':docs/traffic.js'],{encoding:'utf8',cwd:new URL('.',import.meta.url)});
+  const old='    return accel(a.v,desired,front,frontV,headway,a.maxAccel,wet);';
+  assert.equal(raw.split(old).length,2);
+  const patched="import {curveAccel} from './traffic-curve-speed.js';\n"+raw.replace(old,
+    '    const follow=accel(a.v,desired,front,frontV,headway,a.maxAccel,wet);\n    return a.route?follow:min(follow,curveAccel(a.z,a.dir,a.v,a.type,a.maxAccel,wet));');
+  const source=patched.replace(/from '\.\/([^']+)'/g,(_,path)=>"from '"+new URL(path,docs).href+"'");
   const {Traffic:Base}=await import('data:text/javascript,'+encodeURIComponent(source));
   const snap=t=>[t._seed,t._indicators.count,...t.actors.map(a=>[a.active,a.x,a.y,a.z,a.v,a.yaw,a.lateral,a.lane,a.target,
     a.route,a.brakeState,a.signalOn,a.signalSide])];
