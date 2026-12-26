@@ -211,7 +211,7 @@ export class CarAudio {
           this._syncMaster();
           return this.enabled;
         }catch{
-          if(!this.disposed&&token===this.epoch){this.enabled=false;this.reason='Tap Enable sound to retry';}return false;
+          if(!this.disposed&&token===this.epoch){this.enabled=false;this._stopVoices();this._syncMaster();this.reason='Tap Enable sound to retry';}return false;
         }finally{
           if(token===this.epoch&&!this.disposed){this.loading=false;this.pending=null;this.abort=null;this._notify();}
         }

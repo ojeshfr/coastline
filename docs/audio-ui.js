@@ -11,8 +11,9 @@ export function bindAudioControls(doc,effects,radio,{storage=null,defaultOn=true
   try{const pref=storage?.getItem(preferenceKey);if(pref==='on'||pref==='off')wantEffects=pref==='on';}catch{}
   function savePreference(){try{storage?.setItem(preferenceKey,wantEffects?'on':'off');}catch{}}
   function unlockEffects(){
-    const s=effects.status();if(!wantEffects||!s.available||s.hidden||doc?.hidden||s.loading)return;
+    const s=effects.status();if(!wantEffects||!s.available||s.hidden||doc?.hidden)return;
     if(s.enabled){if(s.needsGesture)void effects.resumeFromGesture();return;}
+    if(s.loading)return;
     if(attempts<2){attempts++;void effects.enable();}
   }
   function onGesture(event){

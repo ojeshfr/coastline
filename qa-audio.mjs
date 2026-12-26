@@ -344,4 +344,13 @@ const synthOnly=new CarAudio({...opts,bank:{engines:{},tyre:null,rain:null},allo
 check(synthOnly.status().available);eq(synthOnly.context,null);check(await synthOnly.enable());eq(synthOnly.status().loaded,0);eq(synthOnly.status().genericEngineLoaded,12);
 synthOnly.setDriving(true);synthOnly.update({...steady,carId:'gt',transmission:{rpm:1000,idleRpm:780,redline:7000},weather:{rain:0}},.05);
 check(synthOnly.status().genericEngineVoiceCount>0);synthOnly.disable();eq(synthOnly.status().genericEngineVoiceCount,0);eq(synthOnly.status().genericEngineActive,false);synthOnly.dispose();
+// The first gesture may start the engine before packaged recordings finish loading.
+// If a tab hides during that load, a new trusted gesture must resume its context.
+prefs.set('coastline-drive-sound-v1','on');let releaseRecording;
+const loadingEffects=new CarAudio({...opts,bank:{engines:{},rain:AUDIO_BANK.rain},allowApproxSynth:true,Context:FullMockContext,fetcher:(...args)=>new Promise(resolve=>{releaseRecording=()=>resolve(fullFetcher(...args));})});
+const loadingRadio=new LocalRadio({audioFactory:()=>new FakeMedia(),urlAPI,FileType:File}),loadingUi=bindAudioControls(gestureDoc,loadingEffects,loadingRadio,{storage});
+gesture('pointerup');const pendingLoading=loadingEffects.pending;await Promise.resolve();await Promise.resolve();check(loadingEffects.status().loading&&loadingEffects.status().enabled,'early synth while recording fetch');
+loadingEffects.setDriving(true);loadingEffects.update({...steady,carId:'gt',weather:{rain:0}},.04);check(loadingEffects.status().genericEngineVoiceCount>0);
+loadingEffects.setHidden(true);loadingEffects.setHidden(false);check(loadingEffects.status().needsGesture&&loadingEffects.status().loading);gesture('keydown');await Promise.resolve();await Promise.resolve();eq(loadingEffects.context.state,'running');check(typeof releaseRecording==='function');releaseRecording();check(await pendingLoading);eq(loadingEffects.status().loaded,1);
+loadingUi.dispose();loadingEffects.dispose();loadingRadio.dispose();
 console.log('PASS',assertions,'assertions; mock audio API plus packaged WAV/MP3 header/hash/crossfade and gated Strada 6S PCM checks; no audio played.');
