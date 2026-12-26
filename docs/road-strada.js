@@ -17,7 +17,8 @@ export const STRADA_CHIP_SPEC=Object.freeze({
  wrap:'RepeatWrapping',
  flipY:true,
  anisotropy:4,
- wrapPeriod:1000,
+ wrapPeriod:5000,
+ rotation:Object.freeze([.8,.6]),
  scaleA:.359,
  scaleB:Object.freeze([.129,.166]),
  offsetB:.418,
@@ -42,20 +43,26 @@ export const roadStradaGLSL=`
  if(uRoadChipMix>.001){
   // Precompute continuous metre-space gradients before distance branching so
   // explicit textureGrad mip selection stays well-defined across mod wrap seams.
-  vec2 chipMetre=vec2(wetOffset,wetZ);
+  // Branch asphalt uses a narrow stripe-free texture-atlas slice: UV.x is
+  // not a metre coordinate there. Surface material must use actual world XZ.
+  vec2 chipMetre=vWetWorld.xz;
   vec2 chipDx=dFdx(chipMetre),chipDy=dFdy(chipMetre);
-  float chipFoot=max(max(abs(chipDx.x),abs(chipDx.y)),max(abs(chipDy.x),abs(chipDy.y)));
+  float chipFoot=max(length(chipDx),length(chipDy));
   float chipDist=length(cameraPosition-vWetWorld);
   float chipFadeA=(1.-smoothstep(.035,.14,chipFoot))*(1.-smoothstep(26.,72.,chipDist))*uRoadChipMix;
   float chipFadeB=(1.-smoothstep(.10,.32,chipFoot))*(1.-smoothstep(48.,110.,chipDist))*uRoadChipMix;
   if(chipFadeA>.001||chipFadeB>.001){
-   // 1000 * .359 = 359 and 1000 * .166 = 166 are exact integers, preserving
-   // seamless RepeatWrapping across 192 m chunks and float32 precision at +-100 km.
-   vec2 chipWrap=vec2(wetOffset,mod(wetZ,1000.));
+   // Opposite rational 3-4-5 rotations avoid aligned repeat bands, at the
+   // same real-metre source scales. 5000*scale*.6/.8 are all integral,
+   // so the centered wrap preserves phase at every X/Z wrap and tile join.
+   // Analytic screen gradients precede the wrap and follow the same rotation.
+   vec2 chipWrap=mod(chipMetre+2500.,5000.)-2500.;
+   const mat2 chipRot=mat2(.8,.6,-.6,.8);
+   const mat2 chipRotT=mat2(.8,-.6,.6,.8);
    vec4 chipA=vec4(.5,.5,.476,.503);
-   if(chipFadeA>.001)chipA=textureGrad(uRoadChipMap,chipWrap*.359,chipDx*.359,chipDy*.359);
+   if(chipFadeA>.001)chipA=textureGrad(uRoadChipMap,(chipRot*chipWrap)*.359,(chipRot*chipDx)*.359,(chipRot*chipDy)*.359);
    vec4 chipB=vec4(.5,.5,.476,.503);
-   if(chipFadeB>.001)chipB=textureGrad(uRoadChipMap,chipWrap*vec2(.129,.166)+.418,chipDx*vec2(.129,.166),chipDy*vec2(.129,.166));
+   if(chipFadeB>.001)chipB=textureGrad(uRoadChipMap,(chipRotT*chipWrap)*vec2(.129,.166)+.418,(chipRotT*chipDx)*vec2(.129,.166),(chipRotT*chipDy)*vec2(.129,.166));
    // Preserve Coastline lane markings and bright paint contrast (dry and wet).
    float chipLuma=smoothstep(.24,.54,dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)));
    float chipEdgeL=max(roadWetLine(wetOffset,-7.02,.13),roadWetLine(wetOffset,7.02,.13));
@@ -69,8 +76,9 @@ export const roadStradaGLSL=`
    // Centered A roughness modulation responds physically to wet film and pools.
    float chipRoughRaw=(chipA.a-.503)*chipFadeA*.65+(chipB.a-.503)*chipFadeB*.35;
    chipRoughDelta=clamp(chipRoughRaw*mix(.26,.06,chipProtect)*mix(1.,.55,wetFilm)*mix(1.,.10,wetPuddle),-.14,.14);
-   // Unpack RG derivatives (centered at .5) aligned with world (+X, +Z) under flipY=true.
-   vec2 chipGrad=(chipA.rg-.5)*2.*chipFadeA*.72+(chipB.rg-.5)*2.*chipFadeB*.38;
+   // Unpack source tangent derivatives and apply the inverse octave
+   // rotations so the existing world (+X,+Z) normal response stays aligned.
+   vec2 chipGrad=(chipRotT*((chipA.rg-.5)*2.))*chipFadeA*.72+(chipRot*((chipB.rg-.5)*2.))*chipFadeB*.38;
    chipGrad=clamp(chipGrad,vec2(-.45),vec2(.45));
    float chipNGain=mix(.42,.08,chipProtect)*mix(1.,.62,wetFilm)*mix(1.,.05,wetPuddle);
    chipDeriv=chipGrad*chipNGain;
@@ -97,12 +105,13 @@ const fract=x=>x-Math.floor(x),mix=(a,b,t)=>a+(b-a)*t,clamp=(x,a=0,b=1)=>Math.ma
 function sm(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t);}
 const modPos=(x,m)=>((x%m)+m)%m;
 const line=(x,p,w,aa)=>1-sm(w*.5,w*.5+Math.max(aa,.012),Math.abs(x-p));
-export function roadStradaUV(o,z){
- const wz=modPos(z,STRADA_CHIP_SPEC.wrapPeriod);
+export function roadStradaUV(x,z){
+ const period=STRADA_CHIP_SPEC.wrapPeriod,half=period*.5;
+ const wx=modPos(x+half,period)-half,wz=modPos(z+half,period)-half;
  return {
-  wrapZ:wz,
-  uvA:[o*STRADA_CHIP_SPEC.scaleA,wz*STRADA_CHIP_SPEC.scaleA],
-  uvB:[o*STRADA_CHIP_SPEC.scaleB[0]+STRADA_CHIP_SPEC.offsetB,wz*STRADA_CHIP_SPEC.scaleB[1]+STRADA_CHIP_SPEC.offsetB]
+  wrapX:wx,wrapZ:wz,
+  uvA:[(.8*wx-.6*wz)*STRADA_CHIP_SPEC.scaleA,(.6*wx+.8*wz)*STRADA_CHIP_SPEC.scaleA],
+  uvB:[(.8*wx+.6*wz)*STRADA_CHIP_SPEC.scaleB[0]+STRADA_CHIP_SPEC.offsetB,(-.6*wx+.8*wz)*STRADA_CHIP_SPEC.scaleB[1]+STRADA_CHIP_SPEC.offsetB]
  };
 }
 export function roadStradaReference({
@@ -124,8 +133,9 @@ export function roadStradaReference({
  const albedoGain=clamp(1+lum*mix(.52,.08,protect)*mix(1,.35,wetPuddle),.74,1.28);
  const roughRaw=(a[3]-.503)*fadeA*.65+(b[3]-.503)*fadeB*.35;
  const roughDelta=clamp(roughRaw*mix(.26,.06,protect)*mix(1,.55,wetFilm)*mix(1,.10,wetPuddle),-.14,.14);
- const gx=clamp((a[0]-.5)*2*fadeA*.72+(b[0]-.5)*2*fadeB*.38,-.45,.45);
- const gy=clamp((a[1]-.5)*2*fadeA*.72+(b[1]-.5)*2*fadeB*.38,-.45,.45);
+ const ax=(a[0]-.5)*2,ay=(a[1]-.5)*2,bx=(b[0]-.5)*2,by=(b[1]-.5)*2;
+ const gx=clamp((.8*ax+.6*ay)*fadeA*.72+(.8*bx-.6*by)*fadeB*.38,-.45,.45);
+ const gy=clamp((-.6*ax+.8*ay)*fadeA*.72+(.6*bx+.8*by)*fadeB*.38,-.45,.45);
  const nGain=mix(.42,.08,protect)*mix(1,.62,wetFilm)*mix(1,.05,wetPuddle);
  const deriv=[gx*nGain,gy*nGain];
  const chipNormalBlend=clamp(fadeA);

@@ -24,6 +24,7 @@ import {buildStonegateDetails} from './stonegate-road-detail.js';
 import {decorateStonegateShoulderMaterial} from './stonegate-shoulder-material.js';
 import { stonegateStations, stonegateMeshHeight, stonegateBenchWeight, stonegateReserved } from './stonegate-terrain.js';
 import { buildStonegateGreening, appendStonegateGreening } from './stonegate-greening.js';
+import {buildStonegateUnderstory} from './stonegate-understory.js';
 import { woodlandPocket, woodlandCorridor, woodlandHeight, woodlandColor, woodlandStand, woodlandEnclosureCandidates } from './woodland-pocket.js';
 // Shared bounded directional woodland-valley GLSL (zero texture fetches, exits
 // immediately outside u in [8.90, 12.22]). High desktop materials only.
@@ -60,6 +61,7 @@ import { TownPhotorealProps, reorderTownPropIndices } from './town-photoreal-pro
 import { TownPeople } from './town-people.js';
 import {TownScanLamps,registerScanLampFallback} from './town-scan-lamps.js';
 import {ShoreBoulders} from './shore-boulder-model.js';
+import {createInlandRockMaterial,inlandRockDesktop} from './inland-rock-material.js';
 import { LowLandDetail } from './low-land-detail.js';
 import * as THREE from './vendor/three.module.js';
 import {createCoastalWater,readyWater} from './coastal-water.js';
@@ -361,7 +363,7 @@ ${roadLightStreakGLSL}
   `);
   addRoadRetro(s,retroUniforms,'vWetWorld','vWetUv');
  };
- mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-3-retro-drywear-v46-detail-v48-strada-v51';return mat;
+ mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-3-retro-drywear-v46-detail-v48-strada-v51-worldchip-v179';return mat;
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});
@@ -1522,6 +1524,7 @@ if(!mobile){
  }
 }
 if(bypass&&!mobile)tile.stonegateGreening=buildStonegateGreening(tile,{z0,surface:props.surface,water:WATER,allowed:(o,z,pad)=>!blocked(o,z,pad)});
+if(bypass&&!mobile)tile.stonegateUnderstory=buildStonegateUnderstory(tile,{z0,surface:props.surface,water:WATER,allowed:(o,z,pad)=>!blocked(o,z,pad)});
 tile.heroes=heroSites(tile,z0);
 if(!mobile&&id===-4&&tile.feature===''){const ctx={id,roadX,roadY,surface:props.surface,rightCut,cliffEdge,reservedScenery,plants:tile.plants,cover:tile.groundcover,rocks:tile.rocks,heroes:tile.heroes};const gallery=planRockfallGallery(props,ctx);if(gallery)tile.rockfallGallery=addRockfallGallery(props,gallery,{...ctx,tint,mult});}
 mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:w.landMat);mesh(tile.road,w.roadMat);mesh(tile.prop,mobile?w.propMat:w.propMatHigh);mesh(tile.sign,mobile?w.signMat:w.signMatHigh);delete tile.ground;delete tile.road;delete tile.prop;delete tile.sign;return tile;}
@@ -1543,7 +1546,7 @@ export class World{
  const coastWater=createCoastalWater(this._roadWetUniforms);this.foamMat=coastWater.surf;this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms,this._roadChipUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this._lowLandDetail=new LowLandDetail();this.landMatLow=this._lowLandDetail.material;this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.propMatHigh=masonryMaterial(this._masonryUniforms,this._photoUniforms,this._houseUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});this.signMatHigh=new THREE.MeshLambertMaterial({map:this.signMapHigh,color:this.signMapHigh?0xffffff:0x315846,side:THREE.DoubleSide});
  this.foliageMat=new THREE.MeshBasicMaterial({map:this.foliageMap,side:THREE.DoubleSide,alphaTest:.43,color:this.foliageMap?0xffffff:0x55684a});this.foliageMat.forceSinglePass=true;
  this._foliageViews=new FoliageViews();this._oliveHero=new OliveHero(this);this._hazelNear=new HazelNear(this);this._groundCover=new GroundCover();this.foliage=[];this.foliageHigh=[];this.foliageLow=[];for(let s=0;s<8;s++){const hi=planeAtlas(s),lo=s<5?planeAtlas(s,2):null;this.foliageHigh.push(hi);this.foliageLow.push(lo);const im=new THREE.InstancedMesh(quality==='low'&&lo?lo:hi,this.foliageMat,s<5?400:1250);im.count=0;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.frustumCulled=false;this.root.add(im);this.foliage.push(im);}
- this.rockHigh=stoneGeometry();this.rockLow=stoneGeometry(0);this.rocks=new THREE.InstancedMesh(quality==='low'?this.rockLow:this.rockHigh,this.propMat,450);this.rocks.count=0;this.rocks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.rocks.frustumCulled=false;this.root.add(this.rocks);
+ this.rockHigh=stoneGeometry();this.rockLow=stoneGeometry(0);this.rockMatHigh=createInlandRockMaterial(this.propMat,this._photoUniforms);this._inlandRockDesktop=inlandRockDesktop();this.rocks=new THREE.InstancedMesh(quality==='low'?this.rockLow:this.rockHigh,this.propMat,450);this.rocks.count=0;this.rocks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.rocks.frustumCulled=false;this.root.add(this.rocks);
  const wg=new THREE.PlaneGeometry(5400,5400);wg.rotateX(-PI/2);
  this.waterGeo=wg;
  // Economy sea: no per-fragment procedural waves, derivative or specular work.
@@ -1785,7 +1788,7 @@ export class World{
  this._roadChipUniforms.uRoadChipMix.value=!mobile&&this._roadChipAttached?1:0;
  for(let s=0;s<this.foliage.length;s++){const m=this.foliage[s];m.geometry=mobile&&this.foliageLow[s]?this.foliageLow[s]:this.foliageHigh[s];m.visible=!mobile||s<5;m.castShadow=!mobile&&s<5;}
  this._foliageViews.sync(this);if(!mobile)this._foliageViews.request(this);this._groundCover.sync(this);
- this.rocks.geometry=mobile?this.rockLow:this.rockHigh;readyWater(this.waterMat,!mobile);this.water.renderOrder=mobile?0:40;this.water.geometry=mobile?this.waterGeoLow:this.waterGeo;this.water.material=mobile?this.waterMatLow:this.waterMat;
+ this.rocks.geometry=mobile?this.rockLow:this.rockHigh;this.rocks.material=!mobile&&this._inlandRockDesktop?this.rockMatHigh:this.propMat;readyWater(this.waterMat,!mobile);this.water.renderOrder=mobile?0:40;this.water.geometry=mobile?this.waterGeoLow:this.waterGeo;this.water.material=mobile?this.waterMatLow:this.waterMat;
  for(const t of [this.roadMap,this.foliageMap,this.signMap])if(t&&t.anisotropy!==(mobile?1:4)){t.anisotropy=mobile?1:4;t.needsUpdate=true;}
  }
  _clearMassif(){
@@ -1923,5 +1926,5 @@ export class World{
  for(const t of this._assetTextures)t.dispose();this._assetTextures.clear();this._photoUniforms.uCoastRock.value=null;this._photoUniforms.uCoastGround.value=null;this._photoUniforms.uCoastCliffAlbedo.value=null;this._photoUniforms.uCoastCliffNormal.value=null;this._photoUniforms.uCoastCliffMix.value=0;this._photoUniforms.uCoastFloorMix.value=0;this._photoUniforms.uCoastSwardMix.value=0;this._photoUniforms.uCoastSwardColor.value=this._photoUniforms.uCoastSwardNormal.value=null;for(const k of ['uCoastForest','uCoastMineral','uCoastForestNormal','uCoastMineralNormal'])this._photoUniforms[k].value=null;this._masonryUniforms.uMasonryMap.value=null;this._masonryUniforms.uMasonryMix.value=0;this._masonryUniforms.uHamletStoneNormal.value=null;this._masonryUniforms.uHamletNormalMix.value=0;this._masonryUniforms.uApronMap.value=null;this._masonryUniforms.uApronMix.value=0;this._houseUniforms.uHousePlaster.value=null;this._houseUniforms.uHouseRoof.value=null;this._houseUniforms.uHouseMix.value=0;this._roadChipUniforms.uRoadChipMap.value=null;this._roadChipUniforms.uRoadChipMix.value=0;this._roadChipAttached=false;
  const geometries=new Set([...this.foliageHigh,...this.foliageLow,this.rockHigh,this.rockLow,this.waterGeo,this.waterGeoLow]);
  this.root.traverse(m=>{if(m.geometry)geometries.add(m.geometry);if(m.isInstancedMesh)m.dispose();});for(const g of geometries)g?.dispose();
- for(const a of [this.landMat,this.landMatLow,this.foamMat,this.roadMatLow,this.roadMatHigh,this.propMat,this.propMatHigh,this.signMat,this.signMatHigh,this.foliageMat,this.waterMat,this.waterMatLow,this.roadMap,this.foliageMap,this.signMap,this.signMapHigh])a?.dispose();this.tiles.clear();}
+ for(const a of [this.landMat,this.landMatLow,this.foamMat,this.roadMatLow,this.roadMatHigh,this.propMat,this.propMatHigh,this.rockMatHigh,this.signMat,this.signMatHigh,this.foliageMat,this.waterMat,this.waterMatLow,this.roadMap,this.foliageMap,this.signMap,this.signMapHigh])a?.dispose();this.tiles.clear();}
 }

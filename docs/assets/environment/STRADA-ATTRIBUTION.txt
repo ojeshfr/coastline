@@ -31,6 +31,12 @@ Coastline integration changes (original Coastline code, NOT a wholesale renderer
     variable bitumen joints instead of harsh rectangular borders.
   - The packed texture file docs/assets/environment/strada-chip.png is used
     unmodified as supplied from upstream.
+  - V179 corrects the chip detail projection to true world XZ metres (the
+    branch's stripe-free atlas UV slice is not physical width). Opposite
+    rational 3-4-5 octave rotations and a seamless centered 5000m repeat
+    wrap reduce aligned texture repetition; inverse rotations preserve
+    the normal directions. Original upstream texture, scales, license,
+    wet/paint response and sampling count remain unchanged.
 
 MIT License
 

@@ -1,3 +1,5 @@
+import {reverseV180Road} from './qa-support/v180-world-pin.mjs';
+import {reverseV178World} from './qa-support/v178-world-pin.mjs';
 import {reverseV174Balcony} from './qa-support/v174-balcony-pin.mjs';
 import {reverseV172Shoulder} from './qa-support/v172-shoulder-pin.mjs';
 import {reverseV171World} from './qa-support/v171-world-pin.mjs';
@@ -24,7 +26,7 @@ const world=lf(readFileSync(worldURL,'utf8')),town=reverseV174Balcony(readFileSy
 let oldTown=remove(town,"\nimport {planScanLamp} from './town-scan-lamps.js';");
 oldTown=remove(oldTown,'      const lampStartVertex=b.p.length/3;\n      const lampSite=planScanLamp(b,peopleWalkRange,lp,id,{roadX,roadSlope,streetTrees:plan.streetTrees,streetLife,branchFurniture});\n');
 oldTown=remove(oldTown,'\n      if(lampSite){(tile.townScanLampSites??=[]).push({...lampSite,vertexStart:lampStartVertex,vertexCount:b.p.length/3-lampStartVertex});}');
-let oldWorld=world,pinWorld=reverseV171World(reverseV172Shoulder(world));for(const a of ["\nimport {TownScanLamps,registerScanLampFallback} from './town-scan-lamps.js';",'if(b===tile.prop&&tile.townScanLampSites)registerScanLampFallback(tile,geo);','this._townScanLamps=new TownScanLamps(this);','this._townScanLamps?.suspend();','this._townScanLamps?.beforeEvict(t);','this._townScanLamps?.sync(z,phase);','this._townScanLamps?.dispose();']){oldWorld=remove(oldWorld,a);pinWorld=remove(pinWorld,a);}
+let oldWorld=world,pinWorld=reverseV171World(reverseV172Shoulder(reverseV178World(reverseV180Road(world))));for(const a of ["\nimport {TownScanLamps,registerScanLampFallback} from './town-scan-lamps.js';",'if(b===tile.prop&&tile.townScanLampSites)registerScanLampFallback(tile,geo);','this._townScanLamps=new TownScanLamps(this);','this._townScanLamps?.suspend();','this._townScanLamps?.beforeEvict(t);','this._townScanLamps?.sync(z,phase);','this._townScanLamps?.dispose();']){oldWorld=remove(oldWorld,a);pinWorld=remove(pinWorld,a);}
 assert.equal(sha(oldTown.replaceAll('\n','\r\n')),'35b3890c9f7e8c21882112ca591aabf2ef9be0d573a525a32633fc409539c60d');
 assert.equal(sha(reverseV164Massif(pinWorld).replaceAll('\n','\r\n')),'7f702aba79d4f14e5f77837428b43c3f670fb5f08c9dea34d04b35b4b94e8621','independent road+greening world excluding lamps');
 let exactV156=reverseV164Massif(pinWorld);for(const a of ["\nimport {buildStonegateDetails} from './stonegate-road-detail.js';","if(bypass)tile.stonegateDetails=buildStonegateDetails(tile,id,mobile,{surface:props.surface,box,tint,mult});\n","import { buildStonegateGreening, appendStonegateGreening } from './stonegate-greening.js';\n","if(bypass&&!mobile)tile.stonegateGreening=buildStonegateGreening(tile,{z0,surface:props.surface,water:WATER,allowed:(o,z,pad)=>!blocked(o,z,pad)});\n"," if(!mobile)appendStonegateGreening(this);\n"])exactV156=remove(exactV156,a);

@@ -6,6 +6,7 @@ import {coastRegion,terraceBreaks} from './coast-regions.js';
 import {MAX_VISIBLE_SUCCESSION} from './succession-pockets.js';
 import {scenicKind} from './offroad-surface.js';
 import {woodlandCorridor} from './woodland-pocket.js';
+import {STONEGATE_COVER_LIMITS} from './stonegate-understory.js';
 const TAU=Math.PI*2,PI=Math.PI,SIZE=192,ROWS=6,POOL=1024;
 export const COVER_WIDTH=768,COVER_HEIGHT=1536;
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -236,7 +237,7 @@ export class GroundCover{
   },undefined,()=>{});}catch{/* no additional plants rendered */}
  }
  sync(w){
-  if(this.ended)return;if(w.quality!=='high'){if(this.mesh){this.mesh.visible=false;this.mesh.count=0;}this.zone=null;this.seen.fill(null);return;}
+  if(this.ended)return;if(w.quality!=='high'){if(this.mesh){this.mesh.visible=false;this.mesh.count=0;}this.zone=null;this.seen.length=10;this.seen.fill(null);return;}
   if(!this.mesh&&this.image){
    this.map=new T.Texture(this.image);this.map.colorSpace=T.SRGBColorSpace;this.map.anisotropy=4;this.map.needsUpdate=true;
    const uniforms=createCoverUniforms();this.material=groundcoverMaterial(this.map,w.foliageMat.color,uniforms);
@@ -254,6 +255,8 @@ export class GroundCover{
    const data=pocket?t?.successionCover?.members:t&&!t.mobile?t.groundcover:null,used=(data?.length||(!pocket&&data?.drifts?.length))?data:null;
    if(this.seen[i]!==used){this.seen[i]=used;changed=true;}
   }
+  // Track the three near Stonegate arrays as well as the original ten.
+  for(let i=0;i<3;i++){const t=w.tiles.get(id+i-1),used=w.stonegatePreview===true&&t&&!t.mobile?t.stonegateUnderstory||null:null;if(this.seen[10+i]!==used){this.seen[10+i]=used;changed=true;}}
   if(!changed)return;
   this.zone=id;m.count=0;
   // Nearest tiles are emitted first; tiny vegetation is not worth rendering
@@ -287,6 +290,17 @@ export class GroundCover{
     if(drift>=MAX_VISIBLE_DRIFT||m.count>=POOL)break drifts;
     this.obj.position.set(x,y,z);this.obj.rotation.set(0,a,0);this.obj.scale.set(width,height,width);this.obj.updateMatrix();
     const i=m.count++;m.setMatrixAt(i,this.obj.matrix);m.geometry.attributes.coverRow.setX(i,slot/ROWS);this.col.setRGB(k,k*.994,k*.98);m.setColorAt(i,this.col);drift++;
+   }
+  }
+  // Stonegate's low meadow detail is lowest priority, near tiles only.
+  // The original 1024-card allocation, all originals and draws stay fixed.
+  let understory=0;
+  stonegate:for(const tileId of [id,id-1,id+1]){
+   const t=w.tiles.get(tileId);if(w.stonegatePreview!==true||!t||t.mobile)continue;
+   for(const [slot,x,y,z,width,height,a,k] of t.stonegateUnderstory||[]){
+    if(understory>=STONEGATE_COVER_LIMITS.visible||m.count>=POOL)break stonegate;
+    this.obj.position.set(x,y,z);this.obj.rotation.set(0,a,0);this.obj.scale.set(width,height,width);this.obj.updateMatrix();
+    const i=m.count++;m.setMatrixAt(i,this.obj.matrix);m.geometry.attributes.coverRow.setX(i,slot/ROWS);this.col.setRGB(k,k*.994,k*.98);m.setColorAt(i,this.col);understory++;
    }
   }
   m.instanceMatrix.needsUpdate=true;m.geometry.attributes.coverRow.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;

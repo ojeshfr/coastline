@@ -36,23 +36,25 @@ assert.equal(STRADA_CHIP_SPEC.flipY,true);
 assert.equal(STRADA_CHIP_SPEC.scaleA,.359);
 assert.deepEqual([...STRADA_CHIP_SPEC.scaleB],[.129,.166]);
 assert.equal(STRADA_CHIP_SPEC.offsetB,.418);
-assert.equal(STRADA_CHIP_SPEC.wrapPeriod*STRADA_CHIP_SPEC.scaleA,359,'wrap period must be exact integer multiple for scaleA');
-assert.equal(STRADA_CHIP_SPEC.wrapPeriod*STRADA_CHIP_SPEC.scaleB[1],166,'wrap period must be exact integer multiple for scaleB.y');
-
-const fract=x=>x-Math.floor(x);
-const wrapDist=(a,b)=>{const d=Math.abs(fract(a)-fract(b));return Math.min(d,1-d);};
-for(const z of [-100000,-1000,-192,-.001,0,.001,192,1000,100000]){
- const u=roadStradaUV(3.5,z);
- assert.ok(u.wrapZ>=0&&u.wrapZ<1000,'wrapZ out of range');
- assert.ok(u.uvA[1]>=0&&u.uvA[1]<359,'bounded float32 uvA.y');
- assert.ok(u.uvB[1]>=.418&&u.uvB[1]<166.418,'bounded float32 uvB.y');
- assert.ok(wrapDist(u.uvA[1],z*.359)<1e-9,'scaleA seam drift at z='+z);
- assert.ok(wrapDist(u.uvB[1],z*.166+.418)<1e-9,'scaleB seam drift at z='+z);
+assert.equal(STRADA_CHIP_SPEC.wrapPeriod,5000);
+assert.deepEqual(STRADA_CHIP_SPEC.rotation,[.8,.6]);
+for(const scale of [.359,.129,.166])for(const c of [.8,.6]){
+ const shift=STRADA_CHIP_SPEC.wrapPeriod*scale*c;
+ assert.ok(Math.abs(shift-Math.round(shift))<1e-10,'non-integral rotated wrap phase');
+}
+const fract=x=>x-Math.floor(x),wrapDist=(a,b)=>{const d=Math.abs(fract(a)-fract(b));return Math.min(d,1-d);};
+for(const z of [-100000,-7500,-2500,-192,-.001,0,.001,192,2500,7500,100000])for(const x of [-100000,-2500,-4,3.5,2500,100000]){
+ const u=roadStradaUV(x,z);
+ assert.ok(u.wrapX>=-2500&&u.wrapX<2500&&u.wrapZ>=-2500&&u.wrapZ<2500,'centered wrap range');
+ assert.ok(u.uvA.every(v=>Math.abs(v)<1257),'bounded float32 uvA');
+ assert.ok(u.uvB.every(v=>Math.abs(v)<583),'bounded float32 uvB');
+ const A=[(.8*x-.6*z)*.359,(.6*x+.8*z)*.359],B=[(.8*x+.6*z)*.129+.418,(-.6*x+.8*z)*.166+.418];
+ for(let i=0;i<2;i++){assert.ok(wrapDist(u.uvA[i],A[i])<1e-9);assert.ok(wrapDist(u.uvB[i],B[i])<1e-9);}
 }
 for(const z of [-240,-48,0,96]){
  const a=roadStradaUV(1.75,z),b=roadStradaUV(1.75,z+48);
- assert.ok(wrapDist(a.uvA[1],b.uvA[1])>.05,'scaleA repeats old 48m atlas phase');
- assert.ok(wrapDist(a.uvB[1],b.uvB[1])>.01,'scaleB repeats old 48m atlas phase');
+ assert.ok(Math.hypot(...a.uvA.map((v,i)=>wrapDist(v,b.uvA[i])))>.05,'scaleA repeats old 48m atlas phase');
+ assert.ok(Math.hypot(...a.uvB.map((v,i)=>wrapDist(v,b.uvB[i])))>.01,'scaleB repeats old 48m atlas phase');
 }
 
 // 3. Channel packing, neutral identity, derivative sign, clamps, and masks.
@@ -69,11 +71,18 @@ assert.deepEqual(off.deriv,[0,0]);
 assert.equal(off.atlasAtten,1);
 assert.deepEqual(off.worldDelta,[0,0,0]);
 
-// Positive R/G derivatives tilt normal along +X / +Z (matches surfaces.py grad() with flipY=true).
-const posR=ref({o:1.75,z:-48,chipA:[.75,.5,.476,.503],chipB:[.75,.5,.476,.503]});
-const posG=ref({o:1.75,z:-48,chipA:[.5,.75,.476,.503],chipB:[.5,.75,.476,.503]});
-assert.ok(posR.deriv[0]>0&&posR.deriv[1]===0&&posR.worldDelta[0]>0,'R derivative sign');
-assert.ok(posG.deriv[1]>0&&posG.deriv[0]===0&&posG.worldDelta[2]>0,'G derivative sign');
+// Source tangents must be transformed by each octave's inverse
+// rotation: positive R/G follow its actual world direction under flipY=true.
+const nearA=[.5,.5,.476,.503];
+const near=(chipA,chipB)=>ref({o:1.75,z:-48,chipA,chipB});
+let a=near([.75,.5,.476,.503],nearA);
+assert.ok(Math.abs(a.deriv[0]-.8*.5*.72*.42)<1e-12&&Math.abs(a.deriv[1]+.6*.5*.72*.42)<1e-12);
+a=near([.5,.75,.476,.503],nearA);
+assert.ok(Math.abs(a.deriv[0]-.6*.5*.72*.42)<1e-12&&Math.abs(a.deriv[1]-.8*.5*.72*.42)<1e-12);
+a=near(nearA,[.75,.5,.476,.503]);
+assert.ok(Math.abs(a.deriv[0]-.8*.5*.38*.42)<1e-12&&Math.abs(a.deriv[1]-.6*.5*.38*.42)<1e-12);
+a=near(nearA,[.5,.75,.476,.503]);
+assert.ok(Math.abs(a.deriv[0]+.6*.5*.38*.42)<1e-12&&Math.abs(a.deriv[1]-.8*.5*.38*.42)<1e-12);
 
 // Extreme channel inputs remain strictly clamped.
 for(const v of [[0,0,0,0],[1,1,1,1]]){
@@ -207,4 +216,4 @@ try{
  for(const w of worlds)if(!w._disposed)w.dispose();
 }
 
-console.log(JSON.stringify({asset:'1024x1024 RGBA PNG',mitAttribution:true,wrapPeriod:1000,scales:[.359,[.129,.166]],singleSampler:true,lowZeroFetch:true,lifecycle:'pass'}));
+console.log(JSON.stringify({asset:'1024x1024 RGBA PNG',mitAttribution:true,wrapPeriod:STRADA_CHIP_SPEC.wrapPeriod,scales:[.359,[.129,.166]],singleSampler:true,lowZeroFetch:true,lifecycle:'pass'}));

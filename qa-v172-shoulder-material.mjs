@@ -1,3 +1,5 @@
+import {reverseV180Road} from './qa-support/v180-world-pin.mjs';
+import {reverseV178World} from './qa-support/v178-world-pin.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
@@ -13,9 +15,10 @@ const exact='c8e540f6040145bc2a2eb83dc5376ac324739b51';
 const oldFile=p=>execFileSync('git',['show',exact+':'+p],{encoding:'utf8',cwd:new URL('.',import.meta.url)});
 const baseWorld=oldFile('docs/world.js'),candidate=fs.readFileSync(new URL('./docs/world.js',import.meta.url),'utf8');
 const beforeWorld=reverseV172Shoulder(candidate.replaceAll('\r\n','\n'));
-const exactV171Hash=createHash('sha256').update(beforeWorld).digest('hex');
+const exactV171=reverseV172Shoulder(reverseV178World(reverseV180Road(candidate)));
+const exactV171Hash=createHash('sha256').update(exactV171).digest('hex');
 assert.equal(exactV171Hash,'ebc63c62c861ec8ac9b98476eb617cf5cee5b85cf0231681981f45fa57d3e5d2','exact V171 recovered by reversing just shoulder hooks');
-const sourcePin=reverseV171World(beforeWorld)===baseWorld.replaceAll('\r\n','\n');
+const sourcePin=reverseV171World(exactV171)===baseWorld.replaceAll('\r\n','\n');
 assert(sourcePin,'exact V168 source recovered by reversing independently verified preceding lanes');
 function importSource(source,file,overrides={},exports=''){
  const url=new URL(file,import.meta.url);
