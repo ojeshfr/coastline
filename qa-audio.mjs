@@ -303,11 +303,20 @@ check(full.status().reason.includes('approx 6-cyl'));
 eq(full.context,null,'no autoplay context');
 check(await full.enable());
 eq(MockContext.created,ctxBefore+1,'single AudioContext created');
-eq(full.status().approxSynthLoaded,3);
+eq(full.status().approxSynthLoaded,3);eq(full.status().genericEngineLoaded,12);
 full.setDriving(true);
-// Unapproved gt car stays silent even with allowApproxSynth: true.
-full.update({...steady,carId:'gt',transmission:{rpm:6000,idleRpm:780,redline:7000},weather:{rain:0}},.05);
-eq(full.voices.size,0);eq(full.synthVoices.size,0);eq(full.status().approxSynthActive,false);
+// Distinct original engines are audible at idle and load; no recording is implied.
+const genBuffers=full.synthBuffers.size;
+for(const id of ['gt','sedan','suv']){
+ full.update({...steady,carId:id,transmission:{rpm:900,idleRpm:780,redline:7000},weather:{rain:0}},.05);
+ eq(full.voices.size,0);check(full.status().genericEngineActive&&full.status().genericEngineVoiceCount>=1);
+ check([...full.synthVoices.keys()].every(k=>k.startsWith('generic-'+id+'-')),'car switch leaked generic voice');
+ full.update({...steady,carId:id,transmission:{rpm:5400,idleRpm:780,redline:7000},weather:{rain:0}},.05);
+ check(full.status().genericEngineVoiceCount>=1&&full.status().genericEngineVoiceCount<=2,'bounded generic active voices');
+ eq(full.status().approxSynthActive,false);eq(full.synthBuffers.size,genBuffers,'no per-frame PCM allocation');
+}
+full.update({...steady,carId:'unknown',transmission:{rpm:1500},weather:{rain:0}},.05);
+eq(full.voices.size,0);eq(full.synthVoices.size,0);eq(full.status().genericEngineActive,false);
 // Apex at 1500 rpm: pure recorded, zero synth.
 full.update({...steady,carId:'apex',transmission:{rpm:1500,idleRpm:900,redline:8400},weather:{rain:0}},.05);
 eq(full.voices.size,2);eq(full.synthVoices.size,0);eq(full.status().approxSynthActive,false);
@@ -330,4 +339,9 @@ full.setHidden(true);eq(full.voices.size,0);eq(full.synthVoices.size,0);eq(full.
 full.setHidden(false);check(full.status().needsGesture);
 eq(MockContext.created,ctxBefore+1,'no extra AudioContext on pause/hide');
 full.dispose();
+// Original nonmusical effects remain available when every recording is missing.
+const synthOnly=new CarAudio({...opts,bank:{engines:{},tyre:null,rain:null},allowApproxSynth:true,Context:FullMockContext,fetcher:async()=>{throw Error('recording requests are not needed');}});
+check(synthOnly.status().available);eq(synthOnly.context,null);check(await synthOnly.enable());eq(synthOnly.status().loaded,0);eq(synthOnly.status().genericEngineLoaded,12);
+synthOnly.setDriving(true);synthOnly.update({...steady,carId:'gt',transmission:{rpm:1000,idleRpm:780,redline:7000},weather:{rain:0}},.05);
+check(synthOnly.status().genericEngineVoiceCount>0);synthOnly.disable();eq(synthOnly.status().genericEngineVoiceCount,0);eq(synthOnly.status().genericEngineActive,false);synthOnly.dispose();
 console.log('PASS',assertions,'assertions; mock audio API plus packaged WAV/MP3 header/hash/crossfade and gated Strada 6S PCM checks; no audio played.');

@@ -10,6 +10,7 @@
  */
 import {AUDIO_BANK} from './audio-assets.js';
 import {SYNTH_FALLBACK_META,SYNTH_ANCHORS,buildApproxSixCylBuffers,approxSynthWeights} from './engine-synth-fallback.js';
+import {GENERIC_ENGINE_SFX_META,hasGenericEngine,buildGenericEngineBuffers,genericEngineWeights} from './generic-engine-sfx.js';
 const cap=(v,a,b)=>Math.min(b,Math.max(a,v));
 const num=(v,f=0)=>Number.isFinite(v)?v:f;
 const unit=v=>cap(num(v),0,1);
@@ -149,11 +150,12 @@ export class CarAudio {
     this.bank=validateAudioBank(bank);this.fetcher=fetcher;this.Context=Context;this.subtle=subtle;this.baseURL=baseURL;this.onChange=onChange;
     this.allowApproxSynth=allowApproxSynth===true;
     this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.synthBuffers=new Map();this.synthVoices=new Map();
-    this.failed=new Set();this.volume=.56;this.approxSynthActive=false;
+    this.failed=new Set();this.volume=.56;this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
     this.enabled=false;this.driving=false;this.hidden=false;this.loading=false;this.disposed=false;this.epoch=0;this.carId='default';this.frame=0;
     this.reason=this._idleReason();
   }
   _idleReason(){
+    if(this.allowApproxSynth)return 'Original synthesized engines, approx 6-cyl SFX, and available licensed recordings';
     if(!this.bank.count)return 'No verified recordings packaged';
     if(this.bank.rain&&this.bank.count===1)return 'Rain recording only · heard while driving in rain';
     if(this.bank.engines?.apex?.length){
@@ -163,45 +165,50 @@ export class CarAudio {
     }
     return 'Enable recorded effects';
   }
-  status(){return Object.freeze({available:this.bank.count>0,enabled:this.enabled,loading:this.loading,driving:this.driving,
+  status(){return Object.freeze({available:this.bank.count>0||this.allowApproxSynth,enabled:this.enabled,loading:this.loading,driving:this.driving,
     hidden:this.hidden,loaded:this.buffers.size,failed:this.failed.size,volume:this.volume,
-    approxSynthEnabled:this.allowApproxSynth,approxSynthLoaded:this.synthBuffers.size,approxSynthActive:this.approxSynthActive,
+    approxSynthEnabled:this.allowApproxSynth,approxSynthLoaded:SYNTH_ANCHORS.filter(a=>this.synthBuffers.has(a.id)).length,approxSynthActive:this.approxSynthActive,
+    genericEngineLoaded:[...this.synthBuffers.keys()].filter(k=>k.startsWith('generic-')).length,genericEngineActive:this.genericEngineActive,genericEngineVoiceCount:this.genericEngineVoiceCount,genericEngineDescription:this.allowApproxSynth?GENERIC_ENGINE_SFX_META.description:null,
     approxSynthLicense:this.allowApproxSynth?SYNTH_FALLBACK_META.license:null,
     needsGesture:!!this.enabled&&this.context?.state!=='running',reason:this.reason});}
   _notify(){try{this.onChange(this.status());}catch{}}
   async enable(){
     if(this.disposed)return false;
-    if(!this.bank.count){this.reason='No verified recordings packaged';this._notify();return false;}
+    if(!this.bank.count&&!this.allowApproxSynth){this.reason='No verified recordings packaged';this._notify();return false;}
     if(this.loading)return this.pending;
-    if(!this.Context||!this.fetcher||!this.subtle?.digest){this.reason='Recorded effects unavailable in this browser';this._notify();return false;}
+    if(!this.Context||(!this.allowApproxSynth&&(!this.fetcher||!this.subtle?.digest))){this.reason='Sound effects unavailable in this browser';this._notify();return false;}
     try{
       if(!this.context){this.context=new this.Context({latencyHint:'interactive'});this.master=this.context.createGain();
         gainInstant(this.master.gain,0,this.context.currentTime);this.master.connect(this.context.destination);}
       // Resume invoked synchronously from the explicit enable/resume gesture.
       const resume=this.context.state==='running'?Promise.resolve():this.context.resume();
-      this.loading=true;const token=++this.epoch;this.reason='Loading recorded effects…';this._notify();
+      this.loading=true;const token=++this.epoch;this.reason='Loading sound effects…';this._notify();
       this.abort=new AbortController();
       this.pending=(async()=>{
         try{
           await resume;
           if(this.disposed||token!==this.epoch)return false;
+          if(this.allowApproxSynth&&this.context.state==='running'&&typeof this.context.createBuffer==='function'){
+            if(![...this.synthBuffers.keys()].some(k=>k.startsWith('generic-'))){try{for(const [id,clip] of buildGenericEngineBuffers(this.context))this.synthBuffers.set(id,clip);}catch{}}
+            if(!SYNTH_ANCHORS.some(a=>this.synthBuffers.has(a.id))){try{for(const [id,clip] of buildApproxSixCylBuffers(this.context))this.synthBuffers.set(id,clip);}catch{}}
+            // Start original engine effects after the browser unlocks audio,
+            // while the licensed rain/tyre/flat-six files load.
+            if(this.synthBuffers.size){this.enabled=true;this.reason='Synthesized engine effects ready; loading recordings';this._syncMaster();this._notify();}
+          }
           const clips=new Map();
           for(const list of Object.values(this.bank.engines))for(const c of list)clips.set(c.path,c);
           for(const c of [this.bank.tyre,this.bank.wind,this.bank.rain])if(c)clips.set(c.path,c);
           // Small serial groups avoid unbounded parallel decode/memory pressure.
-          const pile=Array.from(clips.values()).filter(c=>!this.buffers.has(c.path));
+          const pile=this.fetcher&&this.subtle?.digest?Array.from(clips.values()).filter(c=>!this.buffers.has(c.path)):[];
           for(let i=0;i<pile.length;i+=3){
             if(this.disposed||token!==this.epoch)return false;
             await Promise.all(pile.slice(i,i+3).map(c=>this._load(c,token,this.abort.signal)));
           }
           if(this.disposed||token!==this.epoch)return false;
-          if(this.allowApproxSynth&&this.buffers.size>0&&this.context.state==='running'&&!this.synthBuffers.size&&typeof this.context.createBuffer==='function'){
-            try{this.synthBuffers=buildApproxSixCylBuffers(this.context);}catch{this.synthBuffers=new Map();}
-          }
-          this.enabled=this.buffers.size>0&&this.context.state==='running';
-          this.reason=this.enabled?(this.failed.size?'Some recordings unavailable':
-            (this.allowApproxSynth&&this.synthBuffers.size>0?'Recorded effects ready · Vela R uses approx 6-cyl SFX above 3k RPM':'Recorded effects ready')):
-            this.buffers.size?'Tap Enable sound to unlock audio':'No recording could be verified or decoded';
+          this.enabled=(this.buffers.size>0||this.synthBuffers.size>0)&&this.context.state==='running';
+          this.reason=this.enabled?(this.synthBuffers.size>0?'Original synthesized engines ready'+(this.buffers.size?'; licensed recordings available':'; recordings unavailable'):(this.failed.size?'Some recordings unavailable':'Recorded effects ready')):
+            this.buffers.size||this.synthBuffers.size?'Tap Enable sound to unlock audio':'No sound effect could be prepared';
+          this._syncMaster();
           return this.enabled;
         }catch{
           if(!this.disposed&&token===this.epoch){this.enabled=false;this.reason='Tap Enable sound to retry';}return false;
@@ -251,7 +258,7 @@ export class CarAudio {
   setHidden(hidden){
     const next=!!hidden;if(next===this.hidden)return;
     this.hidden=next;if(next){this._stopVoices();this._syncMaster();try{Promise.resolve(this.context?.suspend?.()).catch(()=>{});}catch{}}
-    else if(this.enabled){this.reason=this.context?.state==='running'?'Recorded effects ready':'Tap Resume sound to unlock audio';this._notify();}
+    else if(this.enabled){this.reason=this.context?.state==='running'?(this.synthBuffers.size?'Engine sound ready':'Recorded effects ready'):'Tap Resume sound to unlock audio';this._notify();}
   }
   /** Call directly from a trusted resume / Drive button; no autoplay retry loop. */
   async resumeFromGesture(){
@@ -261,13 +268,13 @@ export class CarAudio {
   }
   disable(){
     this.epoch++;this.abort?.abort();this.abort=null;this.loading=false;this.pending=null;this.enabled=false;
-    this._stopVoices();this._syncMaster();this.reason=this.bank.count?'Recorded effects muted':'No verified recordings packaged';this._notify();
+    this._stopVoices();this._syncMaster();this.reason=this.bank.count||this.allowApproxSynth?'Sound effects muted':'No verified recordings packaged';this._notify();
   }
   _stopVoices(){
     for(const v of this.voices.values()){gainInstant(v.gain.gain,0,this.context?.currentTime||0);stop(v.source);disconnect(v.source);disconnect(v.gain);}
     this.voices.clear();
     for(const v of this.synthVoices.values()){gainInstant(v.gain.gain,0,this.context?.currentTime||0);stop(v.source);disconnect(v.source);disconnect(v.gain);}
-    this.synthVoices.clear();this.approxSynthActive=false;
+    this.synthVoices.clear();this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
   }
   _voice(c){
     if(!c||!this.buffers.has(c.path))return null;
@@ -301,7 +308,7 @@ export class CarAudio {
   _voiceLevel(path,v,level,rate,now,tc=.045){this._releaseVoiceMap(this.voices,path,v,level,rate,now,tc);}
   update(state={},dt=1/60){
     if(this.disposed||!this.context||!this.enabled||!this.driving||this.hidden||this.context.state!=='running')return;
-    this.frame+=cap(num(dt,1/60),0,.12);const id=own(this.bank.engines,state.carId)?state.carId:'default';
+    this.frame+=cap(num(dt,1/60),0,.12);const id=own(this.bank.engines,state.carId)||(this.allowApproxSynth&&hasGenericEngine(state.carId))?state.carId:'default';
     if(id!==this.carId){this.carId=id;this._stopVoices();this.frame=.05;}
     if(this.frame<.033&&(this.voices.size||this.synthVoices.size))return;this.frame=0;
     this._syncMaster();const now=this.context.currentTime;
@@ -313,24 +320,20 @@ export class CarAudio {
       if(w&&effects.engine>0)v=v||this._voice(c);
       this._voiceLevel(c.path,v,w?effects.engine*w.weight:0,w?.rate,now,.045);
     }
-    // Optional, separately gated MIT Strada 6S approximate high-RPM fallback.
-    // Preserves silence for unapproved cars and stays at 0 inside verified
-    // recorded RPM anchors.
-    const synthAllowed=this.allowApproxSynth&&this.synthBuffers.size>0&&SYNTH_FALLBACK_META.allowedCars.includes(id);
-    if(synthAllowed){
-      const recCov=recordedEngineCoverage(anchors,effects.rpm);
-      const sWeights=effects.engine>0?approxSynthWeights(effects.rpm,SYNTH_ANCHORS,recCov):[];
-      const byId=new Map(sWeights.map(w=>[w.id,w]));
-      this.approxSynthActive=sWeights.length>0;
-      for(const anchor of SYNTH_ANCHORS){
-        const w=byId.get(anchor.id);let v=this.synthVoices.get(anchor.id);
-        if(w&&effects.engine>0)v=v||this._synthVoice(anchor.id);
-        this._releaseVoiceMap(this.synthVoices,anchor.id,v,w?effects.engine*w.weight:0,w?.rate,now,.045);
-      }
-    }else{
-      this.approxSynthActive=false;
-      for(const [k,v] of this.synthVoices)this._releaseVoiceMap(this.synthVoices,k,v,0,undefined,now,.045);
+    // Original fictional engines use bounded baked loops. Recorded flat-six
+    // remains authoritative inside its verified RPM anchors.
+    const flatSix=this.allowApproxSynth&&SYNTH_FALLBACK_META.allowedCars.includes(id);
+    const generic=this.allowApproxSynth&&hasGenericEngine(id)&&anchors.length===0;
+    const sWeights=effects.engine>0?(generic?genericEngineWeights(id,effects.rpm):flatSix?approxSynthWeights(effects.rpm,SYNTH_ANCHORS,recordedEngineCoverage(anchors,effects.rpm)):[]):[];
+    const byId=new Map(sWeights.filter(w=>this.synthBuffers.has(w.id)).map(w=>[w.id,w]));
+    this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
+    for(const [key,w] of byId){
+      const level=effects.engine*w.weight;
+      if(level<=.0001)continue;const v=this.synthVoices.get(key)||this._synthVoice(key);
+      if(!v)continue;this._releaseVoiceMap(this.synthVoices,key,v,level,w.rate,now,.045);
+      if(generic){this.genericEngineActive=true;this.genericEngineVoiceCount++;}else if(flatSix)this.approxSynthActive=true;
     }
+    for(const [key,v] of this.synthVoices)if(!byId.has(key)||effects.engine*byId.get(key).weight<=.0001)this._releaseVoiceMap(this.synthVoices,key,v,0,undefined,now,.045);
     for(const [name,c] of [['tyre',this.bank.tyre],['wind',this.bank.wind],['rain',this.bank.rain]]){
       if(!c)continue;const level=effects[name]*c.trimGain;let v=this.voices.get(c.path);
       if(level>.0001)v=v||this._voice(c);
