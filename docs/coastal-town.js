@@ -104,6 +104,17 @@ export const TOWN_STREET_LIFE_LIMITS = Object.freeze({
   minBranchCorridorClear: 4.28
 });
 
+// Per-chunk bounded budgets for V90 architectural facade depth pass.
+export const TOWN_FACADE_DEPTH_LIMITS = Object.freeze({
+  maxIncrementalTrianglesTotal: 14000,
+  maxIncrementalTrianglesPerChunk: 6000,
+  minLouveredWindowsTotal: 40,
+  minShopDisplaysTotal: 15,
+  minGableVentsTotal: 12,
+  minBalconyCorbelsTotal: 20,
+  minAwningBracketsTotal: 20
+});
+
 // Bounded pedestrian doorstep-access limits connecting real building entrances
 // to the existing service-street sidewalk or main C1 promenade.
 const BRANCH_CURB_WIDTH = 0.28;
@@ -432,7 +443,304 @@ function addFlowerBox(bx, faceX, dir, y, z, terra, leaf, petal, hasPetal) {
   if (hasPetal) bx(faceX + dir * 0.25, y + 0.27, z, 0.14, 0.10, 0.22, petal);
 }
 
-function addHighBuilding(b, s, { box, tint, mult, h2 }) {
+// Outward-facing local-space quads (2 tris each, zero buried back faces).
+function wallQuad(b, p, fx, dir, y0, y1, z0, z1, col, tag = null) {
+  const uv = tag === 5 ? { plane: 'zy', scale: 1, tag: 5 }
+    : tag === 3 ? { plane: 'zy', scale: 1, tag: 3 }
+    : tag === true ? 'zy' : null;
+  if (dir < 0) b.face(p(fx, y0, z0), p(fx, y0, z1), p(fx, y1, z1), p(fx, y1, z0), col, uv);
+  else b.face(p(fx, y0, z1), p(fx, y0, z0), p(fx, y1, z0), p(fx, y1, z1), col, uv);
+}
+function sideQuad(b, p, fz, dirZ, y0, y1, x0, x1, col, tag = null) {
+  const uv = tag === 5 ? { plane: 'xy', scale: 1, tag: 5 }
+    : tag === 3 ? { plane: 'xy', scale: 1, tag: 3 }
+    : tag === true ? 'xy' : null;
+  if (dirZ > 0) b.face(p(x0, y0, fz), p(x1, y0, fz), p(x1, y1, fz), p(x0, y1, fz), col, uv);
+  else b.face(p(x1, y0, fz), p(x0, y0, fz), p(x0, y1, fz), p(x1, y1, fz), col, uv);
+}
+
+// Slim angled wrought-iron struts supporting sloped canvas awnings.
+function addAwningBrackets(b, p, faceX, dir, ay0, z0, z1, proj, drop, iron) {
+  const xWall = faceX + dir * 0.04;
+  const xOut = faceX + dir * (proj * 0.78);
+  const yTop = ay0 - drop * 0.78 - 0.02;
+  const yBot = ay0 - drop - 0.34;
+  const halfT = 0.022;
+  for (const bz of [z0 + 0.09, z1 - 0.09]) {
+    if (dir < 0) {
+      b.face(p(xWall, yBot, bz - halfT), p(xOut, yTop, bz - halfT), p(xOut, yTop + 0.042, bz - halfT), p(xWall, yBot + 0.042, bz - halfT), iron);
+      b.face(p(xOut, yTop, bz + halfT), p(xWall, yBot, bz + halfT), p(xWall, yBot + 0.042, bz + halfT), p(xOut, yTop + 0.042, bz + halfT), iron);
+    } else {
+      b.face(p(xOut, yTop, bz - halfT), p(xWall, yBot, bz - halfT), p(xWall, yBot + 0.042, bz - halfT), p(xOut, yTop + 0.042, bz - halfT), iron);
+      b.face(p(xWall, yBot, bz + halfT), p(xOut, yTop, bz + halfT), p(xOut, yTop + 0.042, bz + halfT), p(xWall, yBot + 0.042, bz + halfT), iron);
+    }
+  }
+}
+
+// Three tapered carved stone corbels grounding a projecting balcony slab (24 tris/balcony).
+function addBalconyCorbels(b, p, faceX, dir, slabBottomY, wz, bw, bd, stone, mult) {
+  const darkStone = mult(stone, 0.76);
+  const midStone = mult(stone, 0.88);
+  const x0 = faceX + dir * 0.01;
+  const x1 = faceX + dir * (bd * 0.80);
+  const yTop = slabBottomY;
+  const yBot = slabBottomY - 0.44;
+  const halfW = 0.105;
+  for (const cz of [wz - bw * 0.36, wz, wz + bw * 0.36]) {
+    // Front lip face
+    wallQuad(b, p, x1, dir, yTop - 0.14, yTop, cz - halfW, cz + halfW, midStone, true);
+    // Side cheek faces + sloped soffit
+    if (dir < 0) {
+      b.face(p(x0, yBot, cz - halfW), p(x1, yTop - 0.14, cz - halfW), p(x1, yTop, cz - halfW), p(x0, yTop, cz - halfW), stone, 'xy');
+      b.face(p(x1, yTop - 0.14, cz + halfW), p(x0, yBot, cz + halfW), p(x0, yTop, cz + halfW), p(x1, yTop, cz + halfW), stone, 'xy');
+      b.face(p(x0, yBot, cz + halfW), p(x1, yTop - 0.14, cz + halfW), p(x1, yTop - 0.14, cz - halfW), p(x0, yBot, cz - halfW), darkStone, 'xz');
+    } else {
+      b.face(p(x1, yTop - 0.14, cz - halfW), p(x0, yBot, cz - halfW), p(x0, yTop, cz - halfW), p(x1, yTop, cz - halfW), stone, 'xy');
+      b.face(p(x0, yBot, cz + halfW), p(x1, yTop - 0.14, cz + halfW), p(x1, yTop, cz + halfW), p(x0, yTop, cz + halfW), stone, 'xy');
+      b.face(p(x1, yTop - 0.14, cz + halfW), p(x0, yBot, cz + halfW), p(x0, yBot, cz - halfW), p(x1, yTop - 0.14, cz - halfW), darkStone, 'xz');
+    }
+  }
+}
+
+// Restrained horizontal louver slats on selected visible shutter leaves (4 slats/leaf).
+function addShutterLouvers(b, p, faceX, dir, wcy, wz, ww, wh, shutter, mult) {
+  const slatCol = mult(shutter, 0.72);
+  const fx = faceX + dir * 0.142;
+  const slatCount = 4;
+  for (const side of [-1, 1]) {
+    const sz = wz + side * (ww * 0.5 + 0.24);
+    for (let k = 0; k < slatCount; k++) {
+      const sy = mix(wcy - wh * 0.36, wcy + wh * 0.36, k / (slatCount - 1));
+      wallQuad(b, p, fx, dir, sy - 0.045, sy + 0.025, sz - 0.115, sz + 0.115, slatCol);
+    }
+  }
+}
+
+// Opaque layered interior display for ground-floor shopfront windows.
+// shopType: 0 = cafe/pasticceria, 1 = grocer/alimentari, 2 = workshop/bottega.
+function addShopDisplayBay(b, p, faceX, dir, yFloor, bayY, bayH, bz, bayW, shopType, isLit, { wood, trim, brass, darkRecess, tint, mult }) {
+  const z0 = bz - bayW * 0.5;
+  const z1 = bz + bayW * 0.5;
+  const bulkTop = yFloor + 0.61;
+  const winBot = bulkTop + 0.02;
+  const winTop = yFloor + bayH - 0.09;
+  const winH = Math.max(0.8, winTop - winBot);
+  const winZ0 = z0 + 0.05;
+  const winZ1 = z1 - 0.05;
+  const wz = (winZ0 + winZ1) * 0.5;
+  const spanW = winZ1 - winZ0;
+
+  // Bulkhead recessed timber panel relief below the window sill.
+  const bulkCol = mult(wood, 0.86);
+  const bulkInset = mult(wood, 0.64);
+  wallQuad(b, p, faceX + dir * 0.096, dir, yFloor + 0.06, bulkTop, z0 + 0.01, z1 - 0.01, bulkCol);
+  wallQuad(b, p, faceX + dir * 0.108, dir, yFloor + 0.14, bulkTop - 0.08, z0 + 0.12, z1 - 0.12, bulkInset);
+
+  // Dark recess backing + warm tag-5 lit backdrop (when lit) behind opaque merchandise.
+  const litBackdrop = shopType === 0 ? tint(0x8d7253) : shopType === 1 ? tint(0x7c7154) : tint(0x6e716c);
+  const dimBackdrop = shopType === 0 ? tint(0x3a3531) : shopType === 1 ? tint(0x343832) : tint(0x33383a);
+  wallQuad(b, p, faceX + dir * 0.022, dir, winBot, winTop, z0, z1, darkRecess);
+  wallQuad(b, p, faceX + dir * 0.032, dir, winBot + 0.03, winTop - 0.03, winZ0, winZ1, isLit ? litBackdrop : dimBackdrop, isLit ? 5 : null);
+
+  if (shopType === 0) {
+    // Cafe / Pasticceria: wainscot counter, lower linen curtain, pastry/bottle shelf, top valance.
+    const cream = mult(trim, 0.92);
+    const espresso = mult(wood, 0.58);
+    const bottleA = tint(0x6b4730);
+    const bottleB = tint(0x4b5c49);
+    const midY = winBot + winH * 0.44;
+    wallQuad(b, p, faceX + dir * 0.046, dir, winBot + 0.03, winBot + 0.30, winZ0 + 0.02, winZ1 - 0.02, espresso);
+    wallQuad(b, p, faceX + dir * 0.046, dir, winBot + 0.30, midY, winZ0 + 0.04, winZ1 - 0.04, cream);
+    // Upper display shelf & restrained ceramic/bottle silhouettes
+    const shelfY = winBot + winH * 0.64;
+    wallQuad(b, p, faceX + dir * 0.056, dir, shelfY - 0.04, shelfY + 0.02, winZ0 + 0.05, winZ1 - 0.05, mult(wood, 0.80));
+    wallQuad(b, p, faceX + dir * 0.058, dir, shelfY + 0.02, shelfY + 0.24, wz - spanW * 0.30, wz - spanW * 0.16, bottleA);
+    wallQuad(b, p, faceX + dir * 0.058, dir, shelfY + 0.02, shelfY + 0.19, wz - spanW * 0.04, wz + spanW * 0.09, brass);
+    wallQuad(b, p, faceX + dir * 0.058, dir, shelfY + 0.02, shelfY + 0.26, wz + spanW * 0.18, wz + spanW * 0.31, bottleB);
+    // Subtle dark upper valance strip
+    wallQuad(b, p, faceX + dir * 0.056, dir, winTop - 0.18, winTop - 0.03, winZ0 + 0.02, winZ1 - 0.02, mult(wood, 0.66));
+  } else if (shopType === 1) {
+    // Grocer / Alimentari: crate counter, muted produce/olive blocks, two shelf rows.
+    const crateCol = mult(wood, 0.90);
+    const olive = tint(0x526342);
+    const terra = tint(0x9a5d42);
+    const ochre = tint(0xb08b4c);
+    wallQuad(b, p, faceX + dir * 0.046, dir, winBot + 0.03, winBot + 0.34, winZ0 + 0.03, winZ1 - 0.03, crateCol);
+    wallQuad(b, p, faceX + dir * 0.056, dir, winBot + 0.34, winBot + 0.54, winZ0 + 0.08, wz - 0.04, olive);
+    wallQuad(b, p, faceX + dir * 0.056, dir, winBot + 0.34, winBot + 0.52, wz + 0.04, winZ1 - 0.08, terra);
+    // Two slender shelf bars with jars/tins
+    const s1Y = winBot + winH * 0.48;
+    const s2Y = winBot + winH * 0.72;
+    wallQuad(b, p, faceX + dir * 0.046, dir, s1Y - 0.035, s1Y + 0.015, winZ0 + 0.05, winZ1 - 0.05, mult(wood, 0.72));
+    wallQuad(b, p, faceX + dir * 0.046, dir, s2Y - 0.035, s2Y + 0.015, winZ0 + 0.05, winZ1 - 0.05, mult(wood, 0.72));
+    wallQuad(b, p, faceX + dir * 0.058, dir, s1Y + 0.015, s1Y + 0.21, wz - spanW * 0.32, wz - spanW * 0.14, ochre);
+    wallQuad(b, p, faceX + dir * 0.058, dir, s1Y + 0.015, s1Y + 0.23, wz + spanW * 0.10, wz + spanW * 0.28, olive);
+    wallQuad(b, p, faceX + dir * 0.058, dir, s2Y + 0.015, s2Y + 0.20, wz - spanW * 0.26, wz - spanW * 0.08, terra);
+    wallQuad(b, p, faceX + dir * 0.058, dir, s2Y + 0.015, s2Y + 0.19, wz + spanW * 0.14, wz + spanW * 0.30, ochre);
+  } else {
+    // Workshop / Bottega: dark workbench, hanging frame/tool panels, muted vessel shelf.
+    const bench = mult(wood, 0.60);
+    const board = tint(0x474f4c);
+    const clay = tint(0x8e6f56);
+    const slate = tint(0x526167);
+    wallQuad(b, p, faceX + dir * 0.046, dir, winBot + 0.03, winBot + 0.42, winZ0 + 0.03, winZ1 - 0.03, bench);
+    // Two framed tool/print panels silhouetted against the softly lit wall
+    const pBot = winBot + winH * 0.46;
+    const pTop = winTop - 0.20;
+    wallQuad(b, p, faceX + dir * 0.048, dir, pBot, pTop, wz - spanW * 0.34, wz - spanW * 0.08, board);
+    wallQuad(b, p, faceX + dir * 0.048, dir, pBot + 0.08, pTop - 0.04, wz + spanW * 0.08, wz + spanW * 0.34, slate);
+    wallQuad(b, p, faceX + dir * 0.058, dir, winBot + 0.42, winBot + 0.64, wz - spanW * 0.18, wz - spanW * 0.02, clay);
+    wallQuad(b, p, faceX + dir * 0.058, dir, winBot + 0.42, winBot + 0.60, wz + spanW * 0.12, wz + spanW * 0.28, mult(wood, 0.85));
+  }
+
+  // Crisp exterior timber mullions & transom rail in front of interior layers.
+  const mulCol = mult(wood, 0.72);
+  wallQuad(b, p, faceX + dir * 0.074, dir, winBot, winTop, wz - 0.035, wz + 0.035, mulCol);
+  const transomY = winTop - winH * 0.28;
+  wallQuad(b, p, faceX + dir * 0.076, dir, transomY - 0.03, transomY + 0.03, winZ0, winZ1, mulCol);
+  if (shopType === 2 && spanW > 1.35) {
+    const lowRailY = winBot + winH * 0.36;
+    wallQuad(b, p, faceX + dir * 0.076, dir, lowRailY - 0.025, lowRailY + 0.025, winZ0, winZ1, mulCol);
+  }
+}
+
+// Recessed door framing, raised timber panels & stone lintel hood (door anchor unchanged).
+function addDoorPanelsAndLintel(b, p, faceX, dir, yFloor, doorZ, dw, doorH, outerDoorOffset, trim, stone, wood, mult) {
+  const panelCol = mult(wood, 0.70);
+  const pFx = faceX + dir * (outerDoorOffset + 0.014);
+  // Lower and upper recessed-look timber panels
+  wallQuad(b, p, pFx, dir, yFloor + 0.24, yFloor + doorH * 0.42, doorZ - dw * 0.30, doorZ + dw * 0.30, panelCol);
+  wallQuad(b, p, pFx, dir, yFloor + doorH * 0.50, yFloor + doorH * 0.88, doorZ - dw * 0.30, doorZ + dw * 0.30, panelCol);
+  // Subtle recessed jamb shadow cheeks
+  const jambCol = mult(stone, 0.68);
+  const jIn = faceX + dir * 0.008;
+  const jOut = faceX + dir * outerDoorOffset;
+  for (const sgn of [-1, 1]) {
+    const jz = doorZ + sgn * (dw * 0.5 + 0.015);
+    if (sgn * dir < 0) {
+      b.face(p(jIn, yFloor + 0.16, jz), p(jOut, yFloor + 0.16, jz), p(jOut, yFloor + doorH + 0.04, jz), p(jIn, yFloor + doorH + 0.04, jz), jambCol);
+    } else {
+      b.face(p(jOut, yFloor + 0.16, jz), p(jIn, yFloor + 0.16, jz), p(jIn, yFloor + doorH + 0.04, jz), p(jOut, yFloor + doorH + 0.04, jz), jambCol);
+    }
+  }
+  // Stone lintel drip cap above the door opening
+  wallQuad(b, p, faceX + dir * (outerDoorOffset + 0.042), dir, yFloor + doorH + 0.28, yFloor + doorH + 0.42, doorZ - dw * 0.62, doorZ + dw * 0.62, trim, true);
+}
+
+// Break up oversized uphill stone foundations with a rusticated course & cellar vent.
+function addPlinthVentAndCourse(b, p, s, stone, darkRecess, iron, mult) {
+  const plinthH = Math.max(0.45, s.yFloor - s.yBase + 0.18);
+  if (plinthH < 1.15) return 0;
+  const pw = s.w * 0.5 + 0.22;
+  const pd = s.d * 0.5 + 0.22;
+  const courseY = s.yBase + plinthH * 0.54;
+  const courseCol = mult(stone, 0.78);
+  // Subtle horizontal mortar/shadow course on road-facing front & both side faces.
+  wallQuad(b, p, -pw - 0.014, -1, courseY - 0.04, courseY + 0.04, -pd, pd, courseCol);
+  sideQuad(b, p, pd + 0.014, 1, courseY - 0.04, courseY + 0.04, -pw, pw, courseCol);
+  sideQuad(b, p, -pd - 0.014, -1, courseY - 0.04, courseY + 0.04, -pw, pw, courseCol);
+  if (plinthH < 1.35) return 0;
+
+  let vents = 0;
+  const ventY0 = s.yBase + plinthH * 0.42;
+  const ventY1 = Math.min(s.yFloor - 0.18, ventY0 + 0.52);
+  if (ventY1 - ventY0 >= 0.30) {
+    // Front cellar vent (offset away from front door anchor)
+    const vz = s.d * 0.24;
+    wallQuad(b, p, -pw - 0.018, -1, ventY0, ventY1, vz - 0.44, vz + 0.44, darkRecess);
+    wallQuad(b, p, -pw - 0.028, -1, ventY0, ventY1, vz - 0.15, vz - 0.11, iron);
+    wallQuad(b, p, -pw - 0.028, -1, ventY0, ventY1, vz + 0.11, vz + 0.15, iron);
+    wallQuad(b, p, -pw - 0.032, -1, ventY1, ventY1 + 0.09, vz - 0.52, vz + 0.52, mult(stone, 1.06), true);
+    vents++;
+    // Approaching south side cellar vent
+    const vx = -s.w * 0.12;
+    sideQuad(b, p, pd + 0.018, 1, ventY0, ventY1, vx - 0.44, vx + 0.44, darkRecess);
+    sideQuad(b, p, pd + 0.028, 1, ventY0, ventY1, vx - 0.15, vx - 0.11, iron);
+    sideQuad(b, p, pd + 0.028, 1, ventY0, ventY1, vx + 0.11, vx + 0.15, iron);
+    sideQuad(b, p, pd + 0.032, 1, ventY1, ventY1 + 0.09, vx - 0.52, vx + 0.52, mult(stone, 1.06), true);
+    vents++;
+  }
+  return vents;
+}
+
+// Alternating stone quoins wrapping the approaching front-south corner edge.
+function addCornerQuoins(b, p, s, stone, trim) {
+  const faceX = -s.w * 0.5;
+  const fz = s.d * 0.5;
+  const topY = s.yFloor + s.h - 0.25;
+  const col = trim;
+  const levels = s.floors >= 4 ? 4 : 3;
+  for (let i = 0; i < levels; i++) {
+    const qy = mix(s.yFloor + 0.55, topY - 0.35, (i + 0.5) / levels);
+    const len = i % 2 === 0 ? 0.52 : 0.34;
+    wallQuad(b, p, faceX - 0.018, -1, qy - 0.19, qy + 0.19, fz - len, fz + 0.01, i % 2 === 0 ? stone : col, true);
+    sideQuad(b, p, fz + 0.018, 1, qy - 0.19, qy + 0.19, faceX - 0.01, faceX + len, i % 2 === 0 ? stone : col, true);
+  }
+}
+
+// Slim coastal rainwater downspout running down the approaching south gable corner.
+function addDrainpipe(b, p, lx, fz, dirZ, yBot, yTop, iron, mult) {
+  const r = 0.048;
+  const zNear = fz + dirZ * 0.03;
+  const zFar = fz + dirZ * 0.11;
+  const pipeDark = mult(iron, 0.84);
+  sideQuad(b, p, zFar, dirZ, yBot, yTop, lx - r, lx + r, iron);
+  if (dirZ > 0) {
+    b.face(p(lx - r, yBot, zNear), p(lx - r, yBot, zFar), p(lx - r, yTop, zFar), p(lx - r, yTop, zNear), pipeDark);
+    b.face(p(lx + r, yBot, zFar), p(lx + r, yBot, zNear), p(lx + r, yTop, zNear), p(lx + r, yTop, zFar), pipeDark);
+  } else {
+    b.face(p(lx - r, yBot, zFar), p(lx - r, yBot, zNear), p(lx - r, yTop, zNear), p(lx - r, yTop, zFar), pipeDark);
+    b.face(p(lx + r, yBot, zNear), p(lx + r, yBot, zFar), p(lx + r, yTop, zFar), p(lx + r, yTop, zNear), pipeDark);
+  }
+  // Upper collector hopper & mid wall strap collar
+  sideQuad(b, p, zFar + dirZ * 0.02, dirZ, yTop - 0.24, yTop, lx - 0.11, lx + 0.11, mult(iron, 1.08));
+  const yMid = (yBot + yTop) * 0.52;
+  sideQuad(b, p, zFar + dirZ * 0.015, dirZ, yMid - 0.04, yMid + 0.04, lx - 0.08, lx + 0.08, mult(iron, 0.72));
+}
+
+// Recessed attic/loft vent window centered inside pitched roof gable triangles.
+function addGableAtticVent(b, p, s, dirZ, topY, peak, trim, darkRecess, glass, stone, lit) {
+  const fz = dirZ * (s.d * 0.5);
+  const availH = peak - topY - 0.12;
+  if (availH < 0.95) return false;
+  const vy = topY + availH * 0.42;
+  const vw = 0.62, vh = Math.min(0.84, availH * 0.52);
+  sideQuad(b, p, fz + dirZ * 0.016, dirZ, vy - vh * 0.5 - 0.08, vy + vh * 0.5 + 0.08, -vw * 0.5 - 0.08, vw * 0.5 + 0.08, trim);
+  sideQuad(b, p, fz + dirZ * 0.026, dirZ, vy - vh * 0.5, vy + vh * 0.5, -vw * 0.5, vw * 0.5, darkRecess);
+  sideQuad(b, p, fz + dirZ * 0.036, dirZ, vy - vh * 0.40, vy + vh * 0.40, -vw * 0.40, vw * 0.40, glass, lit ? 5 : null);
+  sideQuad(b, p, fz + dirZ * 0.044, dirZ, vy - vh * 0.42, vy + vh * 0.42, -0.022, 0.022, trim);
+  sideQuad(b, p, fz + dirZ * 0.048, dirZ, vy - vh * 0.5 - 0.11, vy - vh * 0.5 - 0.03, -vw * 0.5 - 0.12, vw * 0.5 + 0.12, stone, true);
+  return true;
+}
+
+// Sloped gable bargeboard trim & restrained road-facing eave rafter tails.
+function addPitchedEaveDetails(b, p, s, a, l, eave, peak, wood, mult) {
+  const bargeCol = mult(wood, 0.78);
+  const bandH = 0.17;
+  for (const dirZ of [-1, 1]) {
+    const fz = dirZ * l;
+    if (dirZ > 0) {
+      b.face(p(-a, eave - bandH, fz), p(0, peak - bandH, fz), p(0, peak, fz), p(-a, eave, fz), bargeCol);
+      b.face(p(0, peak - bandH, fz), p(a, eave - bandH, fz), p(a, eave, fz), p(0, peak, fz), mult(bargeCol, 0.88));
+    } else {
+      b.face(p(0, peak - bandH, fz), p(-a, eave - bandH, fz), p(-a, eave, fz), p(0, peak, fz), bargeCol);
+      b.face(p(a, eave - bandH, fz), p(0, peak - bandH, fz), p(0, peak, fz), p(a, eave, fz), mult(bargeCol, 0.88));
+    }
+  }
+  // Four compact rafter tails under the overhanging front (-X) road-facing eave.
+  const fx0 = -s.w * 0.5;
+  const fx1 = -a + 0.04;
+  const tailY = eave - 0.16;
+  const halfT = 0.045;
+  for (let i = 0; i < 4; i++) {
+    const rz = mix(-s.d * 0.42, s.d * 0.42, i / 3);
+    b.face(p(fx0, tailY, rz - halfT), p(fx1, tailY, rz - halfT), p(fx1, tailY + 0.12, rz - halfT), p(fx0, tailY + 0.12, rz - halfT), bargeCol);
+    b.face(p(fx1, tailY, rz + halfT), p(fx0, tailY, rz + halfT), p(fx0, tailY + 0.12, rz + halfT), p(fx1, tailY + 0.12, rz + halfT), bargeCol);
+    b.face(p(fx0, tailY, rz + halfT), p(fx1, tailY, rz + halfT), p(fx1, tailY, rz - halfT), p(fx0, tailY, rz - halfT), mult(bargeCol, 0.72));
+  }
+}
+
+function addHighBuilding(b, s, { box, tint, mult, h2 }, stats = null) {
   const wall = tint(s.wallColor);
   const trim = tint(0xe2dac9);
   const stone = tint(0xa79e8e);
@@ -465,15 +773,28 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
   // 2. Main stucco/stone facade massing using existing plaster UV (tag 3).
   bx(0, s.yFloor + s.h * 0.5, 0, s.w, s.h, s.d, wall, 3);
 
+  // Break up oversized uphill stone foundations and add approaching corner quoins.
+  const pv = addPlinthVentAndCourse(b, p, s, stone, darkRecess, iron, mult);
+  if (stats && pv) stats.plinthVents += pv;
+  if (s.row === 0) {
+    addCornerQuoins(b, p, s, stone, trim);
+    if (stats) stats.quoinedCorners++;
+  }
+
   // Subtle lower dado plaster band for coastal village street rhythm.
   if (s.shop) {
     bx(0, s.yFloor + 0.58, 0, s.w + 0.06, 0.88, s.d + 0.06, mult(wall, 0.87), 3);
   }
   // Restrained horizontal string course separating ground shopfront from upper floors.
   bx(0, s.yFloor + s.floorH, 0, s.w + 0.24, 0.22, s.d + 0.24, trim);
+  // Crisp shadow soffit beneath string course across visible side faces.
+  const beltShadowY = s.yFloor + s.floorH - 0.14;
+  sideQuad(b, p, s.d * 0.5 + 0.015, 1, beltShadowY - 0.04, beltShadowY + 0.03, -s.w * 0.5, s.w * 0.5, mult(wall, 0.70));
+  sideQuad(b, p, -s.d * 0.5 - 0.015, -1, beltShadowY - 0.04, beltShadowY + 0.03, -s.w * 0.5, s.w * 0.5, mult(wall, 0.70));
 
   // 3. Road-facing ground-floor recessed shopfront bays with striped awnings & signs.
   const faceX = -s.w * 0.5;
+  const shopType = (s.seed + (s.id === -21 ? 1 : 0)) % 3;
   if (s.shop) {
     const bayCount = s.d > 12.8 ? 3 : 2;
     const span = s.d - 1.5;
@@ -494,28 +815,44 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
         const sideW = bayW - dw - 0.10;
         const doorZ = bz - bayW * 0.5 + dw * 0.5 + 0.04;
         const winZ = bz + bayW * 0.5 - sideW * 0.5;
-        bx(faceX - 0.015, bayY - 0.02, bz, 0.04, bayH - 0.08, bayW, darkRecess);
+        wallQuad(b, p, faceX - 0.022, -1, s.yFloor + 0.04, s.yFloor + bayH - 0.04, bz - bayW * 0.5, bz + bayW * 0.5, darkRecess);
         bx(faceX - 0.05, s.yFloor + 1.06, doorZ, 0.08, 2.08, dw, wood);
+        addDoorPanelsAndLintel(b, p, faceX, -1, s.yFloor, doorZ, dw, 2.08, 0.09, trim, stone, wood, mult);
         bx(faceX - 0.10, s.yFloor + 1.02, doorZ + dw * 0.30, 0.045, 0.11, 0.055, brass);
-        bx(faceX - 0.055, s.yFloor + 2.26, doorZ, 0.05, 0.30, dw * 0.90, glass, isLit ? 5 : false);
+        wallQuad(b, p, faceX - 0.068, -1, s.yFloor + 2.11, s.yFloor + 2.41, doorZ - dw * 0.45, doorZ + dw * 0.45, glass, isLit ? 5 : null);
+        wallQuad(b, p, faceX - 0.080, -1, s.yFloor + 2.11, s.yFloor + 2.41, doorZ - 0.022, doorZ + 0.022, mult(wood, 0.72));
         bx(faceX - 0.28, s.yFloor + 0.09, doorZ, 0.50, 0.18, dw + 0.34, stone, true);
+        if (stats) {
+          stats.doorsEnriched++;
+          if (isLit) stats.litPanes++;
+        }
         if (sideW > 0.55) {
-          bx(faceX - 0.04, bayY + 0.14, winZ, 0.03, bayH * 0.62, sideW * 0.88, glass, isLit ? 5 : false);
-          bx(faceX - 0.06, s.yFloor + 0.32, winZ, 0.07, 0.58, sideW, mult(wood, 0.86));
+          addShopDisplayBay(b, p, faceX, -1, s.yFloor, bayY, bayH, winZ, sideW, shopType, isLit, { wood, trim, brass, darkRecess, tint, mult });
+          if (stats) {
+            const key = shopType === 0 ? 'cafe' : shopType === 1 ? 'grocer' : 'workshop';
+            stats.shopDisplays[key]++;
+            stats.shopDisplays.total++;
+            if (isLit) stats.litPanes++;
+          }
         }
       } else {
-        // Recessed display bay & glazing (tag 5 subtle warm glow at night)
-        bx(faceX - 0.015, bayY - 0.02, bz, 0.04, bayH - 0.08, bayW, darkRecess);
-        bx(faceX - 0.04, bayY + 0.14, bz, 0.03, bayH * 0.62, bayW * 0.86, glass, isLit ? 5 : false);
-        // Mullion + timber bulkhead kickplate
-        bx(faceX - 0.06, s.yFloor + 0.32, bz, 0.07, 0.58, bayW, mult(wood, 0.85));
-        bx(faceX - 0.07, bayY + 0.14, bz, 0.045, bayH * 0.62, 0.07, wood);
+        // Layered cafe / grocer / workshop interior display with mullions & bulkhead panel
+        addShopDisplayBay(b, p, faceX, -1, s.yFloor, bayY, bayH, bz, bayW, shopType, isLit, { wood, trim, brass, darkRecess, tint, mult });
+        if (stats) {
+          const key = shopType === 0 ? 'cafe' : shopType === 1 ? 'grocer' : 'workshop';
+          stats.shopDisplays[key]++;
+          stats.shopDisplays.total++;
+          if (isLit) stats.litPanes++;
+        }
       }
       // Striped canvas awning on most storefront bays for strong Camogli/Boccadasse rhythm.
       if ((i + s.seed) % 3 !== 2 || bayCount === 2) {
         const awCol = i === 1 ? mult(awning, 0.92) : awning;
-        addStripedAwning(b, p, faceX, -1, s.yFloor + bayH + 0.08,
-          bz - bayW * 0.5 - 0.10, bz + bayW * 0.5 + 0.10, 1.06, 0.46, awCol, awningAlt, mult);
+        const az0 = bz - bayW * 0.5 - 0.10;
+        const az1 = bz + bayW * 0.5 + 0.10;
+        addStripedAwning(b, p, faceX, -1, s.yFloor + bayH + 0.08, az0, az1, 1.06, 0.46, awCol, awningAlt, mult);
+        addAwningBrackets(b, p, faceX, -1, s.yFloor + bayH + 0.08, az0, az1, 1.06, 0.46, iron);
+        if (stats) stats.awningBrackets++;
       }
       // Fascia signboard above the middle or primary storefront bay.
       if (i === Math.floor(bayCount * 0.5)) {
@@ -529,12 +866,15 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
   } else {
     // Ground-floor residential door + stone stoop + side windows.
     bx(faceX - 0.06, s.yFloor + 1.12, -s.d * 0.16, 0.10, 2.24, 1.06, wood);
+    addDoorPanelsAndLintel(b, p, faceX, -1, s.yFloor, -s.d * 0.16, 1.06, 2.24, 0.11, trim, stone, wood, mult);
     bx(faceX - 0.12, s.yFloor + 1.05, -s.d * 0.16 + 0.32, 0.045, 0.11, 0.055, brass);
     bx(faceX - 0.28, s.yFloor + 0.10, -s.d * 0.16, 0.54, 0.22, 1.44, stone, true);
+    if (stats) stats.doorsEnriched++;
     for (const wz of [s.d * 0.18, -s.d * 0.36]) {
       const wy = s.yFloor + 1.60;
       bx(faceX - 0.05, wy, wz, 0.10, 1.24, 1.04, trim);
-      bx(faceX - 0.08, wy, wz, 0.04, 1.04, 0.84, glass, false);
+      wallQuad(b, p, faceX - 0.108, -1, wy - 0.52, wy + 0.52, wz - 0.42, wz + 0.42, glass);
+      wallQuad(b, p, faceX - 0.118, -1, wy - 0.52, wy + 0.52, wz - 0.025, wz + 0.025, trim);
       bx(faceX - 0.11, wy - 0.57, wz, 0.22, 0.09, 1.14, trim);
       addFlowerBox(bx, faceX, -1, wy - 0.47, wz, terra, leaf, petal, true);
     }
@@ -555,18 +895,28 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
       bx(faceX - 0.05, wcy, wz, 0.10, wh + 0.18, ww + 0.18, trim);
       bx(faceX - 0.08, wcy, wz, 0.04, wh, ww, darkRecess);
       bx(faceX - 0.10, wcy, wz, 0.025, wh * 0.84, ww * 0.82, glass, isLit ? 5 : false);
+      if (stats && isLit) stats.litPanes++;
       // Crossbar muntins + sill
       bx(faceX - 0.115, wcy, wz, 0.03, wh, 0.055, trim);
       bx(faceX - 0.115, wcy + 0.08, wz, 0.03, 0.045, ww, trim);
       bx(faceX - 0.14, wcy - wh * 0.54, wz, 0.22, 0.09, ww + 0.26, trim);
-      // Shutters on sides
+      // Shutters on sides + selective horizontal louvers on visible front windows
       for (const side of [-1, 1]) {
         bx(faceX - 0.10, wcy, wz + side * (ww * 0.5 + 0.24), 0.055, wh + 0.04, 0.32, shutter);
+      }
+      if (s.row === 0 && f <= 2 && (f === 1 || (i + s.seed) % 2 === 0)) {
+        addShutterLouvers(b, p, faceX, -1, wcy, wz, ww, wh, shutter, mult);
+        // Stone lintel drip cap & subtle sill shadow on louvered road-facing windows
+        wallQuad(b, p, faceX - 0.128, -1, wcy + wh * 0.5 + 0.09, wcy + wh * 0.5 + 0.19, wz - ww * 0.5 - 0.18, wz + ww * 0.5 + 0.18, stone, true);
+        wallQuad(b, p, faceX - 0.108, -1, wcy - wh * 0.54 - 0.09, wcy - wh * 0.54 - 0.04, wz - ww * 0.5 - 0.12, wz + ww * 0.5 + 0.12, mult(wall, 0.72));
+        if (stats) stats.louveredWindows++;
       }
       // Projecting stone balcony with slim iron balustrade on select 2nd-floor bays
       if (isBalconyFloor && (i === 1 || (winCols === 4 && i === 2))) {
         const bw = 2.05, bd = 0.88, by = wy - 1.24;
         bx(faceX - bd * 0.5, by, wz, bd, 0.18, bw, stone, true);
+        addBalconyCorbels(b, p, faceX, -1, by - 0.09, wz, bw, bd, stone, mult);
+        if (stats) stats.balconyCorbels++;
         bx(faceX - bd + 0.05, by + 0.92, wz, 0.06, 0.06, bw, iron);
         for (const bz of [-bw * 0.45, -bw * 0.22, 0, bw * 0.22, bw * 0.45]) {
           bx(faceX - bd + 0.05, by + 0.48, wz + bz, 0.045, 0.86, 0.045, iron);
@@ -583,9 +933,42 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
     for (const sideZ of [-1, 1]) {
       const sz = sideZ * (s.d * 0.5);
       const sx = -s.w * 0.18;
+      const sideLit = h2(s.seed, f * 31 + (sideZ > 0 ? 7 : 3), 5361) > 0.58;
       bx(sx, wy, sz + sideZ * 0.05, 0.96, 1.24, 0.10, trim);
-      bx(sx, wy, sz + sideZ * 0.08, 0.78, 1.04, 0.04, glass, false);
+      sideQuad(b, p, sz + sideZ * 0.108, sideZ, wy - 0.52, wy + 0.52, sx - 0.39, sx + 0.39, darkRecess);
+      sideQuad(b, p, sz + sideZ * 0.116, sideZ, wy - 0.46, wy + 0.46, sx - 0.34, sx + 0.34, glass, sideLit ? 5 : null);
+      sideQuad(b, p, sz + sideZ * 0.126, sideZ, wy - 0.50, wy + 0.50, sx - 0.024, sx + 0.024, trim);
+      sideQuad(b, p, sz + sideZ * 0.132, sideZ, wy - 0.62, wy - 0.54, sx - 0.54, sx + 0.54, stone, true);
+      if (stats) {
+        stats.sideWindows++;
+        if (sideLit) stats.litPanes++;
+      }
+      if (sideZ > 0 && s.row === 0) {
+        // Flanking shutters on prominent approaching south side/gable end
+        sideQuad(b, p, sz + 0.095, 1, wy - 0.52, wy + 0.52, sx - 0.78, sx - 0.49, shutter);
+        sideQuad(b, p, sz + 0.095, 1, wy - 0.52, wy + 0.52, sx + 0.49, sx + 0.78, shutter);
+      }
+      // Second narrower secondary window on wide road-facing side faces to break blank expanses
+      if (s.row === 0 && s.w >= 8.2 && (sideZ > 0 || f === 1)) {
+        const sx2 = s.w * 0.22;
+        const lit2 = h2(s.seed, f * 43 + (sideZ > 0 ? 11 : 5), 5371) > 0.64;
+        sideQuad(b, p, sz + sideZ * 0.016, sideZ, wy - 0.56, wy + 0.56, sx2 - 0.34, sx2 + 0.34, trim);
+        sideQuad(b, p, sz + sideZ * 0.026, sideZ, wy - 0.46, wy + 0.46, sx2 - 0.26, sx2 + 0.26, darkRecess);
+        sideQuad(b, p, sz + sideZ * 0.036, sideZ, wy - 0.40, wy + 0.40, sx2 - 0.21, sx2 + 0.21, glass, lit2 ? 5 : null);
+        sideQuad(b, p, sz + sideZ * 0.046, sideZ, wy - 0.022, wy + 0.022, sx2 - 0.24, sx2 + 0.24, trim);
+        sideQuad(b, p, sz + sideZ * 0.052, sideZ, wy - 0.60, wy - 0.52, sx2 - 0.40, sx2 + 0.40, stone, true);
+        if (stats) {
+          stats.sideWindows++;
+          if (lit2) stats.litPanes++;
+        }
+      }
     }
+  }
+
+  // Coastal rainwater drainpipe along the approaching south gable corner.
+  if (s.row === 0) {
+    addDrainpipe(b, p, -s.w * 0.5 + 0.20, s.d * 0.5, 1, s.yFloor + 0.14, s.yFloor + s.h + 0.08, iron, mult);
+    if (stats) stats.drainpipes++;
   }
 
   // The chunk -20 service street views the rear of the central block.
@@ -610,11 +993,20 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
     }
     // Village lane entrance door, stone step, shallow striped awning & blade sign.
     bx(rear + 0.035, s.yFloor + 1.05, 0, 0.09, 2.10, 0.94, wood);
+    addDoorPanelsAndLintel(b, p, rear, 1, s.yFloor, 0, 0.94, 2.10, 0.08, trim, stone, wood, mult);
     bx(rear + 0.085, s.yFloor + 1.06, -0.31, 0.035, 0.06, 0.07, brass);
     bx(rear + 0.06, s.yFloor + 2.26, 0, 0.05, 0.28, 0.86, glass, 5);
     bx(rear + 0.24, s.yFloor + 0.09, 0, 0.44, 0.18, 1.32, stone, true);
+    if (stats) {
+      stats.doorsEnriched++;
+      stats.litPanes++;
+    }
     if (s.shop) {
-      addStripedAwning(b, p, rear, 1, s.yFloor + 2.52, -s.d * 0.42, -s.d * 0.10, 0.84, 0.36, awning, awningAlt, mult);
+      const rAz0 = -s.d * 0.42;
+      const rAz1 = -s.d * 0.10;
+      addStripedAwning(b, p, rear, 1, s.yFloor + 2.52, rAz0, rAz1, 0.84, 0.36, awning, awningAlt, mult);
+      addAwningBrackets(b, p, rear, 1, s.yFloor + 2.52, rAz0, rAz1, 0.84, 0.36, iron);
+      if (stats) stats.awningBrackets++;
       addBladeSign(bx, rear, 1, s.yFloor + 2.82, s.d * 0.10, signCol, trim, iron, s.seed + 1);
     }
   }
@@ -632,6 +1024,18 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
     b.mappedFace([p(0, peak, -l), p(a, eave, -l), p(a, eave, l), p(0, peak, l)], roofDark, [[0, rise], [0, 0], [l, 0], [l, rise]], 4);
     b.tri(p(-s.w * 0.5, topY, -s.d * 0.5), p(0, peak - 0.08, -s.d * 0.5), p(s.w * 0.5, topY, -s.d * 0.5), wall, { plane: 'xy', scale: 1, tag: 3 });
     b.tri(p(s.w * 0.5, topY, s.d * 0.5), p(0, peak - 0.08, s.d * 0.5), p(-s.w * 0.5, topY, s.d * 0.5), wall, { plane: 'xy', scale: 1, tag: 3 });
+    // Gable attic vents & sloped bargeboard/eave rafter details
+    for (const dirZ of [-1, 1]) {
+      const gLit = h2(s.seed, dirZ > 0 ? 73 : 71, 5381) > 0.72;
+      if (addGableAtticVent(b, p, s, dirZ, topY, peak, trim, darkRecess, glass, stone, gLit) && stats) {
+        stats.gableVents++;
+        if (gLit) stats.litPanes++;
+      }
+    }
+    if (s.row === 0) {
+      addPitchedEaveDetails(b, p, s, a, l, eave, peak, wood, mult);
+      if (stats) stats.eaveDetails++;
+    }
     bx(0, peak, 0, 0.16, 0.14, l * 2, roofDark);
     // Modest masonry chimney stack
     const chz = (h2(s.seed, 9, 5321) - 0.5) * s.d * 0.48;
@@ -1089,9 +1493,23 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
 
   addSidewalk(b, plan.sidewalk, mobile, { roadX, surface, tint, mult });
 
+  const facadeDepth = mobile ? null : {
+    shopDisplays: { cafe: 0, grocer: 0, workshop: 0, total: 0 },
+    doorsEnriched: 0,
+    awningBrackets: 0,
+    balconyCorbels: 0,
+    louveredWindows: 0,
+    sideWindows: 0,
+    gableVents: 0,
+    plinthVents: 0,
+    quoinedCorners: 0,
+    drainpipes: 0,
+    eaveDetails: 0,
+    litPanes: 0
+  };
   for (const s of plan.buildings) {
     if (mobile) addLowBuilding(b, s, { box, tint, mult });
-    else addHighBuilding(b, s, { box, tint, mult, h2 });
+    else addHighBuilding(b, s, { box, tint, mult, h2 }, facadeDepth);
   }
 
   // Minor urban street lamps & stone tree-pit curbs (High only to stay ultra-light on Low).
@@ -1175,6 +1593,7 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     doorstepAccess,
     doorstepAccessCount: doorstepAccess.length,
     doorstepAccessCounts,
+    facadeDepth,
     sidewalkSegments: Math.max(0, plan.sidewalk.length - 1),
     buildings: plan.buildings.map(s => ({
       z: s.z, o: s.o, w: s.w, d: s.d, h: s.h,
