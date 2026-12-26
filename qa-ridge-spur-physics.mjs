@@ -11,6 +11,7 @@ import {
 import {RIDGE_MARKET_FUTURE_CORRIDOR} from './docs/ridge-market.js';
 import {onRidgeSpur} from './docs/ridge-spur-physics.js';
 import {branchOffset} from './docs/town-route-graph.js';
+import {sampleGroundHeight} from './docs/offroad-surface.js';
 
 let failed=0;
 const test=(name,fn)=>{try{const note=fn();console.log('PASS '+name+(note?' — '+note:''));}catch(e){failed++;console.error('FAIL '+name+'\n',e.stack||e);}};
@@ -53,13 +54,14 @@ const start=(z,o,heading=tangent(z),speed=0,extra={})=>({
  distance:0,steer:0,lateralSpeed:0,shake:0,
  ridgeSpurEnabled:true,...extra
 });
-function tick(sim,car,input,surface=dry,check=true,dt=1/60,mode='freeroam'){
+const pavement=sim=>roadY(sim.z),shared=sim=>sampleGroundHeight(sim.x,sim.z);
+function tick(sim,car,input,surface=dry,check=true,dt=1/60,mode='freeroam',height=pavement){
  const old={...sim};
  stepSteering(sim,car,{gas:0,brake:0,steer:0,...input},dt,mode,surface);
  for(const k of ['x','y','z','speed','heading','offset','distance'])assert.ok(Number.isFinite(sim[k]),k+' not finite');
  const moved=Math.hypot(sim.x-old.x,sim.y-old.y,sim.z-old.z),top=Math.max(old.speed,sim.speed)+12*dt;
  assert.ok(moved<=top*dt*1.02+1e-6,'moved farther than speed allows: '+moved);
- assert.ok(Math.abs(sim.y-roadY(sim.z))<1e-9,'height left the pavement');
+ assert.ok(Math.abs(sim.y-height(sim))<1e-9,height===pavement?'height left the pavement':'height left the shared ground');
  assert.ok(Math.abs(sim.x-roadX(sim.z)-sim.offset)<1e-8);
  if(check)assertPaved(sim,car);
 }
@@ -224,14 +226,20 @@ test('prior town service street and overlook pull-off remain unaffected',()=>{
  assert.equal(townNavRoute(town).routeName,'Town street');
  assert.equal(town.ridgeSpurRoute,undefined);
 
- // Overlook/pull-off outside ridge window must match exactly with ridge flag off/on.
- const a=start(-2800,-8.5,tangent(-2800),8,{ridgeSpurEnabled:false});
- const b=start(-2800,-8.5,tangent(-2800),8,{ridgeSpurEnabled:true});
- for(let i=0;i<180;i++){
-  const input={gas:.35,steer:Math.sin(i/30)*.4};
-  tick(a,CAR_TYPES[0],input,dry,false);
-  tick(b,CAR_TYPES[0],input,dry,false);
-  assert.deepEqual({...b,ridgeSpurEnabled:false},a);
+ // Both open pull-offs, outside the ridge window, must match exactly with ridge flag off/on.
+ for(const [z,zone] of [[-2800,'overlook-2'],[-96,'overlook-1']]){
+  const y=sampleGroundHeight(roadX(z)-8.5,z);
+  const a=start(z,-8.5,tangent(z),8,{y,ridgeSpurEnabled:false});
+  const b=start(z,-8.5,tangent(z),8,{y,ridgeSpurEnabled:true});
+  let visited=false;
+  for(let i=0;i<180;i++){
+   const input={gas:.35,steer:Math.sin(i/30)*.4};
+   tick(a,CAR_TYPES[0],input,dry,false,1/60,'freeroam',shared);
+   tick(b,CAR_TYPES[0],input,dry,false,1/60,'freeroam',shared);
+   assert.deepEqual({...b,ridgeSpurEnabled:false},a);
+   visited||=a.offroadZone===zone;
+  }
+  assert.ok(visited,'never drove on '+zone);
  }
 });
 

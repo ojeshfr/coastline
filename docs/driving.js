@@ -5,7 +5,7 @@ import {
  FIRST_OVERLOOK_ZONE,OVERLOOK_OBSTACLES,OFFROAD_LIMITS,
  isInOverlookSpan,isInOverlookZone,lookoutWeight,cliffEdge,
  sampleFreeRoamSurface,sampleSurfaceHeightAtOffset,sampleGroundHeight,
- sampleGroundNormalAndSlope,checkOverlookObstacles,queryDrivability
+ sampleGroundNormalAndSlope,checkOverlookObstacles,queryDrivability,overlookZoneAt,overlookObstacleSides
 } from './offroad-surface.js';
 import {inTownWindow,onTownBranch,townMoveApplies,resolveTownMove,updateTownRoute,townNavRoute as baseTownNavRoute,townRouteTangent} from './town-branch-physics.js';
 import {inRidgeSpurWindow,onRidgeSpur,ridgeSpurMoveApplies,resolveRidgeSpurMove,updateRidgeSpurRoute,ridgeSpurNavActive,ridgeSpurRouteTangent,RIDGE_SPUR_DISPLAY} from './ridge-spur-physics.js';
@@ -125,7 +125,7 @@ export function syncRoadPose(sim){
    sim.y=surf.y;sim.roadGrade=ns.gz;
    sim.roadPitch=Math.atan(-ns.gx*Math.sin(heading)-ns.gz*Math.cos(heading));
    sim.roadRoll=Math.asin(clamp((ns.gx*Math.cos(heading)-ns.gz*Math.sin(heading))/nLen,-.99,.99));
-   sim.offroad=true;sim.offroadZone=FIRST_OVERLOOK_ZONE.id;sim.surfaceType=surf.surfaceType;
+   sim.offroad=true;sim.offroadZone=overlookZoneAt(z).id;sim.surfaceType=surf.surfaceType;
    sim.terrainSlope=ns.slope;sim.surfaceGripFactor=surf.grip;sim.surfaceDragFactor=surf.rollingDrag;
    return sim;
   }
@@ -627,12 +627,15 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
    contact=true;obsHit=obs.id;rejectReason='obstacle:'+obs.id;
    const prevLatH=sportFootprint(profile,heading,roadSlope(z)),prevLongH=sportLongFootprint(profile,heading);
    const rawOff=nextOff,rawZ=nextZ;
-   const fromRoad=off>=obs.maxO+prevLatH-1e-4;
-   const fromSea=off<=obs.minO-prevLatH+1e-4;
+   // Skewed solids: classify against the faces beside the old pose, then push
+   // clear of the faces beside the new one. Static boxes return themselves.
+   const was=overlookObstacleSides(obs,z-prevLongH,z+prevLongH),now=overlookObstacleSides(obs,nextZ-longH,nextZ+longH);
+   const fromRoad=was!==null&&off>=was.maxO+prevLatH-1e-4;
+   const fromSea=was!==null&&off<=was.minO-prevLatH+1e-4;
    const fromNorth=z<=obs.minZ-prevLongH+1e-4;
    const fromSouth=z>=obs.maxZ+prevLongH-1e-4;
-   if(fromRoad)nextOff=Math.max(nextOff,obs.maxO+latH);
-   else if(fromSea)nextOff=Math.min(nextOff,obs.minO-latH);
+   if(fromRoad)nextOff=Math.max(nextOff,now.maxO+latH);
+   else if(fromSea)nextOff=Math.min(nextOff,now.minO-latH);
    else if(fromNorth)nextZ=Math.min(nextZ,obs.minZ-longH);
    else if(fromSouth)nextZ=Math.max(nextZ,obs.maxZ+longH);
    else{nextOff=off;nextZ=z;}

@@ -56,7 +56,7 @@ import * as THREE from './vendor/three.module.js';
 import {createCoastalWater,readyWater} from './coastal-water.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { roadX, roadY, roadSlope, roadGrade } from './road.js';
-import { L, WATER, SCENIC, scenicKind, scenicWeight, lookoutWeight, bridgeWeight, cliffEdge, beachWidth, ground, overlookSurface, h2, noise, fb } from './offroad-surface.js';
+import { L, WATER, SCENIC, scenicKind, scenicWeight, lookoutWeight, bridgeWeight, cliffEdge, beachWidth, ground, overlookSurface, overlookZoneAt, h2, noise, fb } from './offroad-surface.js';
 const PI=Math.PI, TAU=2*PI, clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), mix=(a,b,t)=>a+(b-a)*t;
 const sm=(a,b,v)=>{let t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
 function rng(k,n=0){let i=0;return ()=>h2(k,++i,n);}
@@ -921,11 +921,41 @@ function coastalHouse(b,o,z,w,d,h,wall,roof,seed,shop=false){
 }
 // overlookSurface is imported from ./offroad-surface.js.
 import {addViewPavilion,addVistaFurniture} from './vista-pavilion.js';
+// Low quality: the drivable pull-offs' structures are solid in every mode, so draw
+// plain stand-ins at the High positions and sizes (vista-pavilion.js, woodBench()).
+function overlookLow(b,zc){
+ const stone=tint(0xc3b69e),wood=tint(0x65533f),roof=tint(0x96684e),seat=tint(0x8d7451),metal=tint(0x555a55),iron=tint(0x59635d),brass=tint(0xb49b6c);
+ // Anchored like High: one world x per structure, axis aligned.
+ const at=(o,z)=>{const x=roadX(z)+o,y=overlookSurface(o,z),p=(a,h,c)=>[x+a,y+h,z+c];return {p,under:(a,c)=>terrainAt(b,x+a-roadX(z+c),z+c)-y,bx:(a,h,c,w,H,d,col)=>box(b,x+a,y+h,z+c,w,H,d,col)};};
+ const {p,under,bx}=at(-17.1,zc);
+ let base=-.15;for(let i=0;i<=6;i++)for(let j=0;j<=8;j++)base=Math.min(base,under(-1.4+2.8*i/6,-2.45+4.9*j/8)-.09);
+ bx(0,(base+.205)*.5,0,2.8,.205-base,4.9,stone);
+ const step=Math.min(-.09,under(1.48,-1)-.08,under(1.48,1)-.08,under(1.64,0)-.08);
+ bx(1.48,(step+.095)/2,0,.32,.095-step,2,stone);
+ for(const a of [-1.11,1.11])for(const c of [-2.1,2.1])bx(a,1.5675,c,.2,2.735,.2,wood);
+ b.face(p(-1.64,2.79,-2.65),p(0,3.35,-2.65),p(0,3.35,2.65),p(-1.64,2.79,2.65),roof);
+ b.face(p(0,3.35,-2.65),p(1.64,2.79,-2.65),p(1.64,2.79,2.65),p(0,3.35,2.65),mult(roof,.87));
+ for(const z of [zc-17,zc+17]){
+  const x=roadX(z)-18.35,y=terrainAt(b,-18.35,z)+.045;let foot=y-.045;
+  for(const a of [-.08,.08])for(const q of [-.945,0,.945])foot=Math.min(foot,terrainAt(b,x+a-roadX(z+q),z+q)-.04);
+  box(b,x,(foot+y+.435)*.5,z,.16,y+.435-foot,1.89,metal);box(b,x,y+.49,z,.46,.11,2.02,seat);
+  b.face([x+.205,y+.545,z-1.03],[x+.205,y+1.235,z-1.03],[x+.205,y+1.235,z+1.03],[x+.205,y+.545,z+1.03],seat);
+ }
+ // Plaque plinth and tilted slate, bin, then telescope post and barrel.
+ const f=at(-16.4,zc+24),item=(a,c)=>Math.min(-.08,f.under(a,c)-.06);
+ let plinth=-.12;for(const a of [-.815,.815])for(const c of [-.45,.45])plinth=Math.min(plinth,f.under(a,c)-.08);
+ f.bx(0,(plinth+.89)/2,0,1.63,.89-plinth,.9,tint(0xc3b39b));
+ b.face(f.p(-.62,.89,-.35),f.p(.62,1.212,-.35),f.p(.62,1.212,.35),f.p(-.62,.89,.35),tint(0x686f69));
+ const bin=item(.85,1.12),scope=item(-.73,-2.2);
+ f.bx(.85,(bin+.91)/2,1.12,.42,.91-bin,.43,iron);
+ f.bx(-.73,(scope+1.14)/2,-2.2,.2,1.14-scope,.2,iron);
+ f.bx(-.8265,1.24,-2.2,.72,.22,.22,brass);
+}
 function overlook(b,zc,mobile){
  const a=zc-54,end=zc+54,pave=tint(0x92918b);
  // Align the shoulder's six-metre longitudinal sections to the actual road
  // mesh. All stripes and furniture use the same grade-aware surface.
- roadStrip(b,a,end,6,z=>-8.05,z=>-8.06-10.1*lookoutWeight(z),overlookSurface,pave,!mobile&&zc===-96?{plane:'xz',scale:1,tag:6}:null);
+ roadStrip(b,a,end,6,z=>-8.05,z=>-8.06-10.1*lookoutWeight(z),overlookSurface,pave,!mobile&&overlookZoneAt(zc)?{plane:'xz',scale:1,tag:6}:null);
  // Seal both little embankment faces into the actual hillside.
  for(let z=a;z<end;z+=6){const q=Math.min(end,z+6);
   for(const off of [k=>-8.05,k=>-8.06-10.1*lookoutWeight(k)]){
@@ -933,7 +963,7 @@ function overlook(b,zc,mobile){
    b.face([x,Math.min(h-.06,terrainAt(b,o,z))-.05,z],[xx,Math.min(hh-.06,terrainAt(b,r,q))-.05,q],[xx,hh,q],[x,h,z],sc.gravel);
   }
  }
- if(mobile)return;
+ if(mobile){if(overlookZoneAt(zc))overlookLow(b,zc);return;}
  const stripe=tint(0xe0d5b9);
  // Angled visitor bays: visual roadside infrastructure only; player lane boundaries unchanged.
  for(let i=0;i<7;i++){const z=zc-17+i*5;

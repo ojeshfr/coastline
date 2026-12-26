@@ -78,8 +78,10 @@ export function drawShopAtlasCell(g){
  for(let i=0;i<SHOP_SIGN_LABELS.length;i++){drawShopArtwork(g,i,'fascia');drawShopArtwork(g,i,'blade');}
  g.restore();
 }
-export function regionIndex(id){const k=((-id%18)+18)%18;return k>=1&&k<=2?0:k>=3&&k<=4?1:k>=5&&k<=8?2:k>=9&&k<=12?3:4;}
-export function regionEntry(id){return [1,3,5,9,13].includes(((-id%18)+18)%18);}
+// The fixed second coastal overlook reuses the first one's label, without
+// altering other periodic copies of that scenic tile.
+export function regionIndex(id){const k=((-id%18)+18)%18;return id===-15||(k>=1&&k<=2)?0:k>=3&&k<=4?1:k>=5&&k<=8?2:k>=9&&k<=12?3:4;}
+export function regionEntry(id){return id===-15||[1,3,5,9,13].includes(((-id%18)+18)%18);}
 export function regionAtlasUV(id){const k=TOWN_WAYFINDING.chunks.includes(id)?5:RIDGE_WAYFINDING.chunks.includes(id)?6:regionIndex(id),x=k%COLS,y=Math.floor(k/COLS);return [(x*W+3)/(W*COLS),1-((y+1)*H-3)/(H*ROWS),((x+1)*W-3)/(W*COLS),1-(y*H+3)/(H*ROWS)];}
 export function createWayfindingAtlas(canvasFactory){const c=canvasFactory(W*COLS,H*ROWS);if(!c)return null;const g=c.getContext('2d');if(!g)return null;
  g.fillStyle='#16453b';g.fillRect(0,0,c.width,c.height);

@@ -87,6 +87,33 @@ export const FIRST_OVERLOOK_ZONE = Object.freeze({
   side: 'seaward',
 });
 
+// Second fixed pull-off (tile -15), rendered by the same world.js overlook().
+// Only these two tiles are open; other periodic repeats of the scenic layout
+// stay closed.
+export const SECOND_OVERLOOK_ZONE = Object.freeze({
+  id: 'overlook-2',
+  tileId: -15,
+  centerZ: -2784,
+  minZ: -2840,
+  maxZ: -2728,
+  fullWidthMinZ: -2806,
+  fullWidthMaxZ: -2762,
+  paveMinZ: -2838,
+  paveMaxZ: -2730,
+  roadEdge: 7.50,
+  apronInnerOffset: -8.05,
+  side: 'seaward',
+});
+
+export const OVERLOOK_ZONES = Object.freeze([FIRST_OVERLOOK_ZONE, SECOND_OVERLOOK_ZONE]);
+
+/** The open pull-off whose longitudinal span contains z, or null. No allocation. */
+export function overlookZoneAt(z) {
+  if (z >= FIRST_OVERLOOK_ZONE.minZ && z <= FIRST_OVERLOOK_ZONE.maxZ) return FIRST_OVERLOOK_ZONE;
+  if (z >= SECOND_OVERLOOK_ZONE.minZ && z <= SECOND_OVERLOOK_ZONE.maxZ) return SECOND_OVERLOOK_ZONE;
+  return null;
+}
+
 export const OFFROAD_LIMITS = Object.freeze({
   maxSlope: 0.35,             // ~19.3 deg max traversable grade magnitude
   minWaterClearance: 0.8,     // metres above WATER (-11.6 m)
@@ -124,6 +151,60 @@ export const OVERLOOK_OBSTACLES = Object.freeze([
   Object.freeze({id: 'vista-scope',   minO: -17.39, maxO: -16.87, minZ: ZC + 21.54, maxZ: ZC + 22.06}),
 ]);
 
+// world.js places each structure at a fixed world x, taken from roadX at its own
+// anchor z, so its road-relative o drifts along its length on a bend.
+// SECOND_OVERLOOK_OBSTACLES are the envelopes of that drift; collision itself
+// uses the exact world-x footprints in SECOND_OVERLOOK_PARTS. Anchors are relative
+// to the zone centre: pavilion 0, benches -17/+17, vista furniture +24.
+function secondZoneObstacle(base, anchor, baseMinO = base.minO, baseMaxO = base.maxO) {
+  const centre = SECOND_OVERLOOK_ZONE.centerZ, anchorX = roadX(centre + anchor);
+  const minZ = centre + (base.minZ - ZC), maxZ = centre + (base.maxZ - ZC);
+  let low = Infinity, high = -Infinity;
+  for (let i = 0; i <= 16; i++) {
+    const drift = roadX(mix(minZ, maxZ, i / 16)) - anchorX;
+    low = Math.min(low, drift); high = Math.max(high, drift);
+  }
+  return Object.freeze({id: base.id, minO: baseMinO - high, maxO: baseMaxO - low, minZ, maxZ});
+}
+const SECOND_ANCHORS = [0, 0, -17, 17, 24, 24, 24];
+// The second step starts at -15.78. The actual telescope barrel extends
+// from -17.60005 to -16.84745; include a conservative centimetre-scale skin.
+const SECOND_MIN_O = OVERLOOK_OBSTACLES.map((b, i) => i === 1 ? -15.78 : i === 6 ? -17.61 : b.minO);
+const SECOND_MAX_O = OVERLOOK_OBSTACLES.map((b, i) => i === 6 ? -16.84 : b.maxO);
+export const SECOND_OVERLOOK_OBSTACLES = Object.freeze(OVERLOOK_OBSTACLES.map(
+  (b, i) => secondZoneObstacle(b, SECOND_ANCHORS[i], SECOND_MIN_O[i], SECOND_MAX_O[i])));
+
+function secondZonePart(id, anchor, minA, maxA, c0, c1) {
+  const centre = SECOND_OVERLOOK_ZONE.centerZ, x = roadX(centre + anchor);
+  return Object.freeze({id, x0: x + minA, x1: x + maxA, minZ: centre + c0, maxZ: centre + c1});
+}
+const SECOND_OVERLOOK_PARTS = Object.freeze([
+  ...OVERLOOK_OBSTACLES.map((b, i) => secondZonePart(
+    b.id, SECOND_ANCHORS[i], SECOND_MIN_O[i], SECOND_MAX_O[i], b.minZ - ZC, b.maxZ - ZC)),
+  // The middle woodBench (zc + 1) has its own anchor under the pavilion.
+  secondZonePart('pavilion', 1, -18.58, -18.10, -.03, 2.03),
+]);
+
+// roadX range over [z0, z1], returned through two scalars to avoid allocation.
+let spanLow = 0, spanHigh = 0;
+function roadSpan(z0, z1) {
+  spanLow = Infinity; spanHigh = -Infinity;
+  for (let i = 0; i <= 8; i++) {
+    const x = roadX(mix(z0, z1, i / 8));
+    spanLow = Math.min(spanLow, x); spanHigh = Math.max(spanHigh, x);
+  }
+}
+
+/** Road-relative {minO, maxO} of a hit solid alongside [minZ, maxZ], or null when
+ * a second-zone solid is not alongside that span. First-zone boxes are static. */
+export function overlookObstacleSides(obs, minZ, maxZ) {
+  if (obs.x0 === undefined) return obs;
+  if (!(maxZ > obs.minZ && minZ < obs.maxZ)) return null;
+  roadSpan(Math.max(minZ, obs.minZ), Math.min(maxZ, obs.maxZ));
+  // 0.1 mm skin so a pose pushed exactly to the face stays clear after rounding.
+  return {minO: obs.x0 - spanHigh - 1e-4, maxO: obs.x1 - spanLow + 1e-4};
+}
+
 export function overlookRailInnerOffset(z) {
   return -(OFFROAD_LIMITS.railInnerBase + OFFROAD_LIMITS.railExtraOverlook * lookoutWeight(z));
 }
@@ -132,12 +213,12 @@ export function overlookApronOuterOffset(z) {
   return OFFROAD_LIMITS.apronOuterBase + OFFROAD_LIMITS.apronOuterExtra * lookoutWeight(z);
 }
 
-/** True when road-relative (o, z) lies longitudinally inside the first scenic pull-off. */
+/** True when z lies longitudinally inside an open scenic pull-off. */
 export function isInOverlookSpan(z) {
-  return Number.isFinite(z) && z >= FIRST_OVERLOOK_ZONE.minZ && z <= FIRST_OVERLOOK_ZONE.maxZ;
+  return Number.isFinite(z) && overlookZoneAt(z) !== null;
 }
 
-/** True when road-relative (o, z) is on the seaward side inside the first scenic pull-off. */
+/** True when road-relative (o, z) is on the seaward side inside an open scenic pull-off. */
 export function isInOverlookZone(o, z) {
   return Number.isFinite(o) && o < 0 && isInOverlookSpan(z);
 }
@@ -155,8 +236,9 @@ export function sampleSurfaceHeightAtOffset(o, z) {
   const raw = ground(Math.min(o, -7.6), z);
   // Longitudinal taper where the paved overlook strip ends (zc +/- 54 -> zc +/- 56).
   // Zero at and beyond the zone ends, so the profile is continuous along z.
-  const paveLen = sm(FIRST_OVERLOOK_ZONE.minZ, FIRST_OVERLOOK_ZONE.paveMinZ, z)
-    * sm(0, FIRST_OVERLOOK_ZONE.maxZ - FIRST_OVERLOOK_ZONE.paveMaxZ, FIRST_OVERLOOK_ZONE.maxZ - z);
+  const zone = overlookZoneAt(z);
+  const paveLen = zone === null ? 0 : sm(zone.minZ, zone.paveMinZ, z)
+    * sm(0, zone.maxZ - zone.paveMaxZ, zone.maxZ - z);
   let y = raw;
   if (paveLen > 0) {
     const outer = overlookApronOuterOffset(z);
@@ -191,10 +273,19 @@ export function sampleGroundNormalAndSlope(x, z, eps = 0.25) {
 
 /** Returns the first solid overlook obstacle overlapping [minO, maxO] x [minZ, maxZ], or null. */
 export function checkOverlookObstacles(minO, maxO, minZ, maxZ) {
-  if (maxZ < FIRST_OVERLOOK_ZONE.minZ || minZ > FIRST_OVERLOOK_ZONE.maxZ || minO > -10) return null;
-  for (let i = 0; i < OVERLOOK_OBSTACLES.length; i++) {
-    const obs = OVERLOOK_OBSTACLES[i];
-    if (maxO > obs.minO && minO < obs.maxO && maxZ > obs.minZ && minZ < obs.maxZ) return obs;
+  if (minO > -10) return null;
+  if (maxZ >= FIRST_OVERLOOK_ZONE.minZ && minZ <= FIRST_OVERLOOK_ZONE.maxZ) {
+    for (let i = 0; i < OVERLOOK_OBSTACLES.length; i++) {
+      const obs = OVERLOOK_OBSTACLES[i];
+      if (maxO > obs.minO && minO < obs.maxO && maxZ > obs.minZ && minZ < obs.maxZ) return obs;
+    }
+  } else if (maxZ >= SECOND_OVERLOOK_ZONE.minZ && minZ <= SECOND_OVERLOOK_ZONE.maxZ) {
+    for (let i = 0; i < SECOND_OVERLOOK_PARTS.length; i++) {
+      const obs = SECOND_OVERLOOK_PARTS[i];
+      if (!(maxZ > obs.minZ && minZ < obs.maxZ)) continue;
+      roadSpan(Math.max(minZ, obs.minZ), Math.min(maxZ, obs.maxZ));
+      if (maxO > obs.x0 - spanHigh && minO < obs.x1 - spanLow) return obs;
+    }
   }
   return null;
 }
@@ -230,7 +321,8 @@ export function sampleFreeRoamSurface(o, z) {
   }
   // Surface classification & continuous grip / rolling drag.
   const inner = OFFROAD_LIMITS.apronInnerOffset; // -8.05
-  const inPaveZ = z >= FIRST_OVERLOOK_ZONE.paveMinZ && z <= FIRST_OVERLOOK_ZONE.paveMaxZ;
+  const zone = overlookZoneAt(z);
+  const inPaveZ = z >= zone.paveMinZ && z <= zone.paveMaxZ;
   if (o >= inner) {
     // 0.55 m gravel shoulder lip transitioning seamlessly from highway shoulder (grip 0.72, drag 1.0->1.85).
     const t = sm(OFFROAD_LIMITS.roadEdge, -inner, -o);
@@ -246,8 +338,8 @@ export function sampleFreeRoamSurface(o, z) {
   }
   // Blend the lip into the grass even where the narrow tapered pavement ends.
   const lipT = sm(0, .65, inner - o);
-  const longitudinalPave = sm(FIRST_OVERLOOK_ZONE.paveMinZ, FIRST_OVERLOOK_ZONE.paveMinZ + 3, z)
-    * (1 - sm(FIRST_OVERLOOK_ZONE.paveMaxZ - 3, FIRST_OVERLOOK_ZONE.paveMaxZ, z));
+  const longitudinalPave = sm(zone.paveMinZ, zone.paveMinZ + 3, z)
+    * (1 - sm(zone.paveMaxZ - 3, zone.paveMaxZ, z));
   const paved = longitudinalPave * sm(0, 1.1, o - apronOuter);
   const grip = mix(SURFACE_PHYSICS.gravel.grip, mix(SURFACE_PHYSICS.grass.grip, SURFACE_PHYSICS.pulloff.grip, paved), lipT);
   const drag = mix(SURFACE_PHYSICS.gravel.rollingDrag, mix(SURFACE_PHYSICS.grass.rollingDrag, SURFACE_PHYSICS.pulloff.rollingDrag, paved), lipT);
@@ -277,7 +369,7 @@ export function queryDrivability(x, z, options = {}) {
   const apronOuterOffset = isInOverlookSpan(z) ? overlookApronOuterOffset(z) : -OFFROAD_LIMITS.roadEdge;
   const cliffEdgeOffset = -cliffEdge(z);
   const waterClearance = surf.y - WATER;
-  const zone = surf.inZone ? FIRST_OVERLOOK_ZONE.id : (Math.abs(o) <= OFFROAD_LIMITS.roadEdge ? 'highway' : null);
+  const zone = surf.inZone ? overlookZoneAt(z).id : (Math.abs(o) <= OFFROAD_LIMITS.roadEdge ? 'highway' : null);
 
   let drivable = surf.drivable;
   let reason = surf.reason;
