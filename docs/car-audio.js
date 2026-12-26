@@ -146,7 +146,8 @@ export function recordedEngineCoverage(anchors,rpm){
     for(let i=1;i<anchors.length;i++){if(rpm<=anchors[i].rpm){a=anchors[i-1];b=anchors[i];t=smooth(a.rpm,b.rpm,rpm);break;}}
   }
   const cov=c=>{const ratio=rpm/c.rpm;return smooth(.38,.64,ratio)*(1-smooth(1.48,2.12,ratio));};
-  if(b)return cap(Math.hypot(Math.cos(t*Math.PI*.5)*cov(a),Math.sin(t*Math.PI*.5)*cov(b)),0,1);
+  // A fully covered recording is sufficient: tiny overlap dips must not add a synthetic voice.
+  if(b)return cap(Math.max(cov(a),cov(b),Math.hypot(Math.cos(t*Math.PI*.5)*cov(a),Math.sin(t*Math.PI*.5)*cov(b))),0,1);
   return cap(cov(a),0,1);
 }
 export class CarAudio {
@@ -155,7 +156,7 @@ export class CarAudio {
     this.bank=validateAudioBank(bank);this.fetcher=fetcher;this.Context=Context;this.subtle=subtle;this.baseURL=baseURL;this.onChange=onChange;
     this.allowApproxSynth=allowApproxSynth===true;
     this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.synthBuffers=new Map();this.synthVoices=new Map();
-    this.failed=new Set();this.volume=.56;this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
+    this.failed=new Set();this.pendingClips=new Set();this.volume=.56;this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
     this.enabled=false;this.driving=false;this.hidden=false;this.loading=false;this.disposed=false;this.epoch=0;this.carId='default';this.frame=0;
     this.reason=this._idleReason();
   }
@@ -193,18 +194,20 @@ export class CarAudio {
         try{
           await resume;
           if(this.disposed||token!==this.epoch)return false;
-          if(this.allowApproxSynth&&this.context.state==='running'&&typeof this.context.createBuffer==='function'){
-            if(![...this.synthBuffers.keys()].some(k=>k.startsWith('generic-'))){try{for(const [id,clip] of buildGenericEngineBuffers(this.context))this.synthBuffers.set(id,clip);}catch{}}
-            if(!SYNTH_ANCHORS.some(a=>this.synthBuffers.has(a.id))){try{for(const [id,clip] of buildApproxSixCylBuffers(this.context))this.synthBuffers.set(id,clip);}catch{}}
-            // Start original engine effects after the browser unlocks audio,
-            // while the licensed rain/tyre/flat-six files load.
-            if(this.synthBuffers.size){this.enabled=true;this.reason='Synthesized engine effects ready; loading recordings';this._syncMaster();this._notify();}
-          }
           const clips=new Map();
           for(const list of Object.values(this.bank.engines))for(const c of list)clips.set(c.path,c);
           for(const c of [this.bank.tyre,this.bank.wind,this.bank.rain])if(c)clips.set(c.path,c);
           // Small serial groups avoid unbounded parallel decode/memory pressure.
           const pile=this.fetcher&&this.subtle?.digest?Array.from(clips.values()).filter(c=>!this.buffers.has(c.path)):[];
+          this.pendingClips=new Set(pile.map(c=>c.path));
+          if(this.allowApproxSynth&&this.context.state==='running'&&typeof this.context.createBuffer==='function'){
+            if(![...this.synthBuffers.keys()].some(k=>k.startsWith('generic-'))){try{for(const [id,clip] of buildGenericEngineBuffers(this.context))this.synthBuffers.set(id,clip);}catch{}}
+            if(!SYNTH_ANCHORS.some(a=>this.synthBuffers.has(a.id))){try{for(const [id,clip] of buildApproxSixCylBuffers(this.context))this.synthBuffers.set(id,clip);}catch{}}
+            // Start original engine effects for cars without packaged engine
+            // recordings after the browser unlocks audio, while cars with
+            // packaged recordings wait until their clip attempts settle.
+            if(this.synthBuffers.size){this.enabled=true;this.reason=pile.length?'Synthesized engine effects ready; loading recordings':'Original synthesized engines ready';this._syncMaster();this._notify();}
+          }
           for(let i=0;i<pile.length;i+=3){
             if(this.disposed||token!==this.epoch)return false;
             await Promise.all(pile.slice(i,i+3).map(c=>this._load(c,token,this.abort.signal)));
@@ -218,7 +221,7 @@ export class CarAudio {
         }catch{
           if(!this.disposed&&token===this.epoch){this.enabled=false;this._stopVoices();this._syncMaster();this.reason='Tap Enable sound to retry';}return false;
         }finally{
-          if(token===this.epoch&&!this.disposed){this.loading=false;this.pending=null;this.abort=null;this._notify();}
+          if(token===this.epoch&&!this.disposed){this.pendingClips.clear();this.loading=false;this.pending=null;this.abort=null;this._notify();}
         }
       })();
       return await this.pending;
@@ -248,6 +251,8 @@ export class CarAudio {
       this.buffers.set(clip.path,{clip,buffer:b,start,end:Math.min(end,b.duration)});this.failed.delete(clip.path);
     }catch{
       if(!this.disposed&&token===this.epoch)this.failed.add(clip.path);
+    }finally{
+      if(!this.disposed&&token===this.epoch)this.pendingClips.delete(clip.path);
     }
   }
   setVolume(value){this.volume=unit(value);this._syncMaster();return this.volume;}
@@ -272,7 +277,7 @@ export class CarAudio {
     catch{this.reason='Tap Enable sound to unlock audio';this._notify();return false;}
   }
   disable(){
-    this.epoch++;this.abort?.abort();this.abort=null;this.loading=false;this.pending=null;this.enabled=false;
+    this.epoch++;this.abort?.abort();this.abort=null;this.loading=false;this.pending=null;this.pendingClips.clear();this.enabled=false;
     this._stopVoices();this._syncMaster();this.reason=this.bank.count||this.allowApproxSynth?'Sound effects muted':'No verified recordings packaged';this._notify();
   }
   _stopVoices(){
@@ -317,18 +322,22 @@ export class CarAudio {
     if(id!==this.carId){this.carId=id;this._stopVoices();this.frame=.05;}
     if(this.frame<.033&&(this.voices.size||this.synthVoices.size))return;this.frame=0;
     this._syncMaster();const now=this.context.currentTime;
-    const anchors=(this.bank.engines[id]||[]).filter(c=>this.buffers.has(c.path));
+    const requested=this.bank.engines[id]||[];
+    const enginePending=requested.length>0&&requested.some(c=>!this.buffers.has(c.path)&&this.pendingClips.has(c.path));
+    const anchors=enginePending?[]:requested.filter(c=>this.buffers.has(c.path));
     const effects=effectTargets({...state,driving:true});
     const weights=engineWeights(anchors,effects.rpm),byPath=new Map(weights.map(v=>[v.path,v]));
-    for(const c of anchors){
+    for(const c of requested){
       const w=byPath.get(c.path);let v=this.voices.get(c.path);
-      if(w&&effects.engine>0)v=v||this._voice(c);
-      this._voiceLevel(c.path,v,w?effects.engine*w.weight:0,w?.rate,now,.045);
+      const isNew=!v&&!!(w&&effects.engine>0&&this.buffers.has(c.path));
+      if(isNew)v=this._voice(c);
+      this._voiceLevel(c.path,v,w?effects.engine*w.weight:0,w?.rate,now,isNew?.085:.045);
     }
     // Original fictional engines use bounded baked loops. Recorded flat-six
-    // remains authoritative inside its verified RPM anchors.
-    const flatSix=this.allowApproxSynth&&SYNTH_FALLBACK_META.allowedCars.includes(id);
-    const generic=this.allowApproxSynth&&hasGenericEngine(id)&&anchors.length===0;
+    // remains authoritative inside its verified RPM anchors; wait for all
+    // requested engine clip attempts to settle before falling back.
+    const flatSix=!enginePending&&this.allowApproxSynth&&SYNTH_FALLBACK_META.allowedCars.includes(id);
+    const generic=!enginePending&&this.allowApproxSynth&&hasGenericEngine(id)&&anchors.length===0;
     const sWeights=effects.engine>0?(generic?genericEngineWeights(id,effects.rpm):flatSix?approxSynthWeights(effects.rpm,SYNTH_ANCHORS,recordedEngineCoverage(anchors,effects.rpm)):[]):[];
     const byId=new Map(sWeights.filter(w=>this.synthBuffers.has(w.id)).map(w=>[w.id,w]));
     this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
