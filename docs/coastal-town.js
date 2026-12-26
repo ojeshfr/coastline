@@ -1634,11 +1634,7 @@ function addDoorstepAccess(b, links, { box, tint, mult }) {
       const bedBot = ply - 0.24;
       const bedTop = ply + 0.24;
       box(b, plx, (bedBot + bedTop) * 0.5, plz, 0.78, bedTop - bedBot, 0.78, cheekStone, angle, true);
-      box(b, plx, bedTop + 0.04, plz, 0.68, 0.09, 0.68, terra, angle);
-      box(b, plx, bedTop + 0.09, plz, 0.58, 0.04, 0.58, soil, angle);
-      box(b, plx - 0.08, bedTop + 0.28, plz - 0.06, 0.38, 0.36, 0.36, leafA, angle + 0.22);
-      box(b, plx + 0.10, bedTop + 0.24, plz + 0.09, 0.32, 0.30, 0.32, leafB, angle - 0.31);
-      box(b, plx, bedTop + 0.44, plz, 0.20, 0.14, 0.20, petal, angle + 0.1);
+      addPlanterProp(b, plx, bedTop, plz, angle, box, tint, true);
     }
   }
 }
