@@ -1,3 +1,4 @@
+import {reverseV172Shoulder} from './qa-support/v172-shoulder-pin.mjs';
 import {reverseV171World} from './qa-support/v171-world-pin.mjs';
 import {reverseV164Massif} from './qa-support/v164-massif-pin.mjs';
 import assert from 'node:assert/strict';
@@ -15,7 +16,7 @@ const buf=readFileSync(BOULDER_SPEC.url),ab=buf.buffer.slice(buf.byteOffset,buf.
 assert.equal(sha(buf),BOULDER_SPEC.sha256);assert.equal(buf.length,BOULDER_SPEC.bytes);assert.equal(receipt.license,'CC0');assert.equal(receipt.metrics.glb_sha256,BOULDER_SPEC.sha256);assert.ok(validateBoulderGLB(ab));assert.equal(validateBoulderGLB(ab.slice(0,-1)),false);
 assert.equal(receipt.metrics.reimport_welded_topology.boundary_edges,0);assert.equal(receipt.metrics.reimport_welded_topology.other_nonmanifold_edges,0);
 const src=readFileSync('./docs/world.js','utf8'),old=stripV170BoulderHooks(src);
-assert.equal(sha(reverseV164Massif(reverseV171World(src))),'21a08eb2c626f2df8e36bc5c3dd5e05947b27f501382e9274dfa5997787f38d8','exact independently pinned V160 source after reversing only known V171 and V164 overlays');
+assert.equal(sha(reverseV164Massif(reverseV171World(reverseV172Shoulder(src)))),'21a08eb2c626f2df8e36bc5c3dd5e05947b27f501382e9274dfa5997787f38d8','exact independently pinned V160 source after reversing only known V171 and V164 overlays');
 const url=new URL('./docs/world.js',import.meta.url),baseline=await import('data:text/javascript;base64,'+Buffer.from(old.replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g,(_,a,p,b)=>a+new URL(p,url).href+b).replaceAll('import.meta.url',JSON.stringify(url.href))).toString('base64'));
 // Actual GLTFLoader decode with only bitmap pixels stubbed for CPU-only QA.
 // The local JPEG bitstreams themselves, exact source hash and Blender reimport
@@ -78,4 +79,4 @@ for(const [label,o] of [['bad digest',{digest:async()=>false}],['bad GLB',{fetch
 }
 let resolvePending,aborted=false;const {w:lateWorld,init:lateInit}=stubWorld();const late=lateInit({fetcher:async(url,opts)=>{opts.signal.addEventListener('abort',()=>aborted=true);return new Promise(r=>resolvePending=r);}});const pending=late.request();lateWorld.quality='low';late.suspend();assert.ok(aborted);resolvePending(resp());await pending;assert.equal(late.model,null);assert.equal(lateWorld.rocks.count,1);assert.equal(lateWorld.root.children.length,1);late.dispose();
 const {w:parseWorld,init:parseInit}=stubWorld();let parseCb;const stale= parseInit({loader:()=>({parse:(b,path,cb)=>{parseCb=cb;}})});const parsing=stale.request();while(!parseCb)await new Promise(r=>setImmediate(r));stale.dispose();const lateScene=new T.Group(),lateMesh=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial());lateScene.add(lateMesh);let lateDis=0;lateMesh.geometry.addEventListener('dispose',()=>lateDis++);lateMesh.material.addEventListener('dispose',()=>lateDis++);parseCb({scene:lateScene});await parsing;assert.equal(lateDis,2);assert.equal(parseWorld.root.children.length,1);
-console.log(JSON.stringify({status:'PASS',exactV160:sha(reverseV164Massif(reverseV171World(src))),preBoulderV171:sha(old),actualGLBSHA:sha(buf),memberships,selectedVertices: selectedVerts,maxNear,maxExtraTriangles:maxAdded,extraDraws:1,worldBudgetBefore,worldBudgetAfter,cachedHigh:1,lowToHighRefetch:1,assetBytes:buf.length,low:'exact matrices/colors + zero fetch',faults:'bad hash/schema/parse/network, bounded stream, late abort and parse disposal',imageCloses}));
+console.log(JSON.stringify({status:'PASS',exactV160:sha(reverseV164Massif(reverseV171World(reverseV172Shoulder(src)))),preBoulderV173:sha(old),actualGLBSHA:sha(buf),memberships,selectedVertices: selectedVerts,maxNear,maxExtraTriangles:maxAdded,extraDraws:1,worldBudgetBefore,worldBudgetAfter,cachedHigh:1,lowToHighRefetch:1,assetBytes:buf.length,low:'exact matrices/colors + zero fetch',faults:'bad hash/schema/parse/network, bounded stream, late abort and parse disposal',imageCloses}));

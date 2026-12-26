@@ -1,3 +1,4 @@
+import {reverseV174Balcony} from './qa-support/v174-balcony-pin.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
@@ -17,7 +18,7 @@ const mod=s=>import(data(s+'\nexport {makeTile,roadX};'));
 // retaining every other source byte, including V157 lamp metadata.
 // Independent source pins prevent normalizing away unrelated changes.
 const townURL=new URL('./docs/coastal-town.js',import.meta.url);
-const currentTown=readFileSync(townURL,'utf8').replaceAll('\r\n','\n');
+const currentTown=reverseV174Balcony(readFileSync(townURL,'utf8'));
 const sourceHash=x=>createHash('sha256').update(x.replaceAll('\r\n','\n').replaceAll('\n','\r\n')).digest('hex');
 const one=(x,from,to='')=>{assert.equal(x.split(from).length,2,'unexpected or repeated scoped facade hunk');return x.replace(from,to);};
 const helperStart='// Raised masonry casing with a genuine shallow return to the inset glass.';
@@ -33,7 +34,7 @@ for(const hunk of ["\nimport {planScanLamp} from './town-scan-lamps.js';", "    
 assert.equal(sourceHash(exactV156),'d9f68db3e0406a20e91b2b9b8003257722df56056009592bf71fac2abd684c06','exact V156 town source still pinned');
 const preFacadeWorld=rewrite(world,url).replace(new URL('./coastal-town.js',url).href,data(rewrite(preFacade,townURL)));
 
-const [a,b,c]=await Promise.all([mod(rewrite(world,url)),mod(old),mod(preFacadeWorld)]);
+const [a,b,c,d]=await Promise.all([mod(rewrite(world,url).replace(new URL('./coastal-town.js',url).href,data(rewrite(currentTown,townURL)))),mod(old),mod(preFacadeWorld),mod(rewrite(world,url))]);
 const names=['foamMat','landMat','landMatLow','roadMat','propMat','propMatHigh','signMat','signMatHigh'];
 const makeHost=q=>({quality:q,_cottage:{variant:'sculta'},...Object.fromEntries(names.map(k=>[k,new T.MeshBasicMaterial({side:T.DoubleSide})]))});
 function sha(g){
@@ -47,7 +48,7 @@ function sha(g){
 // The V147 courtyard is an intentional appended prop range. Remove only
 // its exact vertex/triangle interval, remap the remaining indices and compare
 // every pre-existing attribute byte and index with the historical baseline.
-function shaWithoutCourtyard(g,yard){
+function shaWithoutCourtyard(g,yard,indexType=g.index.array.constructor){
  const {vertexStart,vertexCount,triangles}=yard,end=vertexStart+vertexCount;
  assert.ok(Number.isInteger(vertexStart)&&Number.isInteger(vertexCount)&&vertexCount>0);
  const h=createHash('sha256');
@@ -64,14 +65,36 @@ function shaWithoutCourtyard(g,yard){
   if(inside[0])removed++;else kept.push(...tri.map(v=>v>=end?v-vertexCount:v));
  }
  assert.equal(removed,triangles,'exact intentional courtyard triangles removed');
- const out=new ix.constructor(kept);h.update(Buffer.from(out.buffer,out.byteOffset,out.byteLength));
+ const out=new indexType(kept);for(let i=0;i<kept.length;i++)assert.equal(out[i],kept[i],'index remap must be lossless');h.update(Buffer.from(out.buffer,out.byteOffset,out.byteLength));
  return h.digest('hex');
 }
 let added=0,faces=0,rays=0,clearance=Infinity;const labelUse=new Set(),summary={};
 for(const q of ['high','low'])for(const id of [-24,-23,-22,-21,-20,-19]){
- const h=makeHost(q),t=a.makeTile(h,id),o=b.makeTile(h,id),pre=c.makeTile(h,id);
+ const h=makeHost(q),t=a.makeTile(h,id),o=b.makeTile(h,id),pre=c.makeTile(h,id),live=d.makeTile(h,id);
  const byMat=(tile,m)=>tile.group.children.find(x=>x.material===h[m]);
- const town=[-22,-21,-20].includes(id),signs=byMat(t,q==='high'?'signMatHigh':'signMat'),oldSigns=byMat(o,q==='high'?'signMatHigh':'signMat');
+ const town=[-22,-21,-20].includes(id),signs=byMat(live,q==='high'?'signMatHigh':'signMat'),oldSigns=byMat(o,q==='high'?'signMatHigh':'signMat');
+ // Historical hash comparison uses pre-balcony source; actual V175 prop
+ // bytes outside precisely the new assembly interval and actual sign rays
+ // are independently checked here.
+ assert.equal(live.group.children.length,t.group.children.length);
+ const ranges=live.coastalTown?.balconyLife??[];
+ for(const name of names){
+  const actual=byMat(live,name),prior=byMat(t,name);assert.equal(!!actual,!!prior);
+  if(!actual)continue;
+  if(q==='high'&&town&&name==='propMatHigh'){
+   assert.ok(ranges.length>0);
+   const r={vertexStart:ranges[0].vertexStart,vertexCount:0,triangles:0};
+   for(const v of ranges){assert.equal(v.vertexStart,r.vertexStart+r.vertexCount);r.vertexCount+=v.vertexCount;r.triangles+=v.triangles;}
+   const ag=actual.geometry,pg=prior.geometry;
+   if(ag.index.array.constructor!==pg.index.array.constructor){
+    assert.equal(id,-21,'only actual V174 high-density chunk crosses Uint16 max');
+    assert.equal(pg.index.array.constructor,Uint16Array);assert.equal(ag.index.array.constructor,Uint32Array);
+    assert.ok(pg.attributes.position.count<=65535&&ag.attributes.position.count>65535);
+   }
+   assert.equal(shaWithoutCourtyard(ag,r,pg.index.array.constructor),sha(pg),'exact props outside appended V174 balcony interval; lossless original index width');
+  }else assert.equal(sha(actual.geometry),sha(prior.geometry),'actual V175 unchanged non-balcony buffers');
+ }
+ if(town)assert.deepEqual(live.coastalTown.shopSignage,t.coastalTown.shopSignage,'actual V175 signage metadata unchanged');
  for(const name of names.filter(k=>!k.startsWith('sign'))){
   const m=byMat(t,name),p=byMat(o,name),beforeFacade=byMat(pre,name);assert.equal(!!m,!!p);assert.equal(!!m,!!beforeFacade);
   if(m){
@@ -91,7 +114,7 @@ for(const q of ['high','low'])for(const id of [-24,-23,-22,-21,-20,-19]){
  else {
   const records=t.coastalTown.shopSignage;assert.deepEqual(records,pre.coastalTown.shopSignage,'actual signage metadata unchanged by facade');
   assert.ok(records.length>=15&&records.length<=45);
-  const g=signs.geometry,prop=byMat(t,'propMatHigh');prop.updateMatrixWorld(true);signs.updateMatrixWorld(true);
+  const g=signs.geometry,prop=byMat(live,'propMatHigh');prop.updateMatrixWorld(true);signs.updateMatrixWorld(true);
   const oldUV=oldSigns?.geometry.attributes.uv.array||[],oldP=oldSigns?.geometry.attributes.position.array||[];
   assert.deepEqual(Array.from(g.attributes.uv.array.slice(0,oldUV.length)),Array.from(oldUV));
   assert.deepEqual(Array.from(g.attributes.position.array.slice(0,oldP.length)),Array.from(oldP));
@@ -138,7 +161,7 @@ for(const q of ['high','low'])for(const id of [-24,-23,-22,-21,-20,-19]){
    assert.deepEqual(pair[0].s.uv,pair[1].s.uv);
   }
  }
- for(const tile of [t,o,pre])tile.group.traverse(m=>m.geometry?.dispose());for(const name of names)h[name].dispose();
+ for(const tile of [t,o,pre,live])tile.group.traverse(m=>m.geometry?.dispose());for(const name of names)h[name].dispose();
 }
 assert.equal(added,2);assert.ok(faces<=120&&faces>=60);assert.equal(labelUse.size,8);
 

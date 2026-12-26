@@ -1,3 +1,4 @@
+import {reverseV172Shoulder} from './qa-support/v172-shoulder-pin.mjs';
 import {reverseV171World} from './qa-support/v171-world-pin.mjs';
 import {reverseV164Massif} from './qa-support/v164-massif-pin.mjs';
 // Actual canonical pavement/terrain and exact pre-detail V156 world proof.
@@ -11,7 +12,7 @@ import {stonegateChunkMesh,stonegateRibbonContains} from './docs/stonegate-rende
 import {projectStonegate,STONEGATE_ASPHALT_HALF_WIDTH,STONEGATE_CHUNK_IDS} from './docs/stonegate-route.js';
 import {stonegateDetailHeight,STONEGATE_DASH_PERIOD,STONEGATE_EDGE_CENTER} from './docs/stonegate-road-detail.js';
 const sha=b=>createHash('sha256').update(b).digest('hex'),url=new URL('./docs/world.js',import.meta.url),src=readFileSync(url,'utf8').replaceAll('\r\n','\n');
-let old=src,pinWorld=reverseV171World(src);for(const x of ["\nimport {buildStonegateDetails} from './stonegate-road-detail.js';",'if(bypass)tile.stonegateDetails=buildStonegateDetails(tile,id,mobile,{surface:props.surface,box,tint,mult});\n']){assert.equal(old.split(x).length,2);old=old.replace(x,'');assert.equal(pinWorld.split(x).length,2);pinWorld=pinWorld.replace(x,'');}
+let old=src,pinWorld=reverseV171World(reverseV172Shoulder(src));for(const x of ["\nimport {buildStonegateDetails} from './stonegate-road-detail.js';",'if(bypass)tile.stonegateDetails=buildStonegateDetails(tile,id,mobile,{surface:props.surface,box,tint,mult});\n']){assert.equal(old.split(x).length,2);old=old.replace(x,'');assert.equal(pinWorld.split(x).length,2);pinWorld=pinWorld.replace(x,'');}
 assert.equal(sha(reverseV164Massif(pinWorld).replaceAll('\n','\r\n')),'59266ababe3c16cb625837926fb5b854864d482e4a817b5e9092484c06cfa850','independent lamp+greening world excluding road details');
 let exactV156=reverseV164Massif(pinWorld);for(const a of ["\nimport {TownScanLamps,registerScanLampFallback} from './town-scan-lamps.js';","if(b===tile.prop&&tile.townScanLampSites)registerScanLampFallback(tile,geo);","this._townScanLamps=new TownScanLamps(this);","this._townScanLamps?.suspend();","this._townScanLamps?.beforeEvict(t);","this._townScanLamps?.sync(z,phase);","this._townScanLamps?.dispose();","import { buildStonegateGreening, appendStonegateGreening } from './stonegate-greening.js';\n","if(bypass&&!mobile)tile.stonegateGreening=buildStonegateGreening(tile,{z0,surface:props.surface,water:WATER,allowed:(o,z,pad)=>!blocked(o,z,pad)});\n"," if(!mobile)appendStonegateGreening(this);\n"]){assert.equal(exactV156.split(a).length,2);exactV156=exactV156.replace(a,'');}
 assert.equal(sha(exactV156.replaceAll('\n','\r\n')),'12c350353722ab2c448fb440622bb501560fa48f8f7412c4087e39c5a2d481c1','exact V156 still pinned');

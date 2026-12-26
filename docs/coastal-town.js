@@ -1,6 +1,7 @@
 import {SHOP_SIGN_LABELS,shopLabelIndex,shopLabelAtlasUV} from './wayfinding.js';
 import { planTownPeople } from './town-people-layout.js';
 import {planScanLamp} from './town-scan-lamps.js';
+import {appendTownBalconyLife} from './town-balcony-life.js';
 /* Unique nonrepeating 576m coastal town approach on main route C1.
    Exact chunks: -20, -21, -22 (3 x 192m, z in [-4224, -3648]).
    Stage 1 scenic urban through-route; chunk -20 reserves the private Stage 2b
@@ -1880,6 +1881,8 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     courtyard.vertexCount = b.p.length / 3 - vertexStart;
     courtyard.triangles = (b.i.length - indexStart) / 3;
   }
+  // High only, after all historical town ranges and placement planning.
+  const balconyLife=mobile?[]:appendTownBalconyLife(b,plan.buildings,{tint,mult});
   const streetLifeCounts = {};
   for (const it of streetLife) streetLifeCounts[it.kind] = (streetLifeCounts[it.kind] || 0) + 1;
   const doorstepAccessCounts = {};
@@ -1905,6 +1908,7 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     doorstepAccessCount: doorstepAccess.length,
     doorstepAccessCounts,
     facadeDepth,
+    balconyLife,
     shopSignage,
     sidewalkSegments: Math.max(0, plan.sidewalk.length - 1),
     buildings: plan.buildings.map(s => ({

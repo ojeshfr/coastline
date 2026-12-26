@@ -1,3 +1,5 @@
+import {reverseV174Balcony} from './qa-support/v174-balcony-pin.mjs';
+import {reverseV172Shoulder} from './qa-support/v172-shoulder-pin.mjs';
 import {reverseV171World} from './qa-support/v171-world-pin.mjs';
 import {reverseV164Massif} from './qa-support/v164-massif-pin.mjs';
 // Actual CC0 asset and isolated V156 world geometry: no browser/render required.
@@ -18,11 +20,11 @@ const noExternal=JSON.parse(buf.subarray(20,20+buf.readUInt32LE(12)));assert.equ
 const worldURL=new URL('./docs/world.js',import.meta.url),townURL=new URL('./docs/coastal-town.js',import.meta.url);
 const lf=s=>s.replaceAll('\r\n','\n');
 const remove=(s,a,b='')=>{assert.equal(s.split(a).length,2,'missing or repeated exact owned source hunk');return s.replace(a,b);};
-const world=lf(readFileSync(worldURL,'utf8')),town=lf(readFileSync(townURL,'utf8'));
+const world=lf(readFileSync(worldURL,'utf8')),town=reverseV174Balcony(readFileSync(townURL,'utf8'));
 let oldTown=remove(town,"\nimport {planScanLamp} from './town-scan-lamps.js';");
 oldTown=remove(oldTown,'      const lampStartVertex=b.p.length/3;\n      const lampSite=planScanLamp(b,peopleWalkRange,lp,id,{roadX,roadSlope,streetTrees:plan.streetTrees,streetLife,branchFurniture});\n');
 oldTown=remove(oldTown,'\n      if(lampSite){(tile.townScanLampSites??=[]).push({...lampSite,vertexStart:lampStartVertex,vertexCount:b.p.length/3-lampStartVertex});}');
-let oldWorld=world,pinWorld=reverseV171World(world);for(const a of ["\nimport {TownScanLamps,registerScanLampFallback} from './town-scan-lamps.js';",'if(b===tile.prop&&tile.townScanLampSites)registerScanLampFallback(tile,geo);','this._townScanLamps=new TownScanLamps(this);','this._townScanLamps?.suspend();','this._townScanLamps?.beforeEvict(t);','this._townScanLamps?.sync(z,phase);','this._townScanLamps?.dispose();']){oldWorld=remove(oldWorld,a);pinWorld=remove(pinWorld,a);}
+let oldWorld=world,pinWorld=reverseV171World(reverseV172Shoulder(world));for(const a of ["\nimport {TownScanLamps,registerScanLampFallback} from './town-scan-lamps.js';",'if(b===tile.prop&&tile.townScanLampSites)registerScanLampFallback(tile,geo);','this._townScanLamps=new TownScanLamps(this);','this._townScanLamps?.suspend();','this._townScanLamps?.beforeEvict(t);','this._townScanLamps?.sync(z,phase);','this._townScanLamps?.dispose();']){oldWorld=remove(oldWorld,a);pinWorld=remove(pinWorld,a);}
 assert.equal(sha(oldTown.replaceAll('\n','\r\n')),'35b3890c9f7e8c21882112ca591aabf2ef9be0d573a525a32633fc409539c60d');
 assert.equal(sha(reverseV164Massif(pinWorld).replaceAll('\n','\r\n')),'7f702aba79d4f14e5f77837428b43c3f670fb5f08c9dea34d04b35b4b94e8621','independent road+greening world excluding lamps');
 let exactV156=reverseV164Massif(pinWorld);for(const a of ["\nimport {buildStonegateDetails} from './stonegate-road-detail.js';","if(bypass)tile.stonegateDetails=buildStonegateDetails(tile,id,mobile,{surface:props.surface,box,tint,mult});\n","import { buildStonegateGreening, appendStonegateGreening } from './stonegate-greening.js';\n","if(bypass&&!mobile)tile.stonegateGreening=buildStonegateGreening(tile,{z0,surface:props.surface,water:WATER,allowed:(o,z,pad)=>!blocked(o,z,pad)});\n"," if(!mobile)appendStonegateGreening(this);\n"])exactV156=remove(exactV156,a);
@@ -30,7 +32,12 @@ assert.equal(sha(exactV156.replaceAll('\n','\r\n')),'12c350353722ab2c448fb440622
 const data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 const rewrite=(s,u,townOverride=null)=>s.replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g,(_,a,p,b)=>a+(townOverride&&p==='./coastal-town.js'?townOverride:new URL(p,u).href)+b).replaceAll('import.meta.url',JSON.stringify(u.href));
 const current=await import(data(rewrite(world,worldURL)+'\nexport {makeTile,roadX};'));
-const before=await import(data(rewrite(oldWorld,worldURL,data(rewrite(oldTown,townURL)))+'\nexport {makeTile,roadX};'));
+// Historical town hash above excludes V174. Restore just its three known
+// hooks to the lamp-off geometry comparator, preserving actual live rays.
+let oldWithBalcony=remove(oldTown,"import { planTownPeople } from './town-people-layout.js';","import { planTownPeople } from './town-people-layout.js';\nimport {appendTownBalconyLife} from './town-balcony-life.js';");
+oldWithBalcony=remove(oldWithBalcony,"  const streetLifeCounts = {};","  // High only, after all historical town ranges and placement planning.\n  const balconyLife=mobile?[]:appendTownBalconyLife(b,plan.buildings,{tint,mult});\n  const streetLifeCounts = {};");
+oldWithBalcony=remove(oldWithBalcony,"    facadeDepth,\n    shopSignage,","    facadeDepth,\n    balconyLife,\n    shopSignage,");
+const before=await import(data(rewrite(oldWorld,worldURL,data(rewrite(oldWithBalcony,townURL)))+'\nexport {makeTile,roadX};'));
 const mats=['foamMat','landMat','landMatLow','roadMat','propMat','propMatHigh','signMat','signMatHigh'];
 const host=quality=>({quality,_cottage:{variant:'sculta'},...Object.fromEntries(mats.map(k=>[k,new T.MeshBasicMaterial({side:T.DoubleSide})]))});
 const a=host('high'),b=host('low'),tiles=new Map(),sites=[];const snapshots=new Map();let rayTests=0,drawRangeTests=0,anchorTests=0,pedestrianChecks=0,maxPlinthHeight=0,minBottomBurial=Infinity,minTopAboveWalk=Infinity;

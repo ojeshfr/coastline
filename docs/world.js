@@ -21,6 +21,7 @@ import { ridgeSpurShelfHeight, buildRidgeSpurGeometry, ridgeSpurStations, ridgeS
 import { isStonegateChunk } from './stonegate-route.js';
 import { buildStonegateGeometry } from './stonegate-render.js';
 import {buildStonegateDetails} from './stonegate-road-detail.js';
+import {decorateStonegateShoulderMaterial} from './stonegate-shoulder-material.js';
 import { stonegateStations, stonegateMeshHeight, stonegateBenchWeight, stonegateReserved } from './stonegate-terrain.js';
 import { buildStonegateGreening, appendStonegateGreening } from './stonegate-greening.js';
 import { woodlandPocket, woodlandCorridor, woodlandHeight, woodlandColor, woodlandStand, woodlandEnclosureCandidates } from './woodland-pocket.js';
@@ -878,7 +879,7 @@ function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
    s.fragmentShader=s.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
     if(vCoastStoneUv.z>4.5&&vCoastStoneUv.z<5.5)totalEmissiveRadiance+=vec3(.94,.34,.075)*uHouseNight*.68;`);
  };
- m.customProgramCacheKey=()=>'coast-prop-surfaces-4-hamlet';return m;
+ m.customProgramCacheKey=()=>'coast-prop-surfaces-4-hamlet';return decorateStonegateShoulderMaterial(m);
 }
 const terrainAt=(b,o,z)=>b.surface?b.surface(roadX(z)+o,z):ground(o,z);
 import {addHighRail} from './rail-profile.js';
