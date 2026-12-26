@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from './docs/vendor/three.module.js';
-import {RoadPostFX,chooseRoadPostFX,speedMotionBlurStrength} from './docs/road-postfx.js';
+import {RoadPostFX,chooseRoadPostFX,speedMotionBlurStrength,POSTFX_IDLE_RETAIN_MS} from './docs/road-postfx.js';
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(57,16/9,.07,3800);
 const admitted={mode:'ao',quality:'high',softwareGL:false,mobile:false,cameraMode:'chase',night:.8};
 function mock(w=1920,h=1080){
@@ -90,4 +90,25 @@ test('12 speed blur one scene, one composite, bounded texture allocation, real r
  assert.equal(fx.targets,targets);assert.ok(fx.materials.output.uniforms.motionShutter.value>0);assert.notDeepEqual(fx.materials.output.uniforms.motionPreviousFromCurrent.value.elements,new THREE.Matrix4().elements);
  cam.position.z=-500;cam.updateMatrixWorld(true);fx.render(scene,cam,{...q,frameTime:1032});assert.equal(fx.materials.output.uniforms.motionShutter.value,0);
  fx.render(scene,cam,{...q,quality:'low',frameTime:1048});assert.equal(fx.targets,null);assert.equal(fx.speedPreviousTime,null);fx.dispose();
+});
+test('13 active-idle-active keeps targets and materials, no draws or stale motion',()=>{
+ const r=mock(),fx=new RoadPostFX(r),q={...admitted,mode:'speed',motionBlur:.8};fx.render(scene,camera,{...q,frameTime:1000});fx.render(scene,camera,{...q,frameTime:1016});
+ const t=fx.targets,m=fx.materials,d=disposed(t.scene);r.log.length=0;fx.idle(1032);
+ assert.equal(r.log.length,0);assert.equal(fx.stats.mode,'off');assert.equal(fx.stats.allocatedBytes,t.bytes);assert.equal(fx.speedPreviousTime,null);
+ fx.render(scene,camera,{...q,frameTime:1048});assert.equal(fx.targets,t);assert.equal(fx.materials,m);assert.equal(d.count,0);assert.equal(r.gl.checks,1);
+ assert.equal(m.output.uniforms.motionShutter.value,0);assert.deepEqual(draws(r).map(x=>x[1]),['scene','Coastline final ACES output']);fx.dispose();assert.equal(d.count,1);
+});
+test('14 continuous long idle releases targets once, keeps materials; activity restarts the delay',()=>{
+ const r=mock(),fx=new RoadPostFX(r),q={...admitted,mode:'speed',motionBlur:.8};fx.render(scene,camera,q);
+ const t=fx.targets,m=fx.materials,d=disposed(t.scene),mat=disposed(m.output);
+ fx.idle(1000);fx.idle(999+POSTFX_IDLE_RETAIN_MS);assert.equal(fx.targets,t);
+ fx.render(scene,camera,q);fx.idle(1000+POSTFX_IDLE_RETAIN_MS);assert.equal(fx.targets,t);
+ r.log.length=0;fx.idle(1000+2*POSTFX_IDLE_RETAIN_MS);fx.idle(2000+2*POSTFX_IDLE_RETAIN_MS);
+ assert.equal(d.count,1);assert.equal(mat.count,0);assert.equal(fx.targets,null);assert.equal(fx.materials,m);assert.equal(fx.stats.allocatedBytes,0);assert.equal(m.output.uniforms.tScene.value,null);assert.equal(r.log.length,0);
+ fx.render(scene,camera,q);assert.notEqual(fx.targets,t);assert.equal(fx.materials,m);fx.dispose();assert.equal(mat.count,1);
+});
+test('15 failure after idle reuse releases targets and materials on dispose',()=>{
+ const r=mock(),fx=new RoadPostFX(r),q={...admitted,mode:'speed',motionBlur:.8};fx.render(scene,camera,q);fx.idle(1000);
+ const d=disposed(fx.targets.scene),mat=disposed(fx.materials.output);r.throwOnce=true;fx.render(scene,camera,q);
+ assert.equal(fx.failed,true);assert.equal(d.count,1);assert.equal(fx.targets,null);fx.dispose();assert.equal(mat.count,1);
 });

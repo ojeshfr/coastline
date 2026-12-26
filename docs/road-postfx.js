@@ -5,6 +5,9 @@
 import * as THREE from './vendor/three.module.js';
 export const POSTFX_MODES=Object.freeze(['off','ao','glow','speed']);
 const AO_MAX=65,MAX_PIXELS=1920*1080,MAX_SIDE=1920;
+// Speed/FPS gates can flap for a few seconds (traffic, braking, frame spikes).
+// Keep targets that long to avoid GPU reallocation, then give the memory back.
+export const POSTFX_IDLE_RETAIN_MS=5000;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const validDimension=x=>Number.isInteger(x)&&x>0;
 const quadVertex=`
@@ -239,7 +242,7 @@ export class RoadPostFX{
   this.quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),mats.output);this.quad.frustumCulled=false;this.quadScene.add(this.quad);
  }
  _disposeTargets(){
-  this.speedPreviousTime=null;
+  this.speedPreviousTime=null;this.idleSince=null;
   if(this.targets){
    for(const t of [this.targets.scene,this.targets.aux,this.targets.blur])t?.dispose();
    this.targets=null;
@@ -274,7 +277,16 @@ export class RoadPostFX{
  _normal(scene,camera,reason){
   this._disposeTargets();this.stats={mode:'off',reason,sceneDraws:1,postDraws:0,allocatedBytes:0,samples:0};this.renderer.render(scene,camera);return this.stats;
  }
+ // Transient inactivity only: the caller draws the scene directly. Hard gates
+ // must use dispose(). Motion history is dropped so reactivation has no stale flow.
+ idle(now){
+  if(this.lost)return;
+  this.speedPreviousTime=null;
+  if(this.targets){this.idleSince??=now;if(now-this.idleSince>=POSTFX_IDLE_RETAIN_MS)this._disposeTargets();}
+  this.stats={mode:'off',reason:'idle',sceneDraws:1,postDraws:0,allocatedBytes:this.targets?.bytes??0,samples:this.targets?.samples??0};
+ }
  render(scene,camera,options={}){
+  this.idleSince=null;
   const r=this.renderer,mode=chooseRoadPostFX(options??{});
   if(this.lost||r.getContext()?.isContextLost?.())return {mode:'off',reason:'context-lost',sceneDraws:0,postDraws:0,allocatedBytes:0,samples:0};
   if(mode==='off'||this.failed||!supported(r)||r.getRenderTarget()!==null||!camera?.isPerspectiveCamera||r.xr?.isPresenting)return this._normal(scene,camera,mode==='off'?'disabled/policy':'unsupported');

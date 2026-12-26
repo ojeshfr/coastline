@@ -14,6 +14,7 @@ function create({enabled=false,query='',planar=false,overrides={}}={}){
   render(scene,cam,o){
    const mode=chooseRoadPostFX(o);events.push(['fx-render',mode,o.snapshot,o.strength]);this.stats={mode};if(this.failNext){this.failed=true;this.stats.mode='off';}return this.stats;
   }
+  idle(now){events.push(['fx-idle',now]);this.stats={mode:'off'};}
   dispose(){events.push(['fx-dispose']);}
   contextLost(){events.push(['fx-loss']);}
  }
@@ -70,14 +71,34 @@ test('6 actual inspector segment split on mode/select and includes all submitted
 });
 
 
-test('7 public speed effect activates only beyond threshold, releases on Low/cinematic off, no private query needed',()=>{
+test('7 public speed effect activates only beyond threshold, idles on slow, releases on Low/cinematic off, no private query needed',()=>{
  const e=create({overrides:{sim:{speed:50}}});e.run();assert.equal(e.events[1][1],'speed');assert.ok(e.run('roadPostFX')!==null);
- e.ctx.sim.speed=10;e.events.length=0;e.run();assert.deepEqual(e.events,[['fx-dispose'],['direct']]);assert.equal(e.run('roadPostFX'),null);
- e.ctx.sim.speed=50;e.ctx.cinematicMode='off';e.events.length=0;e.run();assert.deepEqual(e.events,[['direct']]);
+ e.ctx.sim.speed=10;e.events.length=0;e.run();assert.deepEqual(e.events,[['fx-idle',10],['direct']]);assert.ok(e.run('roadPostFX')!==null);
+ e.ctx.sim.speed=50;e.ctx.cinematicMode='off';e.events.length=0;e.run();assert.deepEqual(e.events,[['fx-dispose'],['direct']]);assert.equal(e.run('roadPostFX'),null);
  e.ctx.cinematicMode='on';e.ctx.quality='low';e.events.length=0;e.run();assert.deepEqual(e.events,[['direct']]);
  e.ctx.quality='high';e.ctx.cameraMode='cockpit';e.events.length=0;e.run();assert.deepEqual(e.events,[['direct']]);
 });
 
+
+test('11 speed 90/82 and FPS 48 dips reuse one instance; thresholds unchanged',()=>{
+ const e=create({overrides:{sim:{speed:89.9/3.6}}});
+ const step=(kmh,fps=60)=>{e.ctx.sim.speed=kmh/3.6;e.ctx.fps=fps;e.events.length=0;e.run();return e.events.map(a=>a[0]==='fx-render'?a[1]:a[0]);};
+ assert.deepEqual(step(89.9),['direct']);
+ assert.deepEqual(step(90.1),['fx-construct','speed']);
+ assert.deepEqual(step(82.1),['speed']);
+ assert.deepEqual(step(81.9),['fx-idle','direct']);
+ assert.deepEqual(step(89.9),['fx-idle','direct']);
+ assert.deepEqual(step(90.1),['speed']);
+ assert.deepEqual(step(120,47.9),['fx-idle','direct']);
+ assert.deepEqual(step(120,48),['speed']);
+});
+test('12 hard gates release a transiently idle instance immediately',()=>{
+ for(const patch of [{quality:'low'},{mobile:true},{softwareGL:true},{cameraMode:'cockpit'},{overlay:'pause'},{overlay:'garage'},{document:{hidden:true}},{motionPreference:{matches:true}},{cinematicMode:'off'}]){
+  const e=create({overrides:{sim:{speed:50}}});e.run();e.ctx.sim.speed=10;e.run();Object.assign(e.ctx,patch);e.events.length=0;e.run();
+  assert.deepEqual(e.events,[['fx-dispose'],['direct']],JSON.stringify(patch));assert.equal(e.run('roadPostFX'),null);
+ }
+ const s=create({overrides:{sim:{speed:50}}});s.run();s.events.length=0;s.run('renderWithScenicPlanar(10,{allowPlanarCapture:false,snapshot:true})');assert.deepEqual(s.events,[['fx-dispose'],['direct']]);
+});
 
 test('8 default automatic scenic reflects at low speed, releases before motion blur, never stacks',()=>{
  const e=create({overrides:{scenicPlanarAuto:true,sim:{speed:18}}});e.run();assert.deepEqual(e.events,[['planar-capture',false],['direct']]);
