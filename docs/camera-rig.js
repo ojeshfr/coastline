@@ -141,7 +141,7 @@ export class CameraRig {
     // high-speed opening in close mode so its composition remains distinct.
     const baseFov=cockpit?62+10*portrait:55.8+10.2*portrait;
     const fovTarget=baseFov+motion*(cockpit?expansion*(1.9-.6*portrait)+.24*push-.18*brake:
-      expansion*mix(9.4-2.6*portrait,6.55,close)+mix(.78,.52,close)*push-mix(.40,.29,close)*brake+3.5*narrow);
+      expansion*mix(8.2-2.6*portrait,5.4,close)+mix(.78,.52,close)*push-mix(.40,.29,close)*brake+3.5*narrow);
     const rollTarget=motion*(-turn*(cockpit?.34:1.25)*DEG);
     const pitchTarget=motion*(cockpit?(.009*push-.008*brake):(.065*push-.048*brake));
     const snap=cut||motion===0;
