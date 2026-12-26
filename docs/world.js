@@ -252,6 +252,7 @@ import {dryRoadWearGLSL} from './road-wear.js';
 import {wetRoadMaskGLSL} from './road-wet.js';
 import {roadDetailGLSL} from './road-detail.js';
 import {STRADA_CHIP_SPEC,roadStradaGLSL,roadStradaNormalGLSL} from './road-strada.js';
+import {createStreakUniforms,packVehicleLights,roadLightStreakGLSL,roadLightStreakApplyGLSL} from './road-light-streaks.js';
 function wetRoadMaterial(roadMap,uniforms,retroUniforms,chipUniforms){
  const mat=new THREE.MeshPhysicalMaterial({map:roadMap,color:roadMap?0xe4e4df:0x535657,roughness:.91,metalness:0,ior:1.46,specularIntensity:.65,clearcoat:1,clearcoatRoughness:.38});
  mat.onBeforeCompile=s=>{
@@ -269,6 +270,7 @@ float roadWetNoise(vec2 p){
  return mix(mix(roadWetHash(i),roadWetHash(i+vec2(1,0)),f.x),mix(roadWetHash(i+vec2(0,1)),roadWetHash(i+1.),f.x),f.y);
 }
 float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,width*.5+max(fwidth(x),.012),abs(x-pos));}
+${roadLightStreakGLSL}
 `+s.fragmentShader;
   s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
  ${wetRoadMaskGLSL}
@@ -344,6 +346,7 @@ float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,w
     vec3 sky=mix(uRoadSkyHorizon,uRoadSkyZenith,pow(max(R.y,0.),.45));
     outgoingLight+=sky*fres*(wetFilm*.18+wetPuddle*.50);
   #endif
+  ${roadLightStreakApplyGLSL}
   #include <opaque_fragment>
   gl_FragColor.rgb=coastWoodHaze(gl_FragColor.rgb,vWetWorld,uRoadSkyHorizon,uRoadSkySun,uRoadSunDir,uRoadMist,uRoadCloud);
   `);
@@ -859,7 +862,9 @@ function cabin(b,o,z,s=1){if(b.stone){addRuralCabin(b,o,z,s,{roadX,roadSlope,ter
 function lighthouse(b,o,z){const x=roadX(z)+o,y=terrainAt(b,o,z),base=Math.min(-.65,...Array.from({length:12},(_,i)=>{const a=i*TAU/12,zz=z+1.25*Math.sin(a);return terrainAt(b,x+1.25*Math.cos(a)-roadX(zz),zz)-y-.10;})),rings=[[base,1.25,sc.white],[.4,1.17,sc.white],[6.5,.81,sc.white],[7,.84,sc.amber],[8.2,.81,sc.amber],[9,.78,sc.white],[9.25,1.05,sc.white],[9.47,1.05,sc.steel],[9.5,.77,sc.dark],[10.43,.76,sc.dark],[10.47,1.0,sc.amber],[11.28,.09,sc.amber]];for(let i=1;i<rings.length;i++)for(let k=0;k<12;k++){let a=k*TAU/12,e=(k+1)*TAU/12,p=(j,t)=>[x+Math.cos(t)*rings[j][1],y+rings[j][0],z+Math.sin(t)*rings[j][1]];b.face(p(i-1,e),p(i-1,a),p(i,a),p(i,e),rings[i][2]);}box(b,x,y+1.2,z+3.2,3.2,2.4,2.5,sc.white);box(b,x,y+2.37,z+3.2,3.6,.3,2.9,sc.amber);}
 // An irregular sea stack, built as a weathered ring mesh rather than a sphere.
 // The same angular displacement runs through the rings so the strata line up.
+import {addSeaStack,addSeaArch} from './sea-landmark-shapes.js';
 function seaStack(b,x,z,sx,sz,h,seed){
+ if(b.stone){addSeaStack(b,x,z,sx,sz,h,seed,{rng,WATER,sc,mult,blend});return;}
  const R=rng(seed,840),n=16,taper=[1.16,1.03,.9,.81,.68,.52,.37],up=[-.22,.02,.22,.41,.64,.86,1.0],rs=Array.from({length:n},()=>.76+.44*R()),caps=Array.from({length:n},()=>.88+.17*R()),offset=(R()-.5)*1.05,skew=(R()-.5)*.34;let prev=[];
  for(let j=0;j<taper.length;j++){let ring=[];for(let k=0;k<n;k++){let a=k*TAU/n+offset,rx=sx*rs[k]*taper[j],rz=sz*rs[k]*taper[j],v=up[j],wx=x+Math.cos(a)*rx+skew*sx*v,wz=z+Math.sin(a)*rz+.1*sz*v,wy=WATER+h*v*(j>=3?caps[k]:1);
  let c=j===0?sc.shale:j===1?blend(sc.shale,sc.sand,.13):j===6?blend(sc.shale,sc.moss,.55):blend(sc.shale,sc.stone,.2+.39*R());ring.push(b.v([wx,wy,wz],mult(c,.77+.20*R()+.04*j),null,b.stone?[wz*.31+wx*.075,wy*.31,2]:null));}
@@ -1025,15 +1030,10 @@ function roadsideMasonry(b,id,z0,kind){
 }
 const hashSeed=n=>h2(n,43,97);
 function seaArch(b,zc,id){
- const R=rng(id,887),x=roadX(zc)-86,z=zc-9,n=18,m=9,H=20+R()*6,span=15+R()*4,depth=6.6+R()*2.6;let bases=[];
+ const R=rng(id,887),x=roadX(zc)-86,z=zc-9,H=20+R()*6,span=15+R()*4,depth=6.6+R()*2.6;
  // Bridge-like sea arch silhouette with a true open hole, weathered facets,
  // narrower crown, and submerged footings; its opening faces the road.
- for(let j=0;j<=n;j++){let a=PI*j/n,cx=x+span*Math.cos(a),cy=WATER-1.15+H*Math.sin(a),rr=(4.15+1.4*Math.abs(Math.cos(a)))*(1+.13*Math.sin(j*1.9+id)),row=[];
-  let nx=Math.cos(a),ny=Math.sin(a);
-  for(let k=0;k<m;k++){let v=k*TAU/m,t=rr*(.82+.26*R()),xx=cx+nx*Math.cos(v)*t,yy=cy+ny*Math.cos(v)*t,zz=z+Math.sin(v)*depth*(.78+.22*R());
-   let col=blend(sc.shale,sc.stone,.31+.26*Math.sin(yy*.58+zz*.29)+.27*R());if(yy>WATER+H*.80&&k<3)col=blend(col,sc.moss,.15);row.push(b.v([xx,yy,zz],mult(col,.85+.23*R())));}
-  if(j)for(let k=0;k<m;k++){let l=(k+1)%m;b.q(bases[k],bases[l],row[l],row[k]);}bases=row;
- }
+ addSeaArch(b,{x,z,H,span,depth,R,id,WATER,sc,mult,blend});
  seaStack(b,x-span-3,z+3,6,9,4.6,id*7+11);seaStack(b,x+span+4,z-4,6.1,7.2,5.8,id*7+12);
 }
 function viaduct(b,zc,mobile){
@@ -1495,6 +1495,8 @@ export class World{
  Object.assign(this._masonryUniforms,{uApronMap:{value:this.roadMap},uApronMix:{value:this.roadMap?1:0},uApronWetness:this._roadWetUniforms.uRoadWetness});
  Object.assign(this._photoUniforms,{uWoodMist:this._roadWetUniforms.uRoadMist,uWoodCloud:this._roadWetUniforms.uRoadCloud,uWoodSunDir:this._roadWetUniforms.uRoadSunDir,uWoodHorizon:this._roadWetUniforms.uRoadSkyHorizon,uWoodSun:this._roadWetUniforms.uRoadSkySun});
  this._roadRetroUniforms={uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0}};
+ // Read only by the High wet-road shader; filled by setVehicleLights.
+ Object.assign(this._roadWetUniforms,createStreakUniforms(THREE.Vector4));
  const coastWater=createCoastalWater(this._roadWetUniforms);this.foamMat=coastWater.surf;this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms,this._roadChipUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this._lowLandDetail=new LowLandDetail();this.landMatLow=this._lowLandDetail.material;this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.propMatHigh=masonryMaterial(this._masonryUniforms,this._photoUniforms,this._houseUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});this.signMatHigh=new THREE.MeshLambertMaterial({map:this.signMapHigh,color:this.signMapHigh?0xffffff:0x315846,side:THREE.DoubleSide});
  this.foliageMat=new THREE.MeshBasicMaterial({map:this.foliageMap,side:THREE.DoubleSide,alphaTest:.43,color:this.foliageMap?0xffffff:0x55684a});this.foliageMat.forceSinglePass=true;
  this._foliageViews=new FoliageViews();this._oliveHero=new OliveHero(this);this._hazelNear=new HazelNear(this);this._groundCover=new GroundCover();this.foliage=[];this.foliageHigh=[];this.foliageLow=[];for(let s=0;s<8;s++){const hi=planeAtlas(s),lo=s<5?planeAtlas(s,2):null;this.foliageHigh.push(hi);this.foliageLow.push(lo);const im=new THREE.InstancedMesh(quality==='low'&&lo?lo:hi,this.foliageMat,s<5?400:1250);im.count=0;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.frustumCulled=false;this.root.add(im);this.foliage.push(im);}
@@ -1712,8 +1714,9 @@ export class World{
  _refreshHeroes(){
   const m=this.heroes;if(!m)return;
   m.count=0;m.visible=this.quality==='high';if(!m.visible)return;
+  const lo=this.facing<0?this.zone-1:this.zone-2;
   for(const [id,tile] of this.tiles){
-   if(id<this.zone-2||id>this.zone+1)continue;
+   if(id<lo||id>lo+3)continue;
    for(const p of tile.heroes){if(m.count>=m.instanceMatrix.count)break;this.obj.position.set(p.x,p.y,p.z);this.obj.rotation.set(0,p.yaw,0);this.obj.scale.set(p.sx,p.sy,p.sz);this.obj.updateMatrix();m.setMatrixAt(m.count++,this.obj.matrix);}
   }
   m.instanceMatrix.needsUpdate=true;
@@ -1762,6 +1765,11 @@ export class World{
   u.uRoadLampDirection.value.copy(target).sub(position).normalize();
   return true;
  }
+ // Wet-night lamp reflections. Pass a null player (garage) for none.
+ setVehicleLights(player,actors){
+  return packVehicleLights(this._roadWetUniforms,player,actors,this.quality==='high'&&
+   this._weather.wetness>.002&&this._roadRetroUniforms.uRoadRetroStrength.value>0);
+ }
  // Optional weather contract; deterministic owner-supplied state, no fetch.
  setWeather(state={}){
   if(Number.isFinite(state.roadRetroStrength))this._roadRetroUniforms.uRoadRetroStrength.value=clamp(state.roadRetroStrength,0,1);
@@ -1794,7 +1802,7 @@ export class World{
   for(const m of t.group.children)m.castShadow=!mobile&&d<=1&&m.material===this.propMatHigh;
    for(let j=0;j<t.plants.length;j++){const [s,x,y,z0,w,h,a,k]=t.plants[j],m=this.foliage[s];if(m.count>=m.instanceMatrix.count)continue;
    if(mobile&&(s>=5||d>1||j%3!==0))continue;
-   if(!mobile&&s>=5&&d>2)continue;if(!mobile&&s<5&&d>=3&&j%2!==0)continue;
+   if(!mobile&&s>=5&&d>2)continue;if(!mobile&&s<5&&(d===4&&j%4===3||d>=5&&j%2!==0))continue;
    this.obj.position.set(x,y,z0);this.obj.rotation.set(0,a,0);this.obj.scale.set(w,h,w);this.obj.updateMatrix();m.setMatrixAt(m.count,this.obj.matrix);this.col.setRGB(k,k*.994,k*.981);m.setColorAt(m.count++,this.col);if(olive?.plantIndex===j)this._oliveHero.register(olive,m.count-1);}
    for(let ri=0;ri<t.rocks.length;ri++){if(mobile&&(d>1||ri%4!==0))continue;const [x,y,zz,w,h,len,a,q]=t.rocks[ri],m=this.rocks;this.obj.position.set(x,y,zz);this.obj.rotation.set(q*.36,a,q*.27);this.obj.scale.set(w,h,len);this.obj.updateMatrix();m.setMatrixAt(m.count++,this.obj.matrix);}
  }

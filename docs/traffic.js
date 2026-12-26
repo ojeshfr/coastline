@@ -17,6 +17,7 @@ import {BRANCH_Z_START,BRANCH_Z_END} from './town-route-graph.js';
 import {branchLateral} from './town-branch-physics.js';
 import {TOWN_LANE,TOWN_HOLD_Z,townCruise,townTrafficEnabled,townSlope,townLateral,townHidden,
   townMetric,townAdvance,townEligible,townSlowTo,townMergeClear} from './town-traffic.js';
+import {startHit,advanceHit,shovedLateral,HIT_BRAKE,HIT_BRAKE_TIME} from './traffic-dynamics.js';
 
 const LANES = [-5.25, -1.75, 1.75, 5.25];
 const PAINTS = [0xe5e0d3,0x7b8a93,0x31475b,0xb5b4ab,0x914b41,0xe4e4dc,0x63775f,0x46505d,0xceaa78,0x818691];
@@ -160,17 +161,23 @@ export class Traffic {
   _syncIndicators() {
     const mesh=this._indicators;if(!mesh)return;
     const m=this._indicatorMatrix,turn=this._indicatorTurn,point=this._indicatorPoint;let n=0;
+    // Hazards light a second side only from capacity that no lit car needs, so
+    // the existing MAX_TRAFFIC*2 instances are never exceeded.
+    let spare=MAX_TRAFFIC;
+    for(let i=0;i<this._count;i++){const a=this.actors[i];if(a.active&&a.signalOn&&a.signalSide&&abs(a.z-this._z)<=145)spare--;}
     for(let i=0;i<this._count;i++){
       const a=this.actors[i];if(!a.active||!a.signalOn||!a.signalSide||abs(a.z-this._z)>145)continue;
-      const lx=a.signalSide*a.width*.335,quat=a.model.quaternion,half=a.length*.5;
+      const sides=a.hazard&&spare>0?(spare--,2):1;
+      const quat=a.model.quaternion,half=a.length*.5;
       const wrap=FRONT_WRAP[a.type]||0;
-      for(let end=-1;end<=1;end+=2){
+      for(let k=0;k<sides;k++)for(let end=-1;end<=1;end+=2){
+        const side=k?-a.signalSide:a.signalSide,lx=side*a.width*.335;
         let lz=end*(half+.046),yaw=0;
         const ly=end<0?a.profile[8]-.049:a.profile[9]-.062;
         if(end<0&&!a.farLod&&wrap>0){
           const ffw=a.width*.415,u=cap(abs(lx)/ffw,0,1);
           lz=-half+wrap*u*u-.042;
-          yaw=-a.signalSide*Math.atan(2*wrap*abs(lx)/(ffw*ffw));
+          yaw=-side*Math.atan(2*wrap*abs(lx)/(ffw*ffw));
         }
         // Fully local to the fascia, not a yaw-only billboard: lamps stay on
         // the model when it pitches uphill or rolls across the slope.
@@ -205,7 +212,8 @@ export class Traffic {
       length:model.userData.length||(/truck|lorry|van|bus/i.test(kind)?5.6:4.55),
       width:model.userData.width||1.85,vis:{speed:0,steer:0,dt:0,brake:false},brakeState:null,touch:false,touched:false,
       counted:false,lastSide:0,lastLong:0,haveRelative:false,wheel:0,
-      phase:(i*2.399963)%TWO_PI,wander:.018+.030*((i*7)%17)/16,route:null,commit:false};
+      phase:(i*2.399963)%TWO_PI,wander:.018+.030*((i*7)%17)/16,route:null,commit:false,
+      hit:null,hazard:false,overSpeed:false};
     model.visible=false;this.scene.add(model);
     return a;
   }
@@ -218,7 +226,7 @@ export class Traffic {
     const old=this._count;this._count=n;
     while(this.actors.length<n)this.actors.push(this._new(this.actors.length));
     for(let i=0;i<this.actors.length;i++){
-      let a=this.actors[i];if(i>=n){a.active=false;a.model.visible=false;a.route=null;a.commit=false;}
+      let a=this.actors[i];if(i>=n){a.active=false;a.model.visible=false;a.route=null;a.commit=false;this._clearHit(a);}
       else if(i>=old && this._ready)this._place(a,this._z,0,0);
     }
     this._syncShadows();this._syncIndicators();
@@ -227,7 +235,7 @@ export class Traffic {
     this._ready=true;this._playerValid=false;this._z=Number.isFinite(playerZ)?playerZ:0;
     this._time=0;this._lastImpact=-10;this._seed=0x237a9037;
     this._prevPlayerSide=.915;this._prevPlayerLong=2.24;
-    for(let i=0;i<this.actors.length;i++){const a=this.actors[i];a.active=false;a.model.visible=false;a.route=null;a.commit=false;}
+    for(let i=0;i<this.actors.length;i++){const a=this.actors[i];a.active=false;a.model.visible=false;a.route=null;a.commit=false;this._clearHit(a);}
     for(let i=0;i<this._count;i++) {
       // Near traffic is visible straight away, but never drops on the driver's nose.
       let offset=i===0?-66:i===1?-99:i===2?-126:i===3?-159:
@@ -243,7 +251,7 @@ export class Traffic {
   // offset==0: re-enter behind if actually driving away from the player; ahead
   // otherwise. Failed placements wait off-screen rather than stacking vehicles.
   _place(a,pz,offset,behind) {
-    a.active=false;a.model.visible=false;a.route=null;a.commit=false;
+    a.active=false;a.model.visible=false;a.route=null;a.commit=false;this._clearHit(a);
     const laneBase=a.dir<0?2:0,profile=a.profile;
     let lane=-1,z=0;
     for(let k=0;k<36;k++) {
@@ -336,7 +344,7 @@ export class Traffic {
     for(let i=0;i<this._count;i++)if(this.actors[i].active&&this.actors[i].route)return;
     for(let i=0;i<this._count;i++){
       const a=this.actors[i];
-      if(townEligible(a,wet)){a.route='approach';a.signalClock=0;return;}
+      if(!a.hit&&townEligible(a,wet)){a.route='approach';a.signalClock=0;return;}
     }
   }
   _townMergeSafe(a,p,poff) {
@@ -389,12 +397,28 @@ export class Traffic {
   _finishTown(a) {
     a.route=null;a.commit=false;a.signalSide=0;a.signalOn=false;a.signalClock=0;a.relax=5;
   }
+  _clearHit(a) {a.hit=null;a.hazard=false;a.overSpeed=false;}
+  // Contact only: no RNG draws, so untouched runs keep their exact sequence.
+  _strike(a,event) {
+    const hit=startHit(a,event,!a.route);
+    if(!hit)return;
+    a.hit=hit;a.acc=min(a.acc,0);a.overSpeed=a.v>a.desired*1.07;
+    a.relax=max(a.relax,5.5);
+    // A change that is only signalled is abandoned; one under way completes.
+    if(a.target!==a.lane&&a.signalLead>0){a.target=a.lane;a.laneTime=0;a.signalLead=0;a.signalClock=0;}
+  }
+  _endHit(a) {
+    a.hit=null;
+    if(!a.hazard)return;
+    a.hazard=false;a.signalOn=false;
+    a.signalSide=a.target===a.lane?0:Math.sign((LANES[a.target]-LANES[a.lane])*(-a.dir));
+  }
   _render(a,dt) {
     const slope=roadSlope(a.z), y=roadY(a.z);
     a.x=roadX(a.z)+a.lateral;a.y=y;
     // On the street the tangent is analytic, so a stopped car keeps its heading.
     const incline=slope+(a.route==='on'?townSlope(a.z):a.roadV>.10?cap(a.latV/(a.dir*a.roadV),-.45,.45):0);
-    const desiredYaw=Math.atan(incline)+(a.dir>0?Math.PI:0);
+    const desiredYaw=Math.atan(incline)+(a.dir>0?Math.PI:0)+(a.hit?a.hit.yaw:0);
     a.model.position.set(a.x,y+.01,a.z);
     // Match the real road/offset tangent, with bounded angular rate. In
     // particular, low-speed lane shifts can no longer cause a one-frame snap.
@@ -472,12 +496,16 @@ export class Traffic {
         if(a.brain<=0){this._think(a,p,poff);a.brain=this._range(.12,.20);}
         else if(a.target!==a.lane&&a.signalLead>0&&a.signalLead<=dt)this._think(a,p,poff);
       }
+      if(a.hit&&!advanceHit(a.hit,dt)&&abs(a.hit.applied)<1e-9)this._endHit(a);
+      if(a.hit&&a.hit.t<HIT_BRAKE_TIME)a.drive=min(a.drive,HIT_BRAKE);
       // Acceleration changes are eased under normal driving but hard braking is
       // immediate, otherwise a stopped tail creates a phantom accordion crash.
       const release=a.acc< -2.5?9.0:2.8;
       a.acc=a.drive< -4?a.drive:a.acc+cap(a.drive-a.acc,-dt*6.5,dt*release);
       if(this._wetness>0)a.acc=max(a.acc,-8*(1-.22*this._wetness));
-      const oldV=a.v;a.v=cap(a.v+a.acc*dt,0,a.desired*1.07);
+      // A rear-ended car may exceed its cruise ceiling until it has slowed.
+      if(a.overSpeed&&a.v<=a.desired*1.07)a.overSpeed=false;
+      const oldV=a.v;a.v=cap(a.v+a.acc*dt,0,a.overSpeed?oldV:a.desired*1.07);
       const onTown=a.route==='on',metric=onTown?townMetric(a.z):roadMetric(a.z);
       let travel=(a.v+oldV)*.5*dt,zLimit=Infinity;
       // Last-resort bumper guard preserves longitudinal clearance even when a
@@ -494,7 +522,8 @@ export class Traffic {
         }
       }
       travel=min(travel,(a.v+oldV)*.5*dt,zLimit*metric);
-      const oldLat=a.lateral,oldZ=a.z;
+      // oldLat is the driven line; any impact shove is layered on top of it.
+      const shoved=a.hit?a.hit.applied:0,oldLat=a.lateral-shoved,oldZ=a.z;
       const wander=a.wander*cap(a.v/5,0,1)*Math.sin(WANDER_RATE*this._time+a.phase);
       let lat=LANES[a.lane]+wander;
       if(a.target!==a.lane){
@@ -519,7 +548,8 @@ export class Traffic {
         a.z=oldZ-min(step,zLimit);nextLat=townLateral(a.z);
       } else {
         nextLat=oldLat+cap(lat-oldLat,-travel*.65,travel*.65);
-        const z=forwardZ(a,nextLat,travel);
+        // The shove does not spend the forward travel budget.
+        const z=forwardZ(a,nextLat+shoved,travel);
         a.z=oldZ+a.dir*min(abs(z-oldZ),zLimit);
       }
       a.lateral=nextLat;
@@ -528,6 +558,13 @@ export class Traffic {
         a.lane=a.target;a.signalLead=0;a.signalClock=0;a.signalSide=0;a.signalOn=false;
       }
       if(a.route==='on'&&a.z<=BRANCH_Z_END)this._finishTown(a);
+      if(a.hit){
+        if(!a.route){
+          a.lateral=shovedLateral(nextLat,a.hit,LANES[a.lane],LANES[a.target],a.width,a.length);
+          a.hit.applied=a.lateral-nextLat;
+          if(a.hit.lateral){a.hazard=true;a.signalSide=a.hit.side;a.signalOn=(a.hit.t%.72)<.36;}
+        }
+      }
       this._render(a,dt);
       const dx=a.x-p.x,zc=a.z-p.z,dy=a.y-p.y;
       // Surface-level cross-track and along-track distances in an orthonormal
@@ -561,10 +598,13 @@ export class Traffic {
               out.collision=true;this._lastImpact=this._time;
               // Describe the same latched contact only after the legacy swept
               // detector said yes. Do not rerun AI or widen scoring geometry.
-              if(impactDetails===true)out.impact=describeSweptImpact(
-                a.lastSide,a.lastLong,side,along,w,h,dt,p.speed,a.v,
-                a.model.userData.typeId,a.dir);
-
+              if(impactDetails===true){
+                out.impact=describeSweptImpact(
+                  a.lastSide,a.lastLong,side,along,w,h,dt,p.speed,a.v,
+                  a.model.userData.typeId,a.dir);
+                // The record above is already fixed; this moves only the actor.
+                this._strike(a,out.impact);
+              }
             }
             a.touch=true;a.touched=true;
           }

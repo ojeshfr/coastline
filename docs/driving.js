@@ -515,6 +515,11 @@ function seawardLimit(z){
  return Math.min(mix(RAIL_HALF,railInner,smooth(look/.15)),cliffEdge(z)-OFFROAD_LIMITS.cliffMargin);
 }
 function freeBounds(profile,z,heading){return {left:-freeLeftBound(profile,z,heading),right:freeBound(profile,z,heading)};}
+// Braking takes part of the tyre budget from cornering, so hard braking in a
+// bend keeps usable deceleration. Nothing changes at or below 4 m/s (full share
+// from 8 m/s) or in reverse, where the brake pedal is the throttle.
+const BRAKE_YAW_SHARE=.62;
+const brakeYawScale=(brake,speed,reversing)=>reversing?1:Math.sqrt(1-(BRAKE_YAW_SHARE*unit(brake)*smooth((speed-4)/4))**2);
 function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  const physical=realSurface(surface),x=sim.x,z=sim.z,heading=sim.heading,off=x-roadX(z),grade=physical?roadGrade(z):0;
  sim.steer=mix(sim.steer,steer,ease(7,h));
@@ -541,7 +546,7 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  const sideGravity=gravityOn?gradeSideAcceleration(localGrade,travelHeading):0;
  // Full mechanical lock when manoeuvring; less rack at speed, then tyre grip.
  const wheelbase=profile.a+profile.b,delta=sim.steer*FREE_LOCK/(1+(speed/16)**2);sim.wheelSteer=delta;
- const grip=G*profile.mu*scale*wet,yawCap=.94*grip/Math.max(1,speed);
+ const grip=G*profile.mu*scale*wet,yawCap=.94*grip/Math.max(1,speed)*brakeYawScale(brake,speed,sim.reversing);
  const yawTarget=clamp(speed*Math.tan(delta)/wheelbase,-yawCap,yawCap);
  // First-order yaw lag, zero up to 6 m/s; inertia is relative class tuning.
  const tau=.075*profile.inertia*smooth((speed-6)/20),priorYaw=finite(sim._freeYaw,yawTarget);

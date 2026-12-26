@@ -282,7 +282,8 @@ export class CoastalCrags{
  }
  _clearJob(){if(this.job!==null){this.cancelJob?.(this.job);this.job=null;this.cancelJob=null;}}
  _stream(){
-  const next=()=>{for(let id=this.zone;id>=this.zone-2;id--)if(!this.tiles.has(id)&&this.w.tiles.has(id))return id;return null;};
+  // Nearest first, outward along the direction of travel.
+  const next=()=>{const step=this.w.facing<0?1:-1;for(let k=0;k<3;k++){const id=this.zone+step*k;if(!this.tiles.has(id)&&this.w.tiles.has(id))return id;}return null;};
   if(!this.loaded||this.done||this.w.quality!=='high'||!Number.isFinite(this.zone)||next()===null||this.job!==null)return;
   if(typeof window==='undefined'){for(let id=next();id!==null;id=next())this.tiles.set(id,this.make(this.w.tiles.get(id)));return;}
   // Rest of High stays playable during local decoding. Never mount all
@@ -296,7 +297,8 @@ export class CoastalCrags{
  }
  sync(zone){
   if(this.done)return;this.zone=zone;const high=this.w.quality==='high';
-  const wanted=id=>high&&this.w.tiles.has(id)&&id>=zone-2&&id<=zone;
+  const lo=this.w.facing<0?zone:zone-2;
+  const wanted=id=>high&&this.w.tiles.has(id)&&id>=lo&&id<=lo+2;
   for(const [id,m] of this.tiles)if(!wanted(id)){if(m){this.w.root.remove(m);m.geometry.dispose();}this.tiles.delete(id);}
   if(!high){this._clearJob();return;}this._load();this._stream();
  }

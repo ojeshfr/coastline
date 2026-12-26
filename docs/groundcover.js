@@ -102,12 +102,73 @@ export function coverGeometry() {
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(index);g.computeVertexNormals();
  const row=new T.InstancedBufferAttribute(new Float32Array(POOL),1);row.setUsage(T.DynamicDrawUsage);g.setAttribute('coverRow',row);return g;
 }
-export function groundcoverMaterial(map,light){
+// Wind is (world dir x, world dir z, wrapped phase, strength). A zero strength
+// and black sun tint leave only the static root shading.
+export function createCoverUniforms(){
+ return {uCoverWind:{value:new T.Vector4(1,0,0,0)},uCoverSunDirection:{value:new T.Vector3(0,1,0)},uCoverSunTint:{value:new T.Color(0,0,0)}};
+}
+// Pure read of existing world state: no own clock or smoothing, so a paused or
+// repeated render (including a second pass in one frame) gives the same values.
+export function updateCoverUniforms(u,w){
+ const wind=u.uCoverWind.value,tint=u.uCoverSunTint.value,weather=w?._weather;
+ wind.w=0;tint.setRGB(0,0,0);
+ if(Number.isFinite(w?.elapsed)&&!w._foliageViews?.motionPreference?.matches){
+  const a=weather?.wind,valid=Number.isFinite(a?.[0])&&Number.isFinite(a?.[1])&&Math.hypot(a[0],a[1])>1e-6;
+  const x=valid?a[0]:.012,z=valid?a[1]:.0038,len=Math.hypot(x,z),speed=valid?len:0;
+  const rain=Number.isFinite(weather?.rain)?clamp(weather.rain,0,1):0,cloud=Number.isFinite(weather?.cloudCover)?clamp(weather.cloudCover,0,1):0;
+  // Same rate and strength law as the canopy wind. Integer harmonics in the
+  // shader keep the wrapped phase continuous.
+  wind.set(x/len,z/len,((w.elapsed*1.38)%TAU+TAU)%TAU,clamp(.30+.48*rain+.10*cloud+.10*clamp(speed/.02,0,1),0,1));
+ }
+ const sun=w?.sun,c=sun?.color,dir=w?.waterMat?.uniforms?.uSun?.value,night=w?._houseUniforms?.uHouseNight?.value;
+ if(!c||!dir||!Number.isFinite(night)||!Number.isFinite(sun.intensity+c.r+c.g+c.b+dir.x+dir.y+dir.z)||dir.x*dir.x+dir.y*dir.y+dir.z*dir.z<1e-8)return;
+ u.uCoverSunDirection.value.copy(dir).normalize();
+ // The phase-derived night factor stops the moon proxy acting as sunlight.
+ const direct=clamp(sun.intensity/2.68,0,1)*(1-clamp(night,0,1)),l=Math.max(.08,.2126*c.r+.7152*c.g+.0722*c.b);
+ tint.setRGB(direct*clamp(c.r/l,.50,1.30),direct*clamp(c.g/l,.50,1.30),direct*clamp(c.b/l,.45,1.30));
+}
+export function groundcoverMaterial(map,light,uniforms=createCoverUniforms()){
  const material=new T.MeshBasicMaterial({map,alphaTest:.29,side:T.DoubleSide});material.color=light;material.forceSinglePass=true;
  material.customProgramCacheKey=()=> 'coastline-cover-rows-v1';
  material.onBeforeCompile=shader=>{
   // Three r180 map UV is populated by uv_vertex when USE_MAP is set.
   shader.vertexShader='attribute float coverRow;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv.y -= coverRow;\n#endif');
+  // All or nothing: a missing chunk keeps the plain atlas program rather
+  // than leaving a varying written in one stage and absent from the other.
+  if(!shader.vertexShader.includes('#include <begin_vertex>')||!shader.vertexShader.includes('#include <project_vertex>')||!shader.fragmentShader?.includes('#include <alphatest_fragment>'))return;
+  shader.uniforms=Object.assign(shader.uniforms||{},uniforms);
+  shader.vertexShader='uniform vec4 uCoverWind; uniform vec3 uCoverSunDirection; varying float vCoverHeight; varying float vCoverBack;\n'+shader.vertexShader
+   .replace('#include <begin_vertex>',`#include <begin_vertex>
+   #ifdef USE_INSTANCING
+    // Height-squared bend: y=0 root vertices are never displaced.
+    if(uCoverWind.w>0.&&transformed.y>0.){
+     vec3 coverAnchor=(modelMatrix*instanceMatrix[3]).xyz;
+     vec3 coverAxisX=mat3(modelMatrix)*instanceMatrix[0].xyz;
+     vec3 coverAxisZ=mat3(modelMatrix)*instanceMatrix[2].xyz;
+     float coverPhase=dot(coverAnchor.xz,vec2(.10,.066));
+     float coverWave=.72*sin(uCoverWind.z+coverPhase)+.28*sin(2.*uCoverWind.z+coverPhase*1.618+.8);
+     // Atlas row 2 is woody juniper, which bends much less than the rest.
+     float coverStiff=abs(coverRow-2./6.)<.05?.35:1.;
+     float coverTip=clamp(transformed.y,0.,1.);
+     float coverShift=min(.055*length(instanceMatrix[1].xyz),.06)*coverStiff*uCoverWind.w*coverWave*coverTip*coverTip;
+     vec3 coverWorldShift=coverShift*vec3(uCoverWind.x,0.,uCoverWind.y);
+     transformed.x+=dot(coverWorldShift,coverAxisX)/max(dot(coverAxisX,coverAxisX),.000001);
+     transformed.z+=dot(coverWorldShift,coverAxisZ)/max(dot(coverAxisZ,coverAxisZ),.000001);
+    }
+   #endif`)
+   .replace('#include <project_vertex>',`#include <project_vertex>
+   vec4 coverWorld=vec4(transformed,1.);
+   #ifdef USE_INSTANCING
+    coverWorld=instanceMatrix*coverWorld;
+   #endif
+   vec3 coverRay=(modelMatrix*coverWorld).xyz-cameraPosition;
+   float coverForward=clamp(dot(coverRay,uCoverSunDirection)*inversesqrt(max(dot(coverRay,coverRay),.000001)),0.,1.);
+   vCoverBack=coverForward*coverForward;
+   vCoverHeight=position.y;`);
+  // RGB only, after the alpha test, so the cutout silhouette is unchanged.
+  shader.fragmentShader='uniform vec3 uCoverSunTint; varying float vCoverHeight; varying float vCoverBack;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
+   diffuseColor.rgb*=mix(.70,1.,smoothstep(0.,.45,vCoverHeight));
+   diffuseColor.rgb*=vec3(1.)+smoothstep(.15,.90,vCoverHeight)*uCoverSunTint*(vec3(.05,.055,.025)+vCoverBack*vec3(.18,.24,.07));`);
  };
  return material;
 }
@@ -125,8 +186,8 @@ export class GroundCover{
   if(this.ended)return;if(w.quality!=='high'){if(this.mesh){this.mesh.visible=false;this.mesh.count=0;}this.zone=null;return;}
   if(!this.mesh&&this.image){
    this.map=new T.Texture(this.image);this.map.colorSpace=T.SRGBColorSpace;this.map.anisotropy=4;this.map.needsUpdate=true;
-   this.material=groundcoverMaterial(this.map,w.foliageMat.color);
-   const m=this.mesh=new T.InstancedMesh(coverGeometry(),this.material,POOL);m.name='Coastal bracken, grasses and scrub';m.count=0;m.instanceMatrix.setUsage(T.DynamicDrawUsage);m.frustumCulled=false;m.castShadow=false;m.receiveShadow=false;w.root.add(m);
+   const uniforms=createCoverUniforms();this.material=groundcoverMaterial(this.map,w.foliageMat.color,uniforms);
+   const m=this.mesh=new T.InstancedMesh(coverGeometry(),this.material,POOL);m.name='Coastal bracken, grasses and scrub';m.onBeforeRender=()=>updateCoverUniforms(uniforms,w);m.count=0;m.instanceMatrix.setUsage(T.DynamicDrawUsage);m.frustumCulled=false;m.castShadow=false;m.receiveShadow=false;w.root.add(m);
   }
   if(this.mesh){this.mesh.visible=true;this.refill(w,w.zone);}
   this.request(w);

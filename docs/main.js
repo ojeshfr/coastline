@@ -300,7 +300,7 @@ function updateCamera(dt){
  }else{
   cameraRig.update(camera,sim,{dt,mode:cameraMode,carHeight:vehicle.userData.height||1.25,carWidth:vehicle.userData.width,carLength:vehicle.userData.length,chaseStyle,driftAware:driftCameraMode==='on',first,reducedMotion:motionPreference.matches||cinematicMode==='off',aspect:camera.aspect,intensity:1});first=false;
  }
- sky.position.copy(camera.position);headlight.position.copy(p).addScaledVector(fwd,2);headlight.position.y=(sim.offroad?y:roadY(headlight.position.z))+.55;headTarget.position.copy(p).addScaledVector(fwd,24);headTarget.position.y=(sim.offroad?y+(roadY(headTarget.position.z)-roadY(sim.z)):roadY(headTarget.position.z))+.04;headTarget.updateMatrixWorld();world.setHeadlight?.(headlight.position,headTarget.position);
+ sky.position.copy(camera.position);headlight.position.copy(p).addScaledVector(fwd,2);headlight.position.y=(sim.offroad?y:roadY(headlight.position.z))+.55;headTarget.position.copy(p).addScaledVector(fwd,24);headTarget.position.y=(sim.offroad?y+(roadY(headTarget.position.z)-roadY(sim.z)):roadY(headTarget.position.z))+.04;headTarget.updateMatrixWorld();world.setHeadlight?.(headlight.position,headTarget.position);world.setVehicleLights?.(overlay==='garage'?null:vehicle,traffic.actors);
 }
 function syncPresentation(instrumentFrame=takeDriveInstrumentFrame()){
  const physical=!isPorscheCockpitActive()&&(!!fallback||!!cockpitHostStatus(cockpit)?.functional);
