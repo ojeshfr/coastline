@@ -78,14 +78,27 @@ export function isTownReserved(o, z, pad = 0) {
   return o - pad < townReserveUpper(z);
 }
 
-// Restrained Mediterranean-Atlantic coastal palette.
+// Restrained Boccadasse / Camogli / Ericeira-inspired coastal plaster palette.
+// Mineral, sun-faded hues — warm ivory, apricot, ochre, terracotta rose, sea-sage, powder blue.
 const WALL_PALETTE = Object.freeze([
-  0xded7c8, 0xd4cbb8, 0xcabca4, 0xc6c3b8,
-  0xcfbf9c, 0xc7a790, 0xbec5bd, 0xd9d1c0
+  0xe4dccb, 0xdca989, 0xd9bd82, 0xcf9482,
+  0xb2c1b4, 0xaebcc6, 0xd6c4a6, 0xd5a48e
 ]);
-const ROOF_PALETTE = Object.freeze([0x8e624b, 0x7d5d4b, 0x6a6a63, 0x996b50]);
-const SHUTTER_PALETTE = Object.freeze([0x435852, 0x565c52, 0x685647, 0x4b5c61]);
-const AWNING_PALETTE = Object.freeze([0x48645d, 0x7d5444, 0x5e6556, 0x6c5848]);
+const ROOF_PALETTE = Object.freeze([0x965f47, 0x825b47, 0x6b6b64, 0xa3694a]);
+const SHUTTER_PALETTE = Object.freeze([0x2f5446, 0x3e5866, 0x4e5945, 0x6b4f3b]);
+const AWNING_PALETTE = Object.freeze([0x9e4b3a, 0x2f6356, 0x324d66, 0xb07c36, 0x7d3f44]);
+const AWNING_STRIPE_ALT = Object.freeze([0xe9e1cf, 0xebe5d6, 0xece9df, 0xede6d5, 0xe8dfd0]);
+const SIGN_PALETTE = Object.freeze([0x274c45, 0x7a3d34, 0x2e455c, 0x5c4938, 0x3f5747]);
+
+// Per-chunk bounded budgets for High street-level lived-in dressing.
+export const TOWN_STREET_LIFE_LIMITS = Object.freeze({
+  maxPropsPerChunk: 42,
+  minClearFromC1Asphalt: 8.85,
+  minCafeOffset: 11.4,
+  maxSlopeDelta: 0.44,
+  minBuildingPad: 0.28,
+  minBranchCorridorClear: 4.28
+});
 
 function pick(arr, r) {
   return arr[Math.floor(clamp(r, 0, 0.999999) * arr.length)];
@@ -257,7 +270,9 @@ export function planTownChunk(id, { surface, roadX, roadSlope, h2 }) {
       wallColor: pick(WALL_PALETTE, h2(id, seed, 5101)),
       roofColor: pick(ROOF_PALETTE, h2(id, seed, 5102)),
       shutterColor: pick(SHUTTER_PALETTE, h2(id, seed, 5103)),
-      awningColor: pick(AWNING_PALETTE, h2(id, seed, 5104))
+      awningColor: pick(AWNING_PALETTE, h2(id, seed, 5104)),
+      awningAltColor: pick(AWNING_STRIPE_ALT, h2(id, seed, 5104)),
+      signColor: pick(SIGN_PALETTE, h2(id, seed, 5105))
     });
   };
 
@@ -344,18 +359,71 @@ function addLowBuilding(b, s, { box, tint, mult }) {
   }
 }
 
+// Striped sloped canvas awning with scalloped valance drop (zero textures).
+function addStripedAwning(b, p, faceX, dir, ay0, z0, z1, proj, drop, colA, colB, mult) {
+  const stripes = 5;
+  const ax0 = faceX + dir * 0.14;
+  const ax1 = faceX + dir * proj;
+  const ay1 = ay0 - drop;
+  for (let k = 0; k < stripes; k++) {
+    const az0 = mix(z0, z1, k / stripes);
+    const az1 = mix(z0, z1, (k + 1) / stripes);
+    const col = k % 2 === 0 ? colA : colB;
+    if (dir < 0) {
+      b.face(p(ax0, ay0, az0), p(ax1, ay1, az0), p(ax1, ay1, az1), p(ax0, ay0, az1), col);
+      b.face(p(ax1, ay1 - 0.18, az0), p(ax1, ay1 - 0.18, az1), p(ax1, ay1, az1), p(ax1, ay1, az0), mult(col, 0.84));
+    } else {
+      b.face(p(ax0, ay0, az1), p(ax1, ay1, az1), p(ax1, ay1, az0), p(ax0, ay0, az0), col);
+      b.face(p(ax1, ay1 - 0.18, az1), p(ax1, ay1 - 0.18, az0), p(ax1, ay1, az0), p(ax1, ay1, az1), mult(col, 0.84));
+    }
+  }
+}
+
+// Original geometric shop blade sign projecting perpendicular to the facade so
+// approaching drivers read storefront rhythm at 30-40 km/h (no text/logos/textures).
+function addBladeSign(bx, faceX, dir, sy, sz, plateCol, cream, iron, variant) {
+  bx(faceX + dir * 0.42, sy + 0.30, sz, 0.82, 0.055, 0.055, iron);
+  bx(faceX + dir * 0.56, sy - 0.02, sz, 0.62, 0.50, 0.065, plateCol);
+  // Subtle contrasting border bar & clean original geometric emblem motif.
+  bx(faceX + dir * 0.56, sy + 0.18, sz, 0.54, 0.045, 0.085, cream);
+  bx(faceX + dir * 0.56, sy - 0.22, sz, 0.54, 0.045, 0.085, cream);
+  if (variant % 3 === 0) {
+    bx(faceX + dir * 0.56, sy - 0.02, sz, 0.22, 0.18, 0.09, cream);
+  } else if (variant % 3 === 1) {
+    bx(faceX + dir * 0.56, sy + 0.03, sz, 0.34, 0.06, 0.09, cream);
+    bx(faceX + dir * 0.56, sy - 0.08, sz, 0.20, 0.06, 0.09, cream);
+  } else {
+    bx(faceX + dir * 0.47, sy - 0.02, sz, 0.10, 0.22, 0.09, cream);
+    bx(faceX + dir * 0.65, sy - 0.02, sz, 0.10, 0.22, 0.09, cream);
+  }
+}
+
+// Compact window flower box with leafy green tuft & optional coral blossom accent.
+function addFlowerBox(bx, faceX, dir, y, z, terra, leaf, petal, hasPetal) {
+  bx(faceX + dir * 0.21, y, z, 0.24, 0.20, 0.84, terra);
+  bx(faceX + dir * 0.21, y + 0.16, z - 0.20, 0.22, 0.18, 0.32, leaf);
+  bx(faceX + dir * 0.22, y + 0.18, z + 0.19, 0.22, 0.20, 0.30, leaf);
+  if (hasPetal) bx(faceX + dir * 0.25, y + 0.27, z, 0.14, 0.10, 0.22, petal);
+}
+
 function addHighBuilding(b, s, { box, tint, mult, h2 }) {
   const wall = tint(s.wallColor);
-  const trim = tint(0xdad2c2);
+  const trim = tint(0xe2dac9);
   const stone = tint(0xa79e8e);
   const roof = tint(s.roofColor);
   const roofDark = mult(roof, 0.76);
   const shutter = tint(s.shutterColor);
   const awning = tint(s.awningColor);
+  const awningAlt = tint(s.awningAltColor || 0xebe4d4);
+  const signCol = tint(s.signColor || 0x274c45);
   const darkRecess = tint(0x2d3738);
   const glass = tint(0x5d747a);
-  const iron = tint(0x434946);
-  const wood = tint(0x695543);
+  const iron = tint(0x3a403e);
+  const wood = tint(0x69503b);
+  const brass = tint(0xc8a45c);
+  const terra = tint(0xa9674a);
+  const leaf = tint(0x4c6e46);
+  const petal = tint(0xc9655c);
   const p = (lx, ly, lz) => [s.x + lx * s.co + lz * s.si, ly, s.z - lx * s.si + lz * s.co];
   const bx = (lx, cy, lz, w, h, d, col, tag = false) => {
     const q = p(lx, cy, lz);
@@ -371,10 +439,14 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
   // 2. Main stucco/stone facade massing using existing plaster UV (tag 3).
   bx(0, s.yFloor + s.h * 0.5, 0, s.w, s.h, s.d, wall, 3);
 
+  // Subtle lower dado plaster band for coastal village street rhythm.
+  if (s.shop) {
+    bx(0, s.yFloor + 0.58, 0, s.w + 0.06, 0.88, s.d + 0.06, mult(wall, 0.87), 3);
+  }
   // Restrained horizontal string course separating ground shopfront from upper floors.
-  bx(0, s.yFloor + s.floorH, 0, s.w + 0.22, 0.20, s.d + 0.22, trim);
+  bx(0, s.yFloor + s.floorH, 0, s.w + 0.24, 0.22, s.d + 0.24, trim);
 
-  // 3. Road-facing ground-floor recessed shopfront bays (no text/fake logos).
+  // 3. Road-facing ground-floor recessed shopfront bays with striped awnings & signs.
   const faceX = -s.w * 0.5;
   if (s.shop) {
     const bayCount = s.d > 12.8 ? 3 : 2;
@@ -384,42 +456,65 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
     const bayY = s.yFloor + bayH * 0.5;
     for (let i = 0; i < bayCount; i++) {
       const bz = -span * 0.5 + span * (i + 0.5) / bayCount;
-      const isLit = h2(s.seed, i, 5301) > 0.35;
+      const isLit = h2(s.seed, i, 5301) > 0.26;
+      const isDoor = i === 0;
       // Outer stone pilaster frame
       bx(faceX - 0.09, bayY, bz - bayW * 0.5 - 0.14, 0.20, bayH + 0.14, 0.24, trim, true);
       bx(faceX - 0.09, bayY, bz + bayW * 0.5 + 0.14, 0.20, bayH + 0.14, 0.24, trim, true);
       bx(faceX - 0.09, s.yFloor + bayH + 0.12, bz, 0.22, 0.22, bayW + 0.54, trim, true);
-      // Recessed dark bay plane & glazing (tag 5 subtle warm glow at night)
-      bx(faceX - 0.015, bayY - 0.02, bz, 0.04, bayH - 0.08, bayW, darkRecess);
-      bx(faceX - 0.04, bayY + 0.14, bz, 0.03, bayH * 0.62, bayW * 0.86, glass, isLit ? 5 : false);
-      // Mullion + timber bulkhead kickplate
-      bx(faceX - 0.06, s.yFloor + 0.32, bz, 0.07, 0.58, bayW, mult(wood, 0.85));
-      bx(faceX - 0.07, bayY + 0.14, bz, 0.045, bayH * 0.62, 0.07, wood);
-      // Fabric awning variation on select bays
-      if ((i + s.seed) % 2 === 0) {
-        const ay0 = s.yFloor + bayH + 0.08;
-        const ay1 = ay0 - 0.44;
-        const ax0 = faceX - 0.16;
-        const ax1 = faceX - 1.02;
-        const az0 = bz - bayW * 0.5 - 0.08;
-        const az1 = bz + bayW * 0.5 + 0.08;
-        b.face(p(ax0, ay0, az0), p(ax1, ay1, az0), p(ax1, ay1, az1), p(ax0, ay0, az1), awning);
-        b.face(p(ax1, ay1 - 0.18, az0), p(ax1, ay1 - 0.18, az1), p(ax1, ay1, az1), p(ax1, ay1, az0), mult(awning, 0.84));
+      if (isDoor) {
+        // Believable recessed entrance with timber door, brass handle, stone step & lit transom.
+        const dw = Math.min(1.06, bayW * 0.44);
+        const sideW = bayW - dw - 0.10;
+        const doorZ = bz - bayW * 0.5 + dw * 0.5 + 0.04;
+        const winZ = bz + bayW * 0.5 - sideW * 0.5;
+        bx(faceX - 0.015, bayY - 0.02, bz, 0.04, bayH - 0.08, bayW, darkRecess);
+        bx(faceX - 0.05, s.yFloor + 1.06, doorZ, 0.08, 2.08, dw, wood);
+        bx(faceX - 0.10, s.yFloor + 1.02, doorZ + dw * 0.30, 0.045, 0.11, 0.055, brass);
+        bx(faceX - 0.055, s.yFloor + 2.26, doorZ, 0.05, 0.30, dw * 0.90, glass, isLit ? 5 : false);
+        bx(faceX - 0.28, s.yFloor + 0.09, doorZ, 0.50, 0.18, dw + 0.34, stone, true);
+        if (sideW > 0.55) {
+          bx(faceX - 0.04, bayY + 0.14, winZ, 0.03, bayH * 0.62, sideW * 0.88, glass, isLit ? 5 : false);
+          bx(faceX - 0.06, s.yFloor + 0.32, winZ, 0.07, 0.58, sideW, mult(wood, 0.86));
+        }
+      } else {
+        // Recessed display bay & glazing (tag 5 subtle warm glow at night)
+        bx(faceX - 0.015, bayY - 0.02, bz, 0.04, bayH - 0.08, bayW, darkRecess);
+        bx(faceX - 0.04, bayY + 0.14, bz, 0.03, bayH * 0.62, bayW * 0.86, glass, isLit ? 5 : false);
+        // Mullion + timber bulkhead kickplate
+        bx(faceX - 0.06, s.yFloor + 0.32, bz, 0.07, 0.58, bayW, mult(wood, 0.85));
+        bx(faceX - 0.07, bayY + 0.14, bz, 0.045, bayH * 0.62, 0.07, wood);
+      }
+      // Striped canvas awning on most storefront bays for strong Camogli/Boccadasse rhythm.
+      if ((i + s.seed) % 3 !== 2 || bayCount === 2) {
+        const awCol = i === 1 ? mult(awning, 0.92) : awning;
+        addStripedAwning(b, p, faceX, -1, s.yFloor + bayH + 0.08,
+          bz - bayW * 0.5 - 0.10, bz + bayW * 0.5 + 0.10, 1.06, 0.46, awCol, awningAlt, mult);
+      }
+      // Fascia signboard above the middle or primary storefront bay.
+      if (i === Math.floor(bayCount * 0.5)) {
+        const sy = s.yFloor + bayH + 0.46;
+        bx(faceX - 0.10, sy, bz, 0.09, 0.36, Math.min(2.6, bayW + 0.2), signCol);
+        bx(faceX - 0.15, sy, bz, 0.03, 0.05, Math.min(2.1, bayW * 0.78), trim);
       }
     }
+    // Projecting perpendicular bracket blade sign visible straight down C1 at 30-40 km/h.
+    addBladeSign(bx, faceX, -1, s.yFloor + 2.86, -span * 0.42, signCol, trim, iron, s.seed);
   } else {
     // Ground-floor residential door + stone stoop + side windows.
     bx(faceX - 0.06, s.yFloor + 1.12, -s.d * 0.16, 0.10, 2.24, 1.06, wood);
+    bx(faceX - 0.12, s.yFloor + 1.05, -s.d * 0.16 + 0.32, 0.045, 0.11, 0.055, brass);
     bx(faceX - 0.28, s.yFloor + 0.10, -s.d * 0.16, 0.54, 0.22, 1.44, stone, true);
     for (const wz of [s.d * 0.18, -s.d * 0.36]) {
       const wy = s.yFloor + 1.60;
       bx(faceX - 0.05, wy, wz, 0.10, 1.24, 1.04, trim);
       bx(faceX - 0.08, wy, wz, 0.04, 1.04, 0.84, glass, false);
       bx(faceX - 0.11, wy - 0.57, wz, 0.22, 0.09, 1.14, trim);
+      addFlowerBox(bx, faceX, -1, wy - 0.47, wz, terra, leaf, petal, true);
     }
   }
 
-  // 4. Upper-floor restrained windows with shutters & occasional balconies.
+  // 4. Upper-floor restrained windows with shutters, flower boxes & occasional balconies.
   const winCols = s.d > 13.0 ? 4 : 3;
   const winSpan = s.d - 2.2;
   for (let f = 1; f < s.floors; f++) {
@@ -429,7 +524,7 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
       const wz = -winSpan * 0.5 + winSpan * i / Math.max(1, winCols - 1);
       const ww = 0.92, wh = isBalconyFloor && i === 1 ? 1.85 : 1.18;
       const wcy = isBalconyFloor && i === 1 ? wy - 0.30 : wy;
-      const isLit = h2(s.seed, f * 17 + i, 5311) > 0.56;
+      const isLit = h2(s.seed, f * 17 + i, 5311) > 0.52;
       // Stone surround + recessed glass
       bx(faceX - 0.05, wcy, wz, 0.10, wh + 0.18, ww + 0.18, trim);
       bx(faceX - 0.08, wcy, wz, 0.04, wh, ww, darkRecess);
@@ -453,6 +548,9 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
         for (const side of [-1, 1]) {
           bx(faceX - bd * 0.5, by + 0.92, wz + side * (bw * 0.5 - 0.04), bd, 0.06, 0.06, iron);
         }
+        if (i === 1) addFlowerBox(bx, faceX - bd + 0.18, -1, by + 0.20, wz + 0.42, terra, leaf, petal, true);
+      } else if (f === 1 && (i + s.seed) % 3 === 0) {
+        addFlowerBox(bx, faceX, -1, wcy - wh * 0.54 + 0.12, wz, terra, leaf, petal, (i + s.seed) % 2 === 0);
       }
     }
     // Restrained side-return windows so buildings read three-dimensionally at angles.
@@ -464,25 +562,35 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
     }
   }
 
-  // The new bypass sees the back of the central block. Add a restrained
-  // residential rear facade in High only; no geometry extends into the road.
-  if(s.id===TOWN_BRANCH_CHUNK_ID&&s.row===0){
-    const rear=s.w*.5;
-    for(let f=0;f<s.floors;f++){
-      const y=s.yFloor+(f===0?1.6:s.floorH+(f-1)*s.upperH+1.42);
-      for(const zz of [-s.d*.27,s.d*.27]){
-        const lit=h2(s.seed,f+Math.round(zz*4),5344)>.8;
-        bx(rear+.04,y,zz,.09,1.25,1.07,trim);
-        bx(rear+.09,y,zz,.035,1.06,.87,glass,lit?5:false);
-        bx(rear+.12,y,zz,.025,1.03,.045,trim);
-        bx(rear+.13,y-.67,zz,.23,.09,1.20,stone,true);
-        bx(rear+.09,y,zz-.69,.05,1.09,.29,shutter);
-        bx(rear+.09,y,zz+.69,.05,1.09,.29,shutter);
+  // The chunk -20 service street views the rear of the central block.
+  // Upgrade these rear facades into lived-in village lane storefronts with
+  // shallow awnings (<= 0.88m, clear of the branch corridor), signs & flower boxes.
+  if (s.id === TOWN_BRANCH_CHUNK_ID && s.row === 0) {
+    const rear = s.w * 0.5;
+    for (let f = 0; f < s.floors; f++) {
+      const y = s.yFloor + (f === 0 ? 1.6 : s.floorH + (f - 1) * s.upperH + 1.42);
+      for (const zz of [-s.d * 0.27, s.d * 0.27]) {
+        const lit = h2(s.seed, f + Math.round(zz * 4), 5344) > 0.58;
+        bx(rear + 0.04, y, zz, 0.09, 1.25, 1.07, trim);
+        bx(rear + 0.09, y, zz, 0.035, 1.06, 0.87, glass, lit ? 5 : false);
+        bx(rear + 0.12, y, zz, 0.025, 1.03, 0.045, trim);
+        bx(rear + 0.13, y - 0.67, zz, 0.23, 0.09, 1.20, stone, true);
+        bx(rear + 0.09, y, zz - 0.69, 0.05, 1.09, 0.29, shutter);
+        bx(rear + 0.09, y, zz + 0.69, 0.05, 1.09, 0.29, shutter);
+        if (f === 1 && zz > 0) {
+          addFlowerBox(bx, rear, 1, y - 0.52, zz, terra, leaf, petal, true);
+        }
       }
     }
-    // Utility door sits on the existing foundation, without a projecting ramp.
-    bx(rear+.035,s.yFloor+1.05,0,.09,2.10,.94,wood);
-    bx(rear+.085,s.yFloor+1.06,-.31,.035,.06,.07,iron);
+    // Village lane entrance door, stone step, shallow striped awning & blade sign.
+    bx(rear + 0.035, s.yFloor + 1.05, 0, 0.09, 2.10, 0.94, wood);
+    bx(rear + 0.085, s.yFloor + 1.06, -0.31, 0.035, 0.06, 0.07, brass);
+    bx(rear + 0.06, s.yFloor + 2.26, 0, 0.05, 0.28, 0.86, glass, 5);
+    bx(rear + 0.24, s.yFloor + 0.09, 0, 0.44, 0.18, 1.32, stone, true);
+    if (s.shop) {
+      addStripedAwning(b, p, rear, 1, s.yFloor + 2.52, -s.d * 0.42, -s.d * 0.10, 0.84, 0.36, awning, awningAlt, mult);
+      addBladeSign(bx, rear, 1, s.yFloor + 2.82, s.d * 0.10, signCol, trim, iron, s.seed + 1);
+    }
   }
 
   // 5. Roof variation: pitched terracotta/slate gable OR flat Mediterranean parapet.
@@ -600,13 +708,105 @@ export function planBranchFurniture(id, buildings, { roadX, surface }) {
   for (const [z,side] of [[-3728,-1],[-3751,1],[-3774,-1]]) {
     tryPlace('bench',z,side,5.65,1.22);
   }
-  for (let z=-3708;z>=-3784;z-=9) {
-    for(const side of [-1,1]) {
-      if(result.filter(p=>p.kind==='shrub').length>=5) break;
-      tryPlace('shrub',z,side,7.35,1.12);
+  for (let z = -3708; z >= -3784; z -= 9) {
+    for (const side of [-1, 1]) {
+      if (result.filter(p => p.kind === 'shrub').length >= 5) break;
+      tryPlace('shrub', z, side, 7.35, 1.12);
     }
   }
+  // Lived-in service street accents strictly outside the 4.25m paved corridor.
+  for (const [z, side] of [[-3700, 1], [-3722, -1], [-3744, 1], [-3766, -1], [-3790, 1]]) {
+    tryPlace('planter', z, side, 5.55, 0.56);
+  }
+  for (const [z, side] of [[-3712, 1], [-3756, -1], [-3780, 1]]) {
+    tryPlace('crates', z, side, 5.75, 0.74);
+  }
   return result;
+}
+
+// Compact procedural terracotta planter with multi-tuft greenery & optional blossoms.
+function addPlanterProp(b, x, y, z, angle, box, tint, hasBlossom = false) {
+  const terra = tint(0xad6a4b);
+  const rim = tint(0xc17c5b);
+  const soil = tint(0x4b3f33);
+  const leafA = tint(0x486b42);
+  const leafB = tint(0x5b7f4d);
+  const blossom = tint(0xcf6a60);
+  box(b, x, y + 0.24, z, 0.62, 0.50, 0.62, terra, angle);
+  box(b, x, y + 0.52, z, 0.72, 0.09, 0.72, rim, angle);
+  box(b, x, y + 0.56, z, 0.58, 0.03, 0.58, soil, angle);
+  box(b, x - 0.08, y + 0.80, z - 0.06, 0.42, 0.46, 0.40, leafA, angle + 0.25);
+  box(b, x + 0.12, y + 0.74, z + 0.10, 0.38, 0.36, 0.36, leafB, angle - 0.35);
+  if (hasBlossom) {
+    box(b, x + 0.02, y + 1.00, z - 0.04, 0.22, 0.16, 0.22, blossom, angle + 0.15);
+  }
+}
+
+// Coastal village wooden crate stack & banded barrel/amphora (zero logos/text).
+function addCratesProp(b, x, y, z, angle, box, tint) {
+  const pine = tint(0x9a7b56);
+  const pineDark = tint(0x7c6041);
+  const hoop = tint(0x3a3f3d);
+  const co = Math.cos(angle), si = Math.sin(angle);
+  const p = (dx, dz) => [x + dx * co + dz * si, z - dx * si + dz * co];
+  const [cx, cz] = p(-0.18, -0.14);
+  box(b, cx, y + 0.24, cz, 0.54, 0.48, 0.54, pine, angle);
+  const [ux, uz] = p(-0.14, -0.10);
+  box(b, ux, y + 0.68, uz, 0.42, 0.38, 0.44, pineDark, angle + 0.18);
+  const [bx, bz] = p(0.32, 0.22);
+  box(b, bx, y + 0.34, bz, 0.44, 0.68, 0.44, pineDark, angle);
+  box(b, bx, y + 0.54, bz, 0.48, 0.06, 0.48, hoop, angle);
+}
+
+// Ground-level cafe bistro table, two chairs & optional striped sun umbrella.
+function addCafeSetProp(b, x, y, z, angle, withUmbrella, colA, colB, box, tint, mult) {
+  const iron = tint(0x363d3b);
+  const topCol = tint(0xe6decb);
+  const wood = tint(0x7f5b3f);
+  const co = Math.cos(angle), si = Math.sin(angle);
+  const p = (dx, dz) => [x + dx * co + dz * si, z - dx * si + dz * co];
+  // Table pedestal + base + round-feeling square tabletop
+  box(b, x, y + 0.04, z, 0.46, 0.08, 0.46, iron, angle);
+  box(b, x, y + 0.39, z, 0.08, 0.66, 0.08, iron, angle);
+  box(b, x, y + 0.74, z, 0.78, 0.06, 0.78, topCol, angle);
+  // Two compact chairs positioned opposite each other along the street axis.
+  for (const sgn of [-1, 1]) {
+    const [cx, cz] = p(0, sgn * 0.60);
+    box(b, cx, y + 0.22, cz, 0.08, 0.44, 0.08, iron, angle);
+    box(b, cx, y + 0.45, cz, 0.42, 0.06, 0.42, wood, angle);
+    const [bx, bz] = p(0, sgn * 0.78);
+    box(b, bx, y + 0.68, bz, 0.42, 0.40, 0.06, mult(wood, 0.88), angle);
+  }
+  if (withUmbrella) {
+    box(b, x, y + 1.56, z, 0.07, 1.62, 0.07, iron, angle);
+    const apex = [x, y + 2.50, z];
+    const r = 1.18, eave = y + 2.10, segs = 6;
+    for (let k = 0; k < segs; k++) {
+      const a0 = angle + (k / segs) * PI * 2;
+      const a1 = angle + ((k + 1) / segs) * PI * 2;
+      const q0 = [x + Math.cos(a0) * r, eave, z + Math.sin(a0) * r];
+      const q1 = [x + Math.cos(a1) * r, eave, z + Math.sin(a1) * r];
+      const col = k % 2 === 0 ? colA : colB;
+      b.tri(apex, q1, q0, col);
+      b.face([q0[0], eave - 0.14, q0[2]], [q1[0], eave - 0.14, q1[2]], q1, q0, mult(col, 0.82));
+    }
+  }
+}
+
+// Blank dark slate cafe A-frame menu board (original, zero text or branding).
+function addMenuBoardProp(b, x, y, z, angle, box, tint) {
+  const frame = tint(0x6d5039);
+  const slate = tint(0x283230);
+  box(b, x, y + 0.44, z, 0.42, 0.88, 0.56, frame, angle + 0.12);
+  box(b, x - 0.21, y + 0.48, z, 0.04, 0.68, 0.46, slate, angle + 0.12);
+}
+
+// Low coastal stone/iron pedestrian plaza bollard.
+function addBollardProp(b, x, y, z, angle, box, tint) {
+  const stone = tint(0x9a9284);
+  const cap = tint(0x3f4745);
+  box(b, x, y + 0.34, z, 0.22, 0.68, 0.22, stone, angle, true);
+  box(b, x, y + 0.71, z, 0.26, 0.08, 0.26, cap, angle);
 }
 
 function addBranchFurniture(tile, furniture, {box,tint,mult}) {
@@ -630,11 +830,187 @@ function addBranchFurniture(tile, furniture, {box,tint,mult}) {
       }
       for(let k=0;k<3;k++)box(b,x+nx*(k-1)*.14,y+.49,z+nz*(k-1)*.14,.13,.065,1.62,wood,angle);
       for(let k=0;k<3;k++)box(b,x+side*nx*.22,y+.65+k*.12,z+side*nz*.22,.07,.10,1.62,mult(wood,.86),angle);
+    } else if(f.kind==='planter') {
+      addPlanterProp(b,x,y,z,angle,box,tint,true);
+    } else if(f.kind==='crates') {
+      addCratesProp(b,x,y,z,angle,box,tint);
     } else {
       // Existing foliage atlas, no new draw/material; low stone planting bed.
       box(b,x,y+.06,z,1.46,.25,1.46,stone,angle,true);
       box(b,x,y+.20,z,1.28,.16,1.28,terracotta,angle);
       tile.plants.push([5,x,y+.27,z,2.03,2.34,angle,0.93]);
+    }
+  }
+}
+
+// Deterministic planner for cohesive storefront life along the 576m C1 sidewalk
+// and safe recessed plaza pockets. Strictly outside C1 asphalt, branch corridor,
+// building AABBs, legacy reserves, lamps, and street-tree pits.
+export function planTownStreetLife(id, plan, branchFurniture = [], { roadX, roadSlope, surface, h2 }) {
+  if (!isTownChunk(id)) return [];
+  const z0 = id * L;
+  const items = [];
+  const { buildings, lamps, streetTrees, sidewalk } = plan;
+
+  const actualWalkHeight=(x,z)=>{const y=surface(x,z),o=x-roadX(z);for(let i=1;i<sidewalk.length;i++){const a=sidewalk[i-1],b=sidewalk[i];if(z<a.z||z>b.z||b.z-a.z>3.5)continue;const t=(z-a.z)/(b.z-a.z);if(o>=mix(a.lo,b.lo,t)&&o<=mix(a.hi,b.hi,t))return y+.12;}return y;};
+  const clearOfObstacles = (x, z, o, radius) => {
+    if (o - radius < TOWN_STREET_LIFE_LIMITS.minClearFromC1Asphalt) return false;
+    if (o + radius > sidewalkOuter(z) + 1.6) return false;
+    if (overlapsLegacyReserve(id, o - radius - 0.15, o + radius + 0.15, z - radius - 0.15, z + radius + 0.15)) return false;
+    if (id === TOWN_BRANCH_CHUNK_ID && isInTownBranchReservedEnvelope(o, z, radius + 0.3)) return false;
+    const bPad = TOWN_STREET_LIFE_LIMITS.minBuildingPad;
+    if (buildings.some(b => o + radius > b.minOff - bPad && o - radius < b.maxOff + bPad &&
+        z + radius > b.minZ - bPad && z - radius < b.maxZ + bPad)) return false;
+    if (lamps.some(l => Math.hypot(x - l.x, z - l.z) < radius + 0.55)) return false;
+    if (streetTrees.some(t => Math.hypot(x - t.x, z - t.z) < radius + 1.15)) return false;
+    if (branchFurniture.some(f => Math.hypot(x - f.x, z - f.z) < radius + f.radius + 0.45)) return false;
+    if (items.some(it => Math.hypot(x - it.x, z - it.z) < radius + it.radius + 0.42)) return false;
+    return true;
+  };
+
+  const tryAdd = (kind, z, o, radius, extra = {}) => {
+    if (items.length >= TOWN_STREET_LIFE_LIMITS.maxPropsPerChunk) return false;
+    if (townWeight(z) < 0.25) return false;
+    if (o + radius > sidewalkOuter(z) + 0.35) return false;
+    const x = roadX(z) + o;
+    if (!clearOfObstacles(x, z, o, radius)) return false;
+    // Check the actual world-space radius against C1 and the branch reserve.
+    const corners=[];for(let k=0;k<16;k++){const a=k/16*2*PI,xx=x+radius*Math.cos(a),zz=z+radius*Math.sin(a),oo=xx-roadX(zz);if(oo<TOWN_STREET_LIFE_LIMITS.minClearFromC1Asphalt||id===TOWN_BRANCH_CHUNK_ID&&isInTownBranchReservedEnvelope(oo,zz,.2))return false;corners.push([xx,zz,oo]);}
+    if(buildings.some(b=>corners.some(([xx,zz,oo])=>oo>b.minOff-.28&&oo<b.maxOff+.28&&zz>b.minZ-.28&&zz<b.maxZ+.28)))return false;
+    const y = surface(x, z);
+    if (!Number.isFinite(y)) return false;
+    const sx = Math.abs(surface(x + 0.45, z) - surface(x - 0.45, z));
+    const sz = Math.abs(surface(x, z + 0.45) - surface(x, z - 0.45));
+    if (sx > TOWN_STREET_LIFE_LIMITS.maxSlopeDelta || sz > TOWN_STREET_LIFE_LIMITS.maxSlopeDelta) return false;
+    // Find actual walkable stone strips, not merely the planned sidewalk width.
+    // Cafe seating uses one small grounded level stone pad under table/chairs.
+    const angle=Math.atan(roadSlope(z)),co=Math.cos(angle),si=Math.sin(angle);
+    const hw=kind==='cafe-set'?.48:radius*.60,hd=kind==='cafe-set'?.91:radius*.60;
+    const support=[];
+    for(const u of [-hw,0,hw])for(const v of [-hd,0,hd])support.push(actualWalkHeight(x+u*co+v*si,z-u*si+v*co));
+    const foundationMin=Math.min(...support),foundationMax=Math.max(...support);
+    if(!Number.isFinite(foundationMax)||foundationMax-foundationMin>(kind==='cafe-set'?.28:.35))return false;
+    const ySeat=kind==='cafe-set'?foundationMax+.025:foundationMin;
+    items.push({
+      kind, x, y: ySeat, z, o, radius,
+      angle: Math.atan(roadSlope(z)),
+      terrainY: y, foundationMin, foundationMax,
+      slopeX: sx,
+      slopeZ: sz,
+      ...extra
+    });
+    return true;
+  };
+
+  // 1. Safe plaza cafe clusters (table + 2 chairs + striped umbrella on hero pockets).
+  const cafeCenters = {
+    [-20]: [
+      { dz: 85, o: 12.85, umb: true },
+      { dz: 91, o: 12.75, umb: false },
+      { dz: 99, o: 12.85, umb: true },
+      { dz: 106, o: 12.75, umb: false }
+    ],
+    [-21]: [
+      { dz: 176, o: 12.65, umb: true },
+      { dz: 170, o: 12.60, umb: false },
+      { dz: 90,  o: 12.95, umb: true },
+      { dz: 82,  o: 12.85, umb: false },
+      { dz: 56,  o: 12.70, umb: true },
+      { dz: 49,  o: 12.65, umb: false },
+      { dz: 20,  o: 12.65, umb: true }
+    ],
+    [-22]: [
+      { dz: 175, o: 12.55, umb: true },
+      { dz: 169, o: 12.55, umb: false },
+      { dz: 122, o: 12.85, umb: true },
+      { dz: 115, o: 12.80, umb: false },
+      { dz: 83,  o: 12.60, umb: true },
+      { dz: 76,  o: 12.55, umb: false }
+    ]
+  };
+  (cafeCenters[id] || []).forEach((c, i) => {
+    const z = z0 + c.dz;
+    const colIdx = Math.floor(h2(id, i, 6101) * AWNING_PALETTE.length);
+    const ok = tryAdd('cafe-set', z, c.o, c.umb ? 1.22 : 1.06, {
+      withUmbrella: !!c.umb,
+      colA: AWNING_PALETTE[colIdx],
+      colB: AWNING_STRIPE_ALT[colIdx]
+    });
+    if (ok && c.umb) {
+      // Pair hero cafe clusters with a small blank A-frame menu board.
+      tryAdd('menu', z + 1.85, Math.max(11.3, c.o - 0.85), 0.36);
+    }
+  });
+
+  // Fill a genuinely usable paved pocket only if the planned cafe sites were
+  // rejected for the local branch, existing vegetation or steep terrain. Do
+  // not widen the street, move buildings or relax any spatial exclusion.
+  if(items.filter(it=>it.kind==='cafe-set').length<2){
+    for(let dz=18;dz<=174&&items.filter(it=>it.kind==='cafe-set').length<2;dz+=2){
+      for(const o of [11.5,12.0,12.5,13.0,13.5]){
+        const z=z0+dz, colIdx=Math.floor(h2(id,dz,6101)*AWNING_PALETTE.length);
+        if(tryAdd('cafe-set',z,o,1.06,{withUmbrella:false,colA:AWNING_PALETTE[colIdx],colB:AWNING_STRIPE_ALT[colIdx]}))break;
+      }
+    }
+  }
+
+  // 2. Planter cadence along the entire 576m route so no huge empty gaps appear.
+  const startDz = id === -22 ? 46 : 14;
+  const endDz = id === -20 ? 158 : 182;
+  for (let dz = startDz; dz <= endDz; dz += 11) {
+    const z = z0 + dz;
+    const o = dz % 22 === 0 ? 12.35 : 13.05;
+    const placed = tryAdd('planter', z, o, 0.54, { hasBlossom: h2(id, dz, 6201) > 0.42 });
+    if (!placed) {
+      // Fallback slightly closer to curb edge if building/tree occupies primary lane.
+      tryAdd('planter', z, 11.20, 0.54, { hasBlossom: h2(id, dz, 6202) > 0.45 });
+    }
+  }
+
+  // 3. Coastal fishing-village crates & barrel accents near storefronts.
+  for (let dz = startDz + 6; dz <= endDz - 4; dz += 26) {
+    const z = z0 + dz;
+    if (!tryAdd('crates', z, 13.25, 0.74)) {
+      tryAdd('crates', z, 12.55, 0.74);
+    }
+  }
+
+  // 4. Public promenade benches & subtle curb bollards framing plazas.
+  const benchOffsets = id === -21 ? [36, 70, 152] : id === -22 ? [62, 100, 140] : [18, 94];
+  for (const dz of benchOffsets) {
+    tryAdd('bench', z0 + dz, 10.95, 0.86);
+  }
+  const bollardOffsets = id === -21 ? [76, 96, 162] : id === -22 ? [108, 132] : [78, 112];
+  for (const dz of bollardOffsets) {
+    tryAdd('bollard', z0 + dz, 9.45, 0.24);
+  }
+
+  return items;
+}
+
+function addTownStreetLife(b, items, { box, tint, mult }) {
+  const metal = tint(0x3a4240);
+  const wood = tint(0x826347);
+  for (const it of items) {
+    const { x, y, z, angle } = it;
+    if (it.kind === 'cafe-set') {
+      const bottom=it.foundationMin-.08;box(b,x,(bottom+y)/2,z,.96,y-bottom,1.82,tint(0xb0a48e),angle,true);
+      addCafeSetProp(b, x, y, z, angle, it.withUmbrella, tint(it.colA), tint(it.colB), box, tint, mult);
+    } else if (it.kind === 'planter') {
+      addPlanterProp(b, x, y, z, angle, box, tint, it.hasBlossom);
+    } else if (it.kind === 'crates') {
+      addCratesProp(b, x, y, z, angle, box, tint);
+    } else if (it.kind === 'menu') {
+      addMenuBoardProp(b, x, y, z, angle, box, tint);
+    } else if (it.kind === 'bollard') {
+      addBollardProp(b, x, y, z, angle, box, tint);
+    } else if (it.kind === 'bench') {
+      const co = Math.cos(angle), si = Math.sin(angle);
+      for (const dz of [-0.60, 0.60]) {
+        box(b, x + dz * si, y + 0.23, z + dz * co, 0.42, 0.46, 0.09, metal, angle);
+      }
+      box(b, x, y + 0.48, z, 0.44, 0.07, 1.56, wood, angle);
+      box(b, x + 0.20 * co, y + 0.72, z - 0.20 * si, 0.07, 0.30, 1.56, mult(wood, 0.88), angle);
     }
   }
 }
@@ -644,7 +1020,8 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
   const firstV = b.p.length / 3;
   const firstI = b.i.length;
   const plan = planTownChunk(id, { surface, roadX, roadSlope, h2 });
-  const branchFurniture=mobile?[]:planBranchFurniture(id,plan.buildings,{roadX,surface});
+  const branchFurniture = mobile ? [] : planBranchFurniture(id, plan.buildings, { roadX, surface });
+  const streetLife = mobile ? [] : planTownStreetLife(id, plan, branchFurniture, { roadX, roadSlope, surface, h2 });
 
   addSidewalk(b, plan.sidewalk, mobile, { roadX, surface, tint, mult });
 
@@ -679,7 +1056,10 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     }
   }
 
-  if(!mobile) addBranchFurniture(tile,branchFurniture,{box,tint,mult});
+  if (!mobile) addBranchFurniture(tile, branchFurniture, { box, tint, mult });
+  if (!mobile) addTownStreetLife(b, streetLife, { box, tint, mult });
+  const streetLifeCounts = {};
+  for (const it of streetLife) streetLifeCounts[it.kind] = (streetLifeCounts[it.kind] || 0) + 1;
   const vertexCount = b.p.length / 3 - firstV;
   const triangles = (b.i.length - firstI) / 3;
   return {
@@ -691,6 +1071,8 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     lampCount: mobile ? 0 : plan.lamps.length,
     streetTreeCount,
     branchFurniture,
+    streetLife,
+    streetLifeCounts,
     sidewalkSegments: Math.max(0, plan.sidewalk.length - 1),
     buildings: plan.buildings.map(s => ({
       z: s.z, o: s.o, w: s.w, d: s.d, h: s.h,
