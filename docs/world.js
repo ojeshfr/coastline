@@ -17,6 +17,10 @@ import { isTownChunk, townWeight, townShelfHeight, townHighHillsideHeight, isTow
 import { isRidgeMarketChunk, ridgeMarketWeight, ridgeMarketShelfHeight, isRidgeMarketReserved, buildRidgeMarket } from './ridge-market.js';
 import { branchShelfHeight, buildTownBranchGeometry } from './town-branch-render.js';
 import { ridgeSpurShelfHeight, buildRidgeSpurGeometry, ridgeSpurStations, ridgeSpurMeshHeight } from './ridge-spur-render.js';
+// Stonegate stays private: nothing below runs unless the host sets stonegatePreview === true.
+import { isStonegateChunk } from './stonegate-route.js';
+import { buildStonegateGeometry } from './stonegate-render.js';
+import { stonegateStations, stonegateMeshHeight, stonegateBenchWeight, stonegateReserved } from './stonegate-terrain.js';
 import { woodlandPocket, woodlandCorridor, woodlandHeight, woodlandColor, woodlandStand, woodlandEnclosureCandidates } from './woodland-pocket.js';
 // Shared bounded directional woodland-valley GLSL (zero texture fetches, exits
 // immediately outside u in [8.90, 12.22]). High desktop materials only.
@@ -1105,20 +1109,21 @@ function districtSign(props,sign,id,z,mobile,site=null){
  photoPlane(sign,[[xl,yp,z+.03],[xr,yp,z+.03],[xr,yt,z+.03],[xl,yt,z+.03]],mobile?[0,0,1,1]:regionAtlasUV(id));box(props,x,cy,z-.022,4.52,1.54,.055,seaSign);
  return {first,count:props.p.length/3-first};
 }
-function terrainOffsets(z,mobile,cut=null,row=null){
- const edge=row?row.edge:cliffEdge(z),be=row?row.beach:beachWidth(z);
- if(mobile)return ridgeSpurStations([-edge-36,-edge-9-be,-edge-5.6,-edge-4.4,-edge-3,-edge,-8.3,-7.25,7.25,8.3,10.3,13,16,22,32,52,83,130,220,380,650,1000,1620],z,true);
+function terrainOffsets(z,mobile,cut=null,row=null,sg=false){
+ const edge=row?row.edge:cliffEdge(z),be=row?row.beach:beachWidth(z),bench=os=>sg?stonegateStations(os,z,mobile):os;
+ if(mobile)return bench(ridgeSpurStations([-edge-36,-edge-9-be,-edge-5.6,-edge-4.4,-edge-3,-edge,-8.3,-7.25,7.25,8.3,10.3,13,16,22,32,52,83,130,220,380,650,1000,1620],z,true));
  const t=(cut||rightCut(z)).toe;
  // Extra cross-sections sit where the natural rock beds actually turn.
  // Inner 8cm overlap keeps a watertight shoulder against the 6m road grid.
  const stations=seawardBedContext(z,row).profile.stations;
- return ridgeSpurStations([-edge-47,-edge-19-be,-edge-9-be,...stations.slice().reverse().map(t=>-edge-t),-(edge+8.3)/2,-8.3,-7.42,
+ return bench(ridgeSpurStations([-edge-47,-edge-19-be,-edge-9-be,...stations.slice().reverse().map(t=>-edge-t),-(edge+8.3)/2,-8.3,-7.42,
   7.42,8.3,mix(8.3,t,.5),t-.30,t+.20,t+.62,t+1.05,t+1.55,t+2.05,t+2.58,t+3.16,t+3.76,t+4.46,t+5.25,t+6.6,t+8.8,t+11.8,t+15.8,t+21.8,
-  41,42.5,45.0,49,52.6,55.0,59.8,63.6,66.3,70,75.7,78.5,83,88,94,125,166,216,288,380,505,680,910,1250,1870],z,false);
+  41,42.5,45.0,49,52.6,55.0,59.8,63.6,66.3,70,75.7,78.5,83,88,94,125,166,216,288,380,505,680,910,1250,1870],z,false));
 }
-// Rendered terrain vertex height: analytic terrain plus the spur road bed.
-function meshHeight(o,z,mobile,cut=null,row=null){
- return ridgeSpurMeshHeight(o,z,mobile,terrainHeight(o,z,mobile,cut,row),row?row.roadY:roadY(z));
+// Rendered terrain vertex height: analytic terrain plus the branch road beds.
+function meshHeight(o,z,mobile,cut=null,row=null,sg=false){
+ const y=row?row.roadY:roadY(z),h=ridgeSpurMeshHeight(o,z,mobile,terrainHeight(o,z,mobile,cut,row),y);
+ return sg?stonegateMeshHeight(o,z,mobile,h,y):h;
 }
 // During High mesh construction only, reuse exact z-dependent fields
 // across the row's 55 vertices and their lateral derivative probes. No
@@ -1129,14 +1134,15 @@ function terrainRow(z,rx){
   baseToe:10.5+8*noise(z*.006,1,73),escarp:3+15*Math.pow(noise(z*.011,3,79),2),
   damp:.42+.22*Math.sin(z*.0015+1),region:coastRegion(z),wood:woodlandPocket(z,village,bridge),corridor:woodlandCorridor(z,village,bridge)};
 }
-function drawTerrain(tile,z0,mobile=false){
+function drawTerrain(tile,z0,mobile=false,sg=false){
  const land=tile.ground,road=tile.road,count=mobile?16:96;
  if(!mobile){land.cliff=[];land.beds=[];land.floor=[];land.sward=[];tile.surfaceOrdered=true;}
- tile.terrainCount=count;tile.terrainStep=L/count;tile.terrainStride=terrainOffsets(z0,mobile).length;
+ tile.terrainCount=count;tile.terrainStep=L/count;tile.terrainStride=terrainOffsets(z0,mobile,null,null,sg).length;
  for(let j=0;j<=count;j++){
-  const z=z0+L*j/count,rx=roadX(z),cut=mobile?null:rightCut(z),row=mobile?null:terrainRow(z,rx),os=terrainOffsets(z,mobile,cut,row);
+  const z=z0+L*j/count,rx=roadX(z),cut=mobile?null:rightCut(z),row=mobile?null:terrainRow(z,rx),os=terrainOffsets(z,mobile,cut,row,sg);
   for(let n=0;n<os.length;n++){
-   const o=os[n],vy=meshHeight(o,z,mobile,cut,row),tag=mobile?[0,0]:cliffTag(o,z,cut,row);
+   const o=os[n],vy=meshHeight(o,z,mobile,cut,row,sg),tag=mobile?[0,0]:cliffTag(o,z,cut,row);
+   if(sg&&!mobile&&o>0)tag[0]*=1-stonegateBenchWeight(o,z);
    const i=land.v([rx+o,vy,z],terrainAppearance(o,z,vy,mobile,cut,tag,row));
    if(!mobile){land.cliff.push(...tag);
     // At the existing plateau/toe stations, UV feather and bed coverage
@@ -1171,14 +1177,14 @@ function exactRoadNormals(geo){
 }
 // Central differences through BOTH neighbours of a seam give coincident
 // terrain lighting normals without increasing the streamed mesh resolution.
-function joinTerrainNormals(geo,z0,mobile){
+function joinTerrainNormals(geo,z0,mobile,sg=false){
  const step=mobile?12:2,n=geo.attributes.normal;
  for(const [z,row] of [[z0,0],[z0+L,L/step]]){
-  const ca=mobile?null:rightCut(z-step),cb=mobile?null:rightCut(z),cc=mobile?null:rightCut(z+step);const a=terrainOffsets(z-step,mobile,ca),b=terrainOffsets(z,mobile,cb),c=terrainOffsets(z+step,mobile,cc);
+  const ca=mobile?null:rightCut(z-step),cb=mobile?null:rightCut(z),cc=mobile?null:rightCut(z+step);const a=terrainOffsets(z-step,mobile,ca,null,sg),b=terrainOffsets(z,mobile,cb,null,sg),c=terrainOffsets(z+step,mobile,cc,null,sg);
   for(let i=0;i<b.length;i++){
    const lo=i>0&&Math.sign(b[i-1])===Math.sign(b[i])?i-1:i,hi=i+1<b.length&&Math.sign(b[i+1])===Math.sign(b[i])?i+1:i;
-   const dx=b[hi]-b[lo],dy=meshHeight(b[hi],z,mobile,cb)-meshHeight(b[lo],z,mobile,cb);
-   const tzx=roadX(z+step)+c[i]-roadX(z-step)-a[i],tzy=meshHeight(c[i],z+step,mobile,cc)-meshHeight(a[i],z-step,mobile,ca),tzz=2*step;
+   const dx=b[hi]-b[lo],dy=meshHeight(b[hi],z,mobile,cb,null,sg)-meshHeight(b[lo],z,mobile,cb,null,sg);
+   const tzx=roadX(z+step)+c[i]-roadX(z-step)-a[i],tzy=meshHeight(c[i],z+step,mobile,cc,null,sg)-meshHeight(a[i],z-step,mobile,ca,null,sg),tzz=2*step;
    const nx=-tzz*dy,ny=tzz*dx,nz=tzx*dy-tzy*dx,len=Math.hypot(nx,ny,nz)||1;
    n.setXYZ(row*b.length+i,nx/len,ny/len,nz/len);
   }
@@ -1212,7 +1218,7 @@ function tileSurface(tile,z0,x,z){
  return terrainHeight(x-roadX(z),z,mobile);
 }
 function heroSites(tile,z0){
- if(tile.mobile||tile.feature==='viaduct'||tile.feature==='village'||isTownChunk(tile.id)||isRidgeMarketChunk(tile.id))return [];
+ if(tile.mobile||tile.stonegate||tile.feature==='viaduct'||tile.feature==='village'||isTownChunk(tile.id)||isRidgeMarketChunk(tile.id))return [];
  const out=[];for(let i=0;i<2;i++){
   const z=z0+68+i*105+(h2(tile.id,i,8851)-.5)*12,cut=rightCut(z);
   if(cut.weight<.44||cut.height*cut.weight<7)continue;
@@ -1232,7 +1238,11 @@ function heroSites(tile,z0){
 }
 function makeTile(w,id){
 const mobile=w.quality==='low',z0=id*L,z1=z0+L, tile={id,mobile,feature:scenicKind(id),group:new THREE.Group(),foam:new Batch(),ground:new Batch(),road:new Batch(),prop:new Batch(!mobile),sign:new Batch(),plants:[],rocks:[]};
-drawTerrain(tile,z0,mobile);const foam=tile.foam;tile.prop.surface=(x,z)=>tileSurface(tile,z0,x,z);
+const sg=w.stonegatePreview===true,bypass=sg&&isStonegateChunk(id);
+// Scenery reserve: the shared one, plus the bypass corridor on its two preview tiles.
+const blocked=(o,z,r=0)=>reservedScenery(o,z)||bypass&&stonegateReserved(o,z,r);
+drawTerrain(tile,z0,mobile,sg);const foam=tile.foam;tile.prop.surface=(x,z)=>tileSurface(tile,z0,x,z);
+if(bypass)tile.stonegate=buildStonegateGeometry(tile,id,mobile);
 if(!mobile){let prev=-1;
  for(let j=0;j<=48;j++){
   const z=z0+L*j/48,shore=shorelineOffset(z,tile.prop.surface),fade=1-sm(.37,.88,bridgeWeight(z));
@@ -1260,9 +1270,9 @@ const props=tile.prop,pr=rng(id,33);rail(props,z0,z1,-8.38,mobile);
  };
 
 for(let i=0;i<4;i++){let z=z0+(i+.5)*48,x=roadX(z)+8.45,y=terrainAt(props,8.45,z),sl=roadSlope(z);
- if(tile.feature==='viaduct'&&Math.abs(z-(z0+L*.5))<60)continue;box(props,x,y+.48,z,.13,.96,.15,sc.white,-Math.atan(sl));box(props,x,y+.82,z+.08,.09,.12,.045,sc.amber,-Math.atan(sl));}
+ if(tile.feature==='viaduct'&&Math.abs(z-(z0+L*.5))<60||bypass&&stonegateReserved(8.45,z,.2))continue;box(props,x,y+.48,z,.13,.96,.15,sc.white,-Math.atan(sl));box(props,x,y+.82,z+.08,.09,.12,.045,sc.amber,-Math.atan(sl));}
 const harbourEntry=!mobile&&id===-13&&tile.feature==='harbour';
-if((mobile?((id%5)+5)%5===0:regionEntry(id))&&!harbourEntry)districtSign(props,tile.sign,id,z0+(tile.feature==='viaduct'?22:91),mobile);
+if((mobile?((id%5)+5)%5===0:regionEntry(id))&&!harbourEntry&&!(bypass&&stonegateReserved(10.2,z0+91,2.3)))districtSign(props,tile.sign,id,z0+(tile.feature==='viaduct'?22:91),mobile);
 if(((id%16)+16)%16===14&&tile.feature!=='overlook'&&tile.feature!=='viaduct'){let z=z0+104,off=-cliffEdge(z)+2.6;lighthouse(props,off,z);}
 if(((id%13)+13)%13===9&&tile.feature!=='village'&&tile.feature!=='viaduct'){let z=z0+42;for(let k=0;k<3;k++){cabin(props,33+k*3.7,z+k*16,.88+pr()*.23);}}
 if(((id%8)+8)%8===6){const zz=z0+99,xx=roadX(zz)-72-pr()*55;
@@ -1278,7 +1288,7 @@ if(tile.feature==='viaduct')viaduct(props,zc,mobile);
 if(!mobile&&tile.feature==='arch')seaArch(props,zc,id);
 if(!mobile&&tile.feature==='beacon'){const start=props.i.length;lighthouse(props,-cliffEdge(zc)+2.0,zc);cabin(props,-cliffEdge(zc)+4.7,zc+9,.72);const site=planBeacon(id,props.surface);if(site)tile.beaconCandidate={site,start,count:props.i.length-start};}
 if(!mobile&&tile.feature==='harbour')tile.yachtCandidate=harbour(props,zc,id);
-if(!mobile)tile.retainingSite=roadsideMasonry(props,id,z0,tile.feature);
+if(!mobile&&!bypass)tile.retainingSite=roadsideMasonry(props,id,z0,tile.feature);
 // Smaller sea-worn headlands scattered between the larger landmark islands.
 // The first coastal overlook has a visible offshore shoulder/headland beyond
 // its rail, while later outcrops vary in shape without cluttering the sea.
@@ -1288,7 +1298,7 @@ if(!mobile&&tile.feature!=='arch'&&tile.feature!=='viaduct'&&(id===-1||(((-id%9)
  stack(xx-10.8,zz+14,4.6,6.8,6.4+2*h2(id,631,4),id*19+9);
 }
 
-function plant(slot,o,z,width,height,rot,cultivated=false){const pigment=.85+.15*pr();if((mobile&&slot>=5)||reservedScenery(o,z))return;
+function plant(slot,o,z,width,height,rot,cultivated=false){const pigment=.85+.15*pr();if((mobile&&slot>=5)||blocked(o,z,width*.5))return;
  if(!mobile&&!cultivated&&o>38&&o<85&&scenicWeight(z,'village',43,75)>.28)return;
  if(!mobile&&!cultivated&&slot<5&&o>9&&o<34&&woodlandPocket(z,scenicWeight(z,'village',43,75),bridgeWeight(z))>.59)return;
  // A billboard's offset changes with both its X and Z extent on bends.
@@ -1360,7 +1370,7 @@ for(let i=0;i<32;i++){const z=z0+pr()*L,e=cliffEdge(z),left=i%3!==0;let off=left
  }
  const sheer=!mobile&&off>8.5&&off<40&&Math.abs(tileSurface(tile,z0,x+.52,z)-tileSurface(tile,z0,x-.52,z))>1.30;
  const clearHarbour=!harbourZone||!overlapsReserve(harbourZone,x-1.35*Math.max(rx,rz),x+1.35*Math.max(rx,rz),z-1.35*Math.max(rx,rz),z+1.35*Math.max(rx,rz));
- if(clearHarbour&&!sheer&&!reservedScenery(off,z)&&!isTownReserved(off,z,1.35*Math.max(rx,rz))&&!isRidgeMarketReserved(off,z,1.35*Math.max(rx,rz))&&(!deep||y-.12*sz+ry>WATER-.2))tile.rocks.push([x,y-.12*sz,z,rx,ry,rz,a,q]);}
+ if(clearHarbour&&!sheer&&!blocked(off,z,1.35*Math.max(rx,rz))&&!isTownReserved(off,z,1.35*Math.max(rx,rz))&&!isRidgeMarketReserved(off,z,1.35*Math.max(rx,rz))&&(!deep||y-.12*sz+ry>WATER-.2))tile.rocks.push([x,y-.12*sz,z,rx,ry,rz,a,q]);}
 // Plant roots already sit below the sampled terrain. Avoid a second raised
 // prop fan: it interrupts the photographed soil and receives no tree shadow.
 if(!mobile){
@@ -1369,7 +1379,7 @@ if(!mobile){
   for(const p of additions){const o=p.off,z=p.z,w=p.w,h=p.h,x=roadX(z)+o;
    // Full mature crown clears the road along its bend; no stems on bridges,
    // sea stacks, lookout pads, towns, or the face of a steep cut.
-   if(Math.abs(o)<8.3+w*.57||reservedScenery(o,z))continue;
+   if(Math.abs(o)<8.3+w*.57||blocked(o,z,w*.5))continue;
    const y=tileSurface(tile,z0,x,z);
    if(y<WATER+.40)continue;
    const dx=(tileSurface(tile,z0,x+.55,z)-tileSurface(tile,z0,x-.55,z))/1.1;
@@ -1409,10 +1419,10 @@ if(tile.beaconCandidate){const {site,start,count}=tile.beaconCandidate;const ord
 if(harbourEntry){const site=planHarbourEntrySign({z:z0+91,roadX,surface:props.surface,cliffEdge,plants:tile.plants,rocks:tile.rocks});const mount=districtSign(props,tile.sign,id,site?.z??z0+91,false,site);if(site)tile.harbourEntrySign={...site,...mount};}
 if(tile.yachtCandidate){const {site,start,count}=tile.yachtCandidate;const ordered=moveBeaconIndices(props.i,start,count);props.i=ordered.indices;tile.yacht={...site,fallbackCount:ordered.fallbackCount,commonCount:ordered.commonCount};delete tile.yachtCandidate;}
 if(!mobile&&tile.townPropCandidate){const tp=tile.townPropCandidate,padCount=tile.cottage?tile.cottage.padCount:0,ordered=reorderTownPropIndices(props.i,tp.ranges,padCount);if(ordered){props.i=ordered.indices;tile.townProps={id:tp.id,placements:tp.placements,commonCount:ordered.commonCount,fallbackCount:ordered.fallbackCount,fullCount:ordered.fullCount,totalCount:ordered.totalCount,padCount,cottageRef:tile.cottage||null};}delete tile.townPropCandidate;}
-function mesh(b,mat){if(!b.i.length)return;const geo=b.geo();if(b===tile.prop&&tile.townProps){tile.townProps.geometry=geo;if(!tile.cottage)geo.setDrawRange(0,tile.townProps.fullCount);}if(b===tile.prop&&tile.yacht){tile.yacht.geometry=geo;geo.setDrawRange(0,tile.yacht.fallbackCount+tile.yacht.commonCount);}if(b===tile.prop&&tile.beacon){tile.beacon.geometry=geo;geo.setDrawRange(0,tile.beacon.fallbackCount+tile.beacon.commonCount);}if(b===tile.prop&&tile.cottage){tile.cottage.geometry=geo;geo.setDrawRange(0,tile.cottage.fallbackCount+tile.cottage.commonCount);}if(b===tile.road)exactRoadNormals(geo);else if(b===tile.ground){joinTerrainNormals(geo,z0,mobile);if(!mobile)tile.vergeTerrain=geo.attributes.position.array;}const o=new THREE.Mesh(geo,mat);o.receiveShadow=!mobile&&(mat===w.landMat||mat===w.roadMat);o.castShadow=false;o.matrixAutoUpdate=false;o.updateMatrix();tile.group.add(o);}
+function mesh(b,mat){if(!b.i.length)return;const geo=b.geo();if(b===tile.prop&&tile.townProps){tile.townProps.geometry=geo;if(!tile.cottage)geo.setDrawRange(0,tile.townProps.fullCount);}if(b===tile.prop&&tile.yacht){tile.yacht.geometry=geo;geo.setDrawRange(0,tile.yacht.fallbackCount+tile.yacht.commonCount);}if(b===tile.prop&&tile.beacon){tile.beacon.geometry=geo;geo.setDrawRange(0,tile.beacon.fallbackCount+tile.beacon.commonCount);}if(b===tile.prop&&tile.cottage){tile.cottage.geometry=geo;geo.setDrawRange(0,tile.cottage.fallbackCount+tile.cottage.commonCount);}if(b===tile.road)exactRoadNormals(geo);else if(b===tile.ground){joinTerrainNormals(geo,z0,mobile,sg);if(!mobile)tile.vergeTerrain=geo.attributes.position.array;}const o=new THREE.Mesh(geo,mat);o.receiveShadow=!mobile&&(mat===w.landMat||mat===w.roadMat);o.castShadow=false;o.matrixAutoUpdate=false;o.updateMatrix();tile.group.add(o);}
 if(!mobile)tile.groundcover=plantCover({id,h2,surface:(x,z)=>tileSurface(tile,z0,x,z),roadX,water:WATER,plants:tile.plants,rocks:tile.rocks,
  at:z=>({r:coastRegion(z),cut:rightCut(z),bridge:bridgeWeight(z),village:scenicWeight(z,'village',43,75),edge:cliffEdge(z)}),
- allowed:(o,z,width,height,band)=>{const half=width*.56;if(reservedScenery(o,z)||o<0&&o < -cliffEdge(z)+half+.48)return false;
+ allowed:(o,z,width,height,band)=>{const half=width*.56;if(blocked(o,z,half)||o<0&&o < -cliffEdge(z)+half+.48)return false;
   const village=scenicWeight(z,'village',43,75);if(village>.25&&(o<38||terraceBreaks(z).some(b=>Math.abs(o-b)<1.15+half)))return false;
   if(bridgeWeight(z)>.13)return false;const c=tile.cottage;if(c&&Number.isFinite(c.x)&&Number.isFinite(c.z)&&Math.abs(roadX(z)+o-c.x)<10&&Math.abs(z-c.z)<12)return false;
   return true;
@@ -1421,14 +1431,14 @@ if(!mobile)tile.groundcover=plantCover({id,h2,surface:(x,z)=>tileSurface(tile,z0
 if(!mobile)tile.landmarkGroves=createLandmarkGroves({id,z0,plants:tile.plants,groundcover:tile.groundcover,rocks:tile.rocks,retainingSite:tile.retainingSite,roadX,water:WATER,
  surface:(x,z)=>tileSurface(tile,z0,x,z),
  zoneAt:z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),village,bridge,cut:rightCut(z).weight};},
- allowed:(o,z,w,h)=>!reservedScenery(o,z)
+ allowed:(o,z,w,h)=>!blocked(o,z,(w||0)*.5)
 });
 if(!mobile&&tile.landmarkGroves?.groups?.length)tile.successionCover=successionPockets({id,z0,h2,grove:tile.landmarkGroves,plants:tile.plants,cover:tile.groundcover,rocks:tile.rocks,retainingSite:tile.retainingSite,roadX,water:WATER,
  surface:(x,z)=>tileSurface(tile,z0,x,z),
  zoneAt:z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),r:coastRegion(z),village,bridge,cut:rightCut(z).weight};},
- allowed:(o,z)=>!reservedScenery(o,z)
+ allowed:(o,z)=>!blocked(o,z,1.5)
 });
-if(!mobile){const habitat=refineWoodlandSubstrate(tile,z0,roadX,WATER,(o,z)=>!reservedScenery(o,z));if(habitat)tile.woodlandSubstrate=habitat;}
+if(!mobile){const habitat=refineWoodlandSubstrate(tile,z0,roadX,WATER,(o,z)=>!blocked(o,z,1.5));if(habitat)tile.woodlandSubstrate=habitat;}
 // Bilateral tall woodland enclosure, dark undergrowth and mossy boulders near
 // the guardrail/bank toe. Stored separately and appended after appendGrovePool
 // so existing hero olive & hero hazel pool indices remain byte-for-byte intact.
@@ -1436,7 +1446,7 @@ if(!mobile){
  const enc=woodlandEnclosureCandidates(id,z0,h2,z=>woodlandCorridor(z,scenicWeight(z,'village',43,75),bridgeWeight(z)),cliffEdge);
  if(enc.canopy.length||enc.understory.length||enc.rocks.length){
   const validBase=(o,z,pad)=>{
-   if(reservedScenery(o,z)||bridgeWeight(z)>=.08||scenicWeight(z,'village',43,75)>=.12)return false;
+   if(blocked(o,z,pad)||bridgeWeight(z)>=.08||scenicWeight(z,'village',43,75)>=.12)return false;
    if(Math.abs(o)-pad<8.55)return false;
    const r=tile.retainingSite;if(r&&z+pad>=r.start&&z-pad<=r.end&&Math.abs(o-r.off)<pad+.88)return false;
    return true;
@@ -1511,7 +1521,7 @@ export class World{
  this.waterGeoLow.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
  this.waterMat=coastWater.water;this.waterMatLow=new THREE.MeshBasicMaterial({vertexColors:true,color:0xffffff});
  this.water=new THREE.Mesh(quality==='low'?this.waterGeoLow:wg,quality==='low'?this.waterMatLow:this.waterMat);this.water.position.y=WATER;this.water.name='Pacific swell';this.root.add(this.water);
- this._crags=new CoastalCrags(this,{roadX,rightCut,h2});this._cottage=new CottageHero(this);this._beacon=new LighthouseHero(this);this._yacht=new YachtHero(this);this._townProps=new TownPhotorealProps(this);this._townPeople=new TownPeople(this);this.obj=new THREE.Object3D();this.col=new THREE.Color();this.elapsed=0;this.zone=Infinity;this.sun=null;this._pendingTextures=0;this._textureWaiters=[];this._configureQuality();this.update(0,0,.57);this._loadRoadPhoto();this._loadFoliagePhoto();if(this.quality==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadRoadChip();this._loadMasonryPhoto();this._loadCliffPhotos();this._loadHousePhotos();this._loadHero();}
+ this._crags=new CoastalCrags(this,{roadX,h2,rightCut:z=>this.stonegatePreview===true&&isStonegateChunk(Math.floor(z/L))?{...rightCut(z),weight:0}:rightCut(z)});this._cottage=new CottageHero(this);this._beacon=new LighthouseHero(this);this._yacht=new YachtHero(this);this._townProps=new TownPhotorealProps(this);this._townPeople=new TownPeople(this);this.obj=new THREE.Object3D();this.col=new THREE.Color();this.elapsed=0;this.zone=Infinity;this.sun=null;this._pendingTextures=0;this._textureWaiters=[];this._configureQuality();this.update(0,0,.57);this._loadRoadPhoto();this._loadFoliagePhoto();if(this.quality==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadRoadChip();this._loadMasonryPhoto();this._loadCliffPhotos();this._loadHousePhotos();this._loadHero();}
  }
  _beginTextureLoad(){
   this._pendingTextures++;let done=false;
@@ -1832,7 +1842,7 @@ export class World{
  if(this.quality==='high'&&!this.vergeDetail){
   this.vergeDetail=new VergeDetail(THREE,this.root,[this.foliageHigh[7],this.foliageHigh[6]],this.foliageMat,(zz,o,w)=>{
    const id=Math.floor(zz/L),t=this.tiles.get(id),x=roadX(zz)+o,half=w*.58;
-   if(!t?.vergeTerrain||reservedScenery(o,zz)||isTownReserved(o,zz,half)||isRidgeMarketReserved(o,zz,half)||Math.abs(o)<7.9+half||o < -cliffEdge(zz)+.5+half||!galleryVergeClear(t.rockfallGallery,x,zz,w))return null;
+   if(!t?.vergeTerrain||reservedScenery(o,zz)||t.stonegate&&stonegateReserved(o,zz,half)||isTownReserved(o,zz,half)||isRidgeMarketReserved(o,zz,half)||Math.abs(o)<7.9+half||o < -cliffEdge(zz)+.5+half||!galleryVergeClear(t.rockfallGallery,x,zz,w))return null;
    const y=tileSurface(t,id*L,x,zz),s=tileSurface(t,id*L,x+half,zz),r=tileSurface(t,id*L,x-half,zz);
    return y>WATER+.6&&Math.abs(s-r)<half*.9?[x,y]:null;
   });

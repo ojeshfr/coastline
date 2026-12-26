@@ -23,6 +23,29 @@ function sha(g){
  const ix=g.index.array;h.update(Buffer.from(ix.buffer,ix.byteOffset,ix.byteLength));
  return h.digest('hex');
 }
+// The V147 courtyard is an intentional appended prop range. Remove only
+// its exact vertex/triangle interval, remap the remaining indices and compare
+// every pre-existing attribute byte and index with the historical baseline.
+function shaWithoutCourtyard(g,yard){
+ const {vertexStart,vertexCount,triangles}=yard,end=vertexStart+vertexCount;
+ assert.ok(Number.isInteger(vertexStart)&&Number.isInteger(vertexCount)&&vertexCount>0);
+ const h=createHash('sha256');
+ for(const name of Object.keys(g.attributes).sort()){
+  const a=g.attributes[name],v=a.array,first=vertexStart*a.itemSize,last=end*a.itemSize;
+  assert.ok(last<=v.length);const out=new v.constructor(v.length-(last-first));
+  out.set(v.slice(0,first));out.set(v.slice(last),first);
+  h.update(name);h.update(Buffer.from(out.buffer,out.byteOffset,out.byteLength));
+ }
+ const ix=g.index.array,kept=[];let removed=0;
+ for(let i=0;i<ix.length;i+=3){
+  const tri=[ix[i],ix[i+1],ix[i+2]],inside=tri.map(v=>v>=vertexStart&&v<end);
+  assert.ok(inside.every(Boolean)||inside.every(v=>!v),'courtyard triangles share legacy vertices');
+  if(inside[0])removed++;else kept.push(...tri.map(v=>v>=end?v-vertexCount:v));
+ }
+ assert.equal(removed,triangles,'exact intentional courtyard triangles removed');
+ const out=new ix.constructor(kept);h.update(Buffer.from(out.buffer,out.byteOffset,out.byteLength));
+ return h.digest('hex');
+}
 let added=0,faces=0,rays=0,clearance=Infinity;const labelUse=new Set(),summary={};
 for(const q of ['high','low'])for(const id of [-24,-23,-22,-21,-20,-19]){
  const h=makeHost(q),t=a.makeTile(h,id),o=b.makeTile(h,id);
@@ -30,7 +53,11 @@ for(const q of ['high','low'])for(const id of [-24,-23,-22,-21,-20,-19]){
  const town=[-22,-21,-20].includes(id),signs=byMat(t,q==='high'?'signMatHigh':'signMat'),oldSigns=byMat(o,q==='high'?'signMatHigh':'signMat');
  for(const name of names.filter(k=>!k.startsWith('sign'))){
   const m=byMat(t,name),p=byMat(o,name);assert.equal(!!m,!!p);
-  if(m)assert.equal(sha(m.geometry),sha(p.geometry),'original terrain/road/prop index and attributes unchanged');
+  if(m){
+   const courtyard=id===-20&&name===(q==='high'?'propMatHigh':'propMat')?t.coastalTown?.courtyard:null;
+   if(courtyard)assert.equal(shaWithoutCourtyard(m.geometry,courtyard),sha(p.geometry),'all legacy town prop bytes unchanged outside exact courtyard');
+   else assert.equal(sha(m.geometry),sha(p.geometry),'original terrain/road/prop index and attributes unchanged');
+  }
  }
  if(q==='low'||!town){assert.equal(!!signs,!!oldSigns);if(signs)assert.equal(sha(signs.geometry),sha(oldSigns.geometry));assert.equal(t.group.children.length,o.group.children.length);}
  else {

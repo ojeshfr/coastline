@@ -22,7 +22,64 @@ function rope(b,a,d,r,sag,color,mult){
   prev=ring;
  }
 }
-export function addMooredLaunch(b,{x,z,water,paint,variant=0,dock},ctx){
+// Working gear for the two launches that stay visible. All coordinates are
+// hull-local, above the waterline, and inside the hull's widest plan.
+// Variant 2 is the yacht hero's fallback and is deliberately left plain.
+const SOLE=.149;
+// Upright six-sided turned shape from [height,radius] stations.
+function turned(b,p,a,c,profile,color,mult){
+ const at=([h,r],j)=>{const t=j/6*Math.PI*2;return p(a+Math.cos(t)*r,h,c+Math.sin(t)*r);};
+ for(let i=0;i<profile.length-1;i++)for(let j=0;j<6;j++)b.face(at(profile[i],j),at(profile[i],j+1),at(profile[i+1],j+1),at(profile[i+1],j),mult(color,.86+.035*j));
+}
+// Side fenders hang on lanyards from the gunwale, clear of the water.
+function fenders(b,p,color,cord,mult){
+ for(const zz of [-1.74,2.02])for(const sign of [-1,1]){
+  const half=section(zz,BEAM),rim=section(zz,FREE),a=sign*(half+.055);
+  turned(b,p,a,zz,[[.16,.025],[.20,.065],[.38,.065],[.42,.025]],color,mult);
+  b.face(p(sign*(half-.008),rim,zz-.009),p(a,.42,zz-.009),p(a,.42,zz+.009),p(sign*(half-.008),rim,zz+.009),cord);
+ }
+}
+// Open-lath D creel: slatted base, three bent hoops and five lengthwise laths.
+function creel(b,p,bx,a,h,c,wood,hoop,mult){
+ bx(a,h+.015,c,.46,.03,.38,wood);
+ const arch=(k,off=0)=>{const t=k/6*Math.PI;return [a-Math.cos(t)*.22+off,h+.03+Math.sin(t)*.26];};
+ const at=([xx,yy],zz)=>p(xx,yy,zz);
+ for(const dz of [-.17,0,.17])for(let k=0;k<6;k++)b.face(at(arch(k),c+dz-.016),at(arch(k+1),c+dz-.016),at(arch(k+1),c+dz+.016),at(arch(k),c+dz+.016),mult(hoop,.90+.04*(k%3)));
+ for(let k=1;k<6;k++)b.face(at(arch(k,-.013),c-.17),at(arch(k,.013),c-.17),at(arch(k,.013),c+.17),at(arch(k,-.013),c+.17),mult(wood,.92+.03*k));
+}
+// Lifebuoy lying flat on the stern deck, in alternating quarters.
+function lifebuoy(b,p,red,white,mult){
+ const at=(i,j)=>{
+  const t=i/12*Math.PI*2,u=-Math.PI*.3+j/5*Math.PI*2,r=.22+Math.cos(u)*.05,zz=2.36+Math.sin(t)*r;
+  return p(Math.cos(t)*r,.504+(zz-2.02)*.05+.0405+Math.sin(u)*.05,zz);
+ };
+ for(let i=0;i<12;i++)for(let j=0;j<5;j++)b.face(at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1),mult(Math.floor(i/3)%2?white:red,.86+.04*j));
+}
+function launchGear(b,p,bx,variant,{tint,mult}){
+ const cord=tint(0xc7b38b),wood=tint(0xa88a5e),red=tint(0xb9533a),white=tint(0xe4ddc8);
+ if(variant===0){
+  fenders(b,p,red,cord,mult);
+  // Two creels on the sole and a third stacked across them.
+  const hoop=tint(0x34453f);
+  for(const [a,h] of [[-.25,SOLE],[.25,SOLE],[0,SOLE+.29]])creel(b,p,bx,a,h,-.41,wood,hoop,mult);
+  // Creel marker floats with flagged staffs, standing on the sole.
+  for(const [a,flag] of [[-.30,red],[.30,tint(0xd3a23c)]]){
+   turned(b,p,a,.885,[[SOLE,.04],[.21,.11],[.32,.11],[.40,.03]],flag,mult);
+   bx(a,.76,.885,.028,.72,.028,wood);
+   b.tri(p(a,1.12,.885),p(a,.96,.885),p(a,1.04,1.125),flag);
+  }
+ }else if(variant===1){
+  fenders(b,p,tint(0x354f5c),cord,mult);
+  // A pair of oars stowed along the bench tops.
+  for(const a of [-.20,.20]){
+   bx(a,.405,.07,.05,.045,2.20,wood);
+   bx(a,.405,1.37,.15,.045,.40,mult(wood,1.08));
+   bx(a,.405,1.60,.15,.045,.06,white);
+  }
+  lifebuoy(b,p,red,white,mult);
+ }
+}
+export function addMooredLaunch(b,{x,z,water,paint,variant=0,dock,gear=true},ctx){
  const {box,tint,mult,surface}=ctx;
  // The outer envelope is deliberately smaller than the slab replaced.
  // Actual keel draft is bounded by depth sampled over the entire hull plan.
@@ -90,6 +147,8 @@ export function addMooredLaunch(b,{x,z,water,paint,variant=0,dock},ctx){
  const stern=variant===0,a=stern?-.49:0,zz=stern?2.64:-2.57,h=section(zz,FREE);
  bx(a,h+.023,zz,.068,.048,.19,dark);
  bx(a,h+.065,zz,.14,.042,.20,mult(dark,1.11));
+ // Gear precedes the mooring line, so the line remains the final faces.
+ if(gear)launchGear(b,p,bx,variant,ctx);
  if(dock)rope(b,p(a,h+.077,zz),dock,.018,.09,tint(0xc7b38b),mult);
  return {draft,depth};
 }

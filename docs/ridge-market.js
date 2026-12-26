@@ -154,6 +154,87 @@ function pick(arr, r) {
   return arr[Math.floor(clamp(r, 0, 0.999999) * arr.length)];
 }
 
+// High-only street market. Hand-authored [dz, kind] slots along the paved
+// courtyard; any slot failing support or clearance is simply left empty.
+export const RIDGE_MARKET_HIGH_CHUNK_TRIANGLES = 19800;
+const FURNISHING_MAX_TRIANGLES = 180;
+const FURNISHING_O = 12.5;
+// Half extents [across road, along road] of everything each kind draws.
+const FURNISHING_EXTENT = Object.freeze({
+  produce: Object.freeze([0.95, 1.6]),
+  flowers: Object.freeze([0.95, 1.4]),
+  pottery: Object.freeze([0.95, 1.5]),
+  textiles: Object.freeze([0.95, 1.7]),
+  cafe: Object.freeze([1.05, 1.1]),
+  bench: Object.freeze([0.40, 1.0]),
+  planter: Object.freeze([0.45, 0.95])
+});
+const FURNISHING_SPECS = Object.freeze({
+  [-23]: Object.freeze([
+    [31, 'produce'], [38, 'flowers'], [54, 'pottery'], [60, 'bench'], [76, 'textiles'],
+    [81, 'planter'], [110, 'cafe'], [116, 'produce'], [130, 'flowers'], [137, 'bench'],
+    [144, 'pottery'], [153, 'planter'], [168, 'cafe'], [175, 'textiles'], [13, 'bench']
+  ]),
+  [-24]: Object.freeze([
+    [17, 'produce'], [24, 'bench'], [74, 'flowers'], [82, 'cafe'], [90, 'textiles'],
+    [101, 'produce'], [108, 'planter'], [128, 'pottery'], [169, 'planter'], [176, 'cafe']
+  ])
+});
+
+// The meshes yaw with the road tangent. A local rectangle is not an axis-aligned
+// parcel in world z or road-relative o: use the rotated rectangle's z span
+// and the tangent plus an analytic roadX curvature remainder for its o span.
+// |roadX''| <= sum of the absolute sine amplitudes/frequency scales squared.
+const FURNISHING_ROAD_CURVATURE_BOUND = 25 / (158 * 158) + 10 / (73 * 73) + 65 / (530 * 530);
+function furnishingEnvelope(o, z, ho, hz, slope) {
+  const angle = Math.atan(slope), co = Math.cos(angle), si = Math.sin(angle);
+  const halfZ = Math.abs(si) * ho + Math.abs(co) * hz;
+  const halfO = ho * Math.hypot(1, slope) + 0.5 * FURNISHING_ROAD_CURVATURE_BOUND * halfZ * halfZ;
+  return { angle, minO: o - halfO, maxO: o + halfO, minZ: z - halfZ, maxZ: z + halfZ };
+}
+function pavingCoversEnvelope(courtyards, minO, maxO, minZ, maxZ) {
+  // All intervening pavement strips must cover the complete envelope; sampling
+  // just its endpoints can skip an unpaved/reserved gap between them.
+  let covered = minZ;
+  for (const c of courtyards) {
+    if (c.z1 <= covered || c.lo > minO || c.hi < maxO || c.z0 > covered + 1e-8) continue;
+    covered = Math.max(covered, c.z1);
+    if (covered >= maxZ) return true;
+  }
+  return false;
+}
+
+function planFurnishings(id, { courtyards, buildings, trees, stairs }, surface, rxFn, rsFn) {
+  const out = [];
+  const z0 = id * L;
+  for (const [dz, kind] of FURNISHING_SPECS[id] || []) {
+    const z = z0 + dz, o = FURNISHING_O;
+    const [ho, hz] = FURNISHING_EXTENT[kind];
+    const { angle, minO, maxO, minZ, maxZ } = furnishingEnvelope(o, z, ho, hz, rsFn(z));
+    // Entirely on accepted paving, with a clear pedestrian passage from C1.
+    if (minO < 11.4 || !pavingCoversEnvelope(courtyards, minO, maxO, minZ, maxZ)) continue;
+    if (overlapsLandmarkReserve(id, minO, maxO, minZ, maxZ)) continue;
+    if (id === -24 && doesBoxOverlapFutureCorridor(minO, maxO, minZ, maxZ, 0.25)) continue;
+    // 0.75 m keeps clear of the facade awnings that overhang each lot front.
+    if (buildings.some(b => maxO > b.minOff - 0.75 && minO < b.maxOff && maxZ > b.minZ - 0.3 && minZ < b.maxZ + 0.3)) continue;
+    if (trees.some(t => t.z > minZ - 1.0 && t.z < maxZ + 1.0 && t.o > minO - 0.75 && t.o < maxO + 0.75)) continue;
+    if (stairs.some(s => maxO > s.o0 - 0.3 && minO < s.o1 && maxZ > s.z - s.width && minZ < s.z + s.width)) continue;
+    let low = Infinity, high = -Infinity;
+    for (let iz = 0; iz <= 8; iz++) for (let io = 0; io <= 8; io++) {
+      const zz = mix(minZ, maxZ, iz / 8), oo = mix(minO, maxO, io / 8);
+      const y = surface(rxFn(zz) + oo, zz);
+      low = Math.min(low, y);
+      high = Math.max(high, y);
+    }
+    if (!Number.isFinite(low) || !Number.isFinite(high) || high - low > 0.5) continue;
+    out.push({
+      kind, dz, z, o, x: rxFn(z) + o, angle,
+      minO, maxO, minZ, maxZ, foot: low - 0.12, base: high + 0.10
+    });
+  }
+  return out;
+}
+
 function sampleLot(o, z, w, d, tier, surface, roadXFn, roadSlopeFn) {
   const x = roadXFn(z) + o;
   const angle = Math.atan(roadSlopeFn(z));
@@ -242,7 +323,7 @@ const LOT_SPECS = Object.freeze({
 
 export function planRidgeMarketChunk(id, { surface, roadX: rxFn = roadX, roadSlope: rsFn = roadSlope, h2 }) {
   if (!isRidgeMarketChunk(id)) {
-    return { buildings: [], courtyards: [], walls: [], stairs: [], lamps: [], trees: [] };
+    return { buildings: [], courtyards: [], walls: [], stairs: [], lamps: [], trees: [], furnishings: [] };
   }
   const z0 = id * L;
   const buildings = [];
@@ -367,7 +448,107 @@ export function planRidgeMarketChunk(id, { surface, roadX: rxFn = roadX, roadSlo
     trees.push({ x, y, z, o, slot, w, h, rot: h2(id, dz, 6203) * Math.PI * 2 });
   }
 
-  return { buildings, courtyards, walls: safeWalls, stairs: safeStairs, lamps, trees };
+  const furnishings = planFurnishings(id, { courtyards, buildings, trees, stairs: safeStairs }, surface, rxFn, rsFn);
+
+  return { buildings, courtyards, walls: safeWalls, stairs: safeStairs, lamps, trees, furnishings };
+}
+
+// Striped fabric canopy sloping from a high rear edge (x0) down to a street
+// edge (x1 < x0), with underside and hanging valance so it reads from the road.
+function stripedAwning(b, p, x0, y0, x1, y1, za, zb, stripes, colA, colB, mult) {
+  for (let i = 0; i < stripes; i++) {
+    const a = mix(za, zb, i / stripes), c = mix(za, zb, (i + 1) / stripes);
+    const col = i % 2 ? colB : colA;
+    const drop = i % 2 ? 0.15 : 0.21;
+    b.face(p(x0, y0, a), p(x1, y1, a), p(x1, y1, c), p(x0, y0, c), col);
+    b.face(p(x0, y0 - 0.02, a), p(x0, y0 - 0.02, c), p(x1, y1 - 0.02, c), p(x1, y1 - 0.02, a), mult(col, 0.68));
+    b.face(p(x1, y1, a), p(x1, y1 - drop, a), p(x1, y1 - drop, c), p(x1, y1, c), mult(col, 0.92));
+    b.face(p(x1 + 0.015, y1, a), p(x1 + 0.015, y1, c), p(x1 + 0.015, y1 - drop, c), p(x1 + 0.015, y1 - drop, a), mult(col, 0.72));
+  }
+}
+
+// Faceted cone: produce heaps, shrubs and (with underside) parasols.
+function cone(b, p, cx, cz, yRim, yApex, r, sides, col, mult, under = false) {
+  const rim = (i, y) => {
+    const t = (i + 0.5) / sides * Math.PI * 2;
+    return p(cx + Math.cos(t) * r, y, cz + Math.sin(t) * r);
+  };
+  for (let i = 0; i < sides; i++) {
+    b.tri(p(cx, yApex, cz), rim(i + 1, yRim), rim(i, yRim), mult(col, i % 2 ? 0.90 : 1.04));
+    if (under) b.tri(p(cx, yApex - 0.03, cz), rim(i, yRim - 0.02), rim(i + 1, yRim - 0.02), mult(col, 0.66));
+  }
+}
+
+function addFurnishing(b, f, id, { box, tint, mult, h2 }) {
+  const co = Math.cos(f.angle), si = Math.sin(f.angle);
+  // Local -x faces the road, z runs along it.
+  const p = (lx, y, lz) => [f.x + lx * co + lz * si, y, f.z - lx * si + lz * co];
+  const bx = (lx, lz, y0, y1, w, d, col, tag = false) => {
+    const q = p(lx, (y0 + y1) * 0.5, lz);
+    box(b, q[0], q[1], q[2], w, y1 - y0, d, col, f.angle, tag);
+  };
+  const { base, foot, kind } = f;
+  const hz = FURNISHING_EXTENT[kind][1];
+  const wood = tint(0x7a5c40);
+  const iron = tint(0x3f4744);
+  const terracotta = tint(0xa8633f);
+  const cream = tint(0xe6dcc4);
+  const cloth = tint(pick(CANOPY_PALETTE, h2(id, f.dz, 6401)));
+
+  if (kind === 'bench') {
+    for (const lz of [-0.72, 0.72]) bx(0, lz, foot, base + 0.42, 0.44, 0.10, iron);
+    bx(0, 0, base + 0.42, base + 0.50, 0.54, 1.90, wood);
+    bx(0.27, 0, base + 0.55, base + 0.98, 0.08, 1.90, mult(wood, 0.9));
+    return;
+  }
+  if (kind === 'planter') {
+    bx(0, 0, foot, base + 0.48, 0.74, 1.80, terracotta, true);
+    const leaf = tint(0x5d7045);
+    [[-0.55, 0.34, 0.62], [0.02, 0.38, 0.95], [0.57, 0.30, 0.50]].forEach(([lz, r, h], i) =>
+      cone(b, p, 0, lz, base + 0.48, base + 0.48 + h, r, 5, mult(leaf, 0.9 + i * 0.1), mult));
+    return;
+  }
+  if (kind === 'cafe') {
+    bx(0, 0, foot, base + 2.45, 0.07, 0.07, iron);
+    bx(0, 0, base + 0.70, base + 0.76, 0.72, 0.72, cream);
+    for (const side of [-1, 1]) {
+      bx(0, side * 0.68, foot, base + 0.46, 0.40, 0.40, wood);
+      bx(0, side * 0.91, base + 0.46, base + 0.96, 0.40, 0.06, mult(wood, 0.9));
+    }
+    cone(b, p, 0, 0, base + 2.10, base + 2.55, 1.05, 8, cloth, mult, true);
+    return;
+  }
+
+  // Market stall: skirted counter, four founded posts and a striped canopy.
+  const half = hz - 0.14;
+  bx(0.05, 0, foot, base + 0.86, 0.74, half * 2 - 0.12, mult(cloth, 0.82));
+  bx(0.02, 0, base + 0.86, base + 0.93, 0.92, half * 2, wood);
+  for (const lz of [-half, half]) {
+    bx(-0.66, lz, foot, base + 2.24, 0.08, 0.08, iron);
+    bx(0.66, lz, foot, base + 2.56, 0.08, 0.08, iron);
+  }
+  stripedAwning(b, p, 0.75, base + 2.62, -0.85, base + 2.22, -hz + 0.02, hz - 0.02,
+    kind === 'textiles' ? 4 : 5, cloth, cream, mult);
+
+  const top = base + 0.93;
+  [-0.62, 0, 0.62].forEach((k, i) => {
+    const lz = k * half, r = h2(id, f.dz, 6410 + i);
+    if (kind === 'produce') {
+      bx(-0.05, lz, top, top + 0.18, 0.66, 0.58, mult(wood, 1.15));
+      cone(b, p, -0.05, lz, top + 0.18, top + 0.36 + r * 0.08, 0.38, 4, tint([0xc8552f, 0xd99a2b, 0x7d8f36][i]), mult);
+    } else if (kind === 'flowers') {
+      bx(-0.08, lz, top, top + 0.30, 0.34, 0.34, iron);
+      cone(b, p, -0.08, lz, top + 0.30, top + 0.66 + r * 0.16, 0.34, 6, tint([0xc9607a, 0xe2b93f, 0x8a6fae][i]), mult);
+    } else if (kind === 'pottery') {
+      const h = 0.30 + r * 0.24, clay = mult(terracotta, 0.88 + i * 0.12);
+      bx(-0.05, lz, top, top + h, 0.38, 0.38, clay, true);
+      bx(-0.05, lz, top + h, top + h + 0.14, 0.20, 0.20, clay, true);
+    } else {
+      const dye = tint([0x8f3f3a, 0x3d5f78, 0xc09a4c][i]);
+      bx(0.52, lz, base + 1.08 + r * 0.22, base + 2.20, 0.05, 0.62, dye);
+      bx(-0.12, lz, top, top + 0.08 + r * 0.14, 0.52, 0.56, mult(dye, 1.12));
+    }
+  });
 }
 
 function addLowBuilding(b, s, { box, tint, mult }) {
@@ -434,8 +615,13 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
       bx(faceX - 0.045, s.yFloor + bayH * 0.58, bz, 0.03, bayH * 0.55, bayW * 0.80, glass, lit ? 5 : false);
       if ((i + s.seed) % 2 === 0) {
         const y0 = s.yFloor + bayH + 0.05, y1 = y0 - 0.38;
-        const x0 = faceX - 0.24, x1 = faceX - 1.05;
-        b.face(p(x0, y0, bz - bayW * 0.55), p(x1, y1, bz - bayW * 0.55), p(x1, y1, bz + bayW * 0.55), p(x0, y0, bz + bayW * 0.55), canopy);
+        stripedAwning(b, p, faceX - 0.24, y0, faceX - 1.05, y1, bz - bayW * 0.55, bz + bayW * 0.55,
+          h2(s.seed, i, 6302) > 0.5 ? 5 : 4, canopy, trim, mult);
+      } else {
+        // Hanging shop board on an iron bracket, edge-on to the facade.
+        const sz = bz - bayW * 0.5 - 0.18;
+        bx(faceX - 0.62, s.yFloor + 2.60, sz, 0.64, 0.05, 0.05, recess);
+        bx(faceX - 0.66, s.yFloor + 2.33, sz, 0.48, 0.40, 0.07, mult(canopy, 1.1));
       }
     }
     bx(0, s.yFloor + s.floorH, 0, s.w + 0.22, 0.18, s.d + 0.22, trim);
@@ -544,7 +730,9 @@ function addCourtyards(b, courtyards, mobile, { roadX: rxFn, surface, tint, mult
       for(let iz=0;iz<4;iz++)for(let ix=0;ix<5;ix++){
         const za=mix(c.z0,c.z1,iz/4),zb=mix(c.z0,c.z1,(iz+1)/4);
         const oa=mix(c.lo,c.hi,ix/5),ob=mix(c.lo,c.hi,(ix+1)/5);
-        b.face(q(za,oa),q(zb,oa),q(zb,ob),q(za,ob),mult(pave,shade),'xz');
+        // Darker border courses and mixed flagstones: colour only, same mesh.
+        const tone=ix===0||ix===4?0.84:1+0.055*((((ix*2+iz+Math.round(c.z0/4))%3)+3)%3-1);
+        b.face(q(za,oa),q(zb,oa),q(zb,ob),q(za,ob),mult(pave,shade*tone),'xz');
       }
     }
     b.face([xa0, y00 - 0.18, c.z0], [xb0, y10 - 0.18, c.z1], [xb0, y10, c.z1], [xa0, y00, c.z0], mult(curb, 0.88), mobile ? null : 'zy');
@@ -596,6 +784,8 @@ export function buildRidgeMarket(tile, id, mobile, { roadX: rxFn, roadSlope: rsF
     else addHighBuilding(b, s, { box, tint, mult, h2 });
   }
 
+  const furnishings = [];
+  let furnishingTriangles = 0;
   if (!mobile) {
     addTerraceWallsAndStairs(b, plan.walls, plan.stairs, { roadX: rxFn, roadSlope: rsFn, surface, box, tint, mult });
     const poleCol = tint(0x3f4744);
@@ -610,6 +800,15 @@ export function buildRidgeMarket(tile, id, mobile, { roadX: rxFn, roadSlope: rsF
     for (const tr of plan.trees) {
       box(b, tr.x, tr.y + 0.05, tr.z, 1.42, 0.22, 1.42, curbStone, 0, true);
       tile.plants.push([tr.slot, tr.x, tr.y - 0.02, tr.z, tr.w, tr.h, tr.rot, 0.90]);
+    }
+    // Built last so the chunk triangle cap can be enforced exactly.
+    for (const f of plan.furnishings) {
+      if ((b.i.length - firstI) / 3 + FURNISHING_MAX_TRIANGLES > RIDGE_MARKET_HIGH_CHUNK_TRIANGLES) break;
+      const v0 = b.p.length / 3, i0 = b.i.length;
+      addFurnishing(b, f, id, { box, tint, mult, h2 });
+      const triangles = (b.i.length - i0) / 3;
+      furnishingTriangles += triangles;
+      furnishings.push({ ...f, v0, v1: b.p.length / 3, triangles });
     }
   }
 
@@ -628,6 +827,10 @@ export function buildRidgeMarket(tile, id, mobile, { roadX: rxFn, roadSlope: rsF
     stairCount: mobile ? 0 : plan.stairs.length,
     lampCount: mobile ? 0 : plan.lamps.length,
     treeCount: mobile ? 0 : plan.trees.length,
+    furnishingCount: furnishings.length,
+    furnishingPlanned: mobile ? 0 : plan.furnishings.length,
+    furnishingTriangles,
+    furnishings,
     buildings: plan.buildings.map(s => ({
       z: s.z, o: s.o, w: s.w, d: s.d, h: s.h, tier: s.tier,
       floors: s.floors, roofType: s.roofType, arcade: s.arcade,

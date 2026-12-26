@@ -47,12 +47,43 @@ export function swardTag(o,y,water,region,bridge,village,cliff,coarse,patch,seaw
  const amount=clamp(edge*protectedLand*habitat*(.16+.84*leafIsland));
  return [amount,amount>0?climate:0];
 }
+// Near/mid ground breakup: hashed value noise on two rotated lattices, so clumps
+// and soil gaps do not line up like crossed sine waves. JS mirrors of SWARD_GLSL
+// (float64 here, float32 on the GPU: same structure, not bit-identical).
+const fract=x=>x-Math.floor(x),wrap=x=>((x%512)+512)%512;
+function hash(x,y){
+ let a=fract(x*.1031),b=fract(y*.1031),c=a;
+ const d=a*(b+33.33)+b*(c+33.33)+c*(a+33.33);a+=d;b+=d;c+=d;
+ return fract((a+b)*c);
+}
+function noise(x,y){
+ const ix=Math.floor(x),iy=Math.floor(y),u=sm(0,1,x-ix),v=sm(0,1,y-iy);
+ const x0=wrap(ix),x1=wrap(ix+1),y0=wrap(iy),y1=wrap(iy+1);
+ const a=hash(x0,y0),b=hash(x1,y0),c=hash(x0,y1),d=hash(x1,y1);
+ return a+(b-a)*u+((c+(d-c)*u)-(a+(b-a)*u))*v;
+}
+// footprint is the approximate world size of one pixel in metres. Each octave
+// settles to its neutral mean (.5) before its cells become subpixel.
+export function swardGroundField(x,z,footprint=0){
+ const keep=cell=>1-sm(.18,.55,footprint/cell),mean=(n,k)=>.5+(n-.5)*k;
+ const patch=mean(noise((.7986*x-.6018*z)/6.5,(.6018*x+.7986*z)/6.5),keep(6.5));
+ const w=(patch-.5)*1.4;
+ const clump=mean(noise((.9336*x+.3584*z)/1.7+w+19.7,(-.3584*x+.9336*z)/1.7-w+7.3),keep(1.7));
+ return {patch,clump};
+}
+export function swardEdgeMask(leaf,patch,clump){
+ return sm(.06,.58,leaf+sm(.01,.16,leaf)*((patch-.5)*.44+(clump-.5)*.22));
+}
 export function createSwardUniforms(){return {uCoastSwardColor:{value:null},uCoastSwardNormal:{value:null},uCoastSwardMix:{value:0}};}
 export const SWARD_FILES=[['uCoastSwardColor','sward-leaf-soil.webp',768,true],['uCoastSwardNormal','sward-leaf-soil-normal.webp',512,false]];
 // Helpers are supplied to the existing one-pass Lambert terrain material.
 // RGB carries photographed albedo, alpha stores source leaf-vs-soil mask.
 // Zero extra texture fetches; breaks up 2m tiling using world-space clusters,
 // varied lush/olive/straw shades, grounded basal AO and crisp blade-tip contrast.
+// Only swardClusterField().x (broad climate drift) still drives shading; patch
+// and clump detail come from swardGroundField. No screen derivatives are used
+// because swardGrade runs inside a per-pixel branch: footprint is estimated
+// from camera distance and view elevation.
 export const SWARD_GLSL=`
 vec3 swardClusterField(vec2 p){
  vec2 w=p+vec2(2.4*sin(p.y*.071+.9)+1.1*cos(p.x*.13-p.y*.09),2.2*cos(p.x*.063-1.2)+1.0*sin(p.y*.14+p.x*.08));
@@ -61,15 +92,34 @@ vec3 swardClusterField(vec2 p){
  float tuft=clamp(.5+.28*sin(w.x*1.13+w.y*.87+.5)+.22*cos(w.x*.94-w.y*1.29-1.1),0.,1.);
  return vec3(macro,meso,tuft);
 }
+float swardHash(vec2 p){
+ vec3 q=fract(vec3(p.xyx)*.1031);
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.x+q.y)*q.z);
+}
+float swardNoise(vec2 p){
+ vec2 i=floor(p),f=p-i,u=f*f*(3.-2.*f);
+ vec2 a=mod(i,512.),b=mod(i+1.,512.);
+ return mix(mix(swardHash(a),swardHash(vec2(b.x,a.y)),u.x),mix(swardHash(vec2(a.x,b.y)),swardHash(b),u.x),u.y);
+}
+vec2 swardGroundField(vec2 p,float footprint){
+ float patchN=mix(.5,swardNoise(vec2(.7986*p.x-.6018*p.y,.6018*p.x+.7986*p.y)/6.5),1.-smoothstep(.18,.55,footprint/6.5));
+ float w=(patchN-.5)*1.4;
+ float clumpN=mix(.5,swardNoise(vec2(.9336*p.x+.3584*p.y,-.3584*p.x+.9336*p.y)/1.7+vec2(w+19.7,7.3-w)),1.-smoothstep(.18,.55,footprint/1.7));
+ return vec2(patchN,clumpN);
+}
 vec3 swardGrade(vec4 texel,float climate){
  float leaf=clamp((texel.a*255.-4.)/251.,0.,1.);
- vec3 field=swardClusterField(vCoastP.xz);
- float macro=field.x,meso=field.y,tuft=field.z;
- float nearBlade=1.-smoothstep(22.,88.,length(cameraPosition-vCoastP));
- // Break up 2m tile repetition into organic grass clumps and earthy gaps.
- float edgeBreak=smoothstep(.01,.16,leaf)*((meso-.50)*.34+(tuft-.50)*.14*nearBlade);
+ float macro=swardClusterField(vCoastP.xz).x;
+ vec3 ray=cameraPosition-vCoastP;
+ float range=length(ray);
+ float footprint=range*.0015/max(abs(ray.y)/max(range,.001),.08);
+ vec2 ground=swardGroundField(vCoastP.xz,footprint);
+ float meso=ground.x,tuft=ground.y;
+ float nearBlade=1.-smoothstep(22.,88.,range);
+ float edgeBreak=smoothstep(.01,.16,leaf)*((meso-.50)*.44+(tuft-.50)*.22);
  float edgeMask=clamp(smoothstep(.06,.58,leaf+edgeBreak),0.,1.);
- // Grounded basal contact contrast where tufts rise out of humus/soil.
+ float fringe=4.*edgeMask*(1.-edgeMask);
  float basalAO=mix(.78,1.,smoothstep(.02,.48,leaf));
  vec3 soilTint=mix(vec3(.96,.88,.76),vec3(.74,.80,.66),clamp(climate*.72+macro*.28,0.,1.));
  vec3 soil=texel.rgb*soilTint*mix(.86,1.04,meso);
@@ -83,7 +133,8 @@ vec3 swardGrade(vec4 texel,float climate){
  vec3 greenShade=mix(mix(straw,emerald,.58),meadow,clamp(.35+.55*meso,0.,1.));
  vec3 bladeTint=mix(straw,greenShade,smoothstep(.12,.82,lushWeight));
  bladeTint=mix(bladeTint,sunlit,smoothstep(.52,.92,tuft)*leaf*.38*nearBlade);
- float tipLift=clamp(1.+(tuft-.48)*.20*leaf*nearBlade+(meso-.50)*.14,.78,1.26);
+ bladeTint=mix(bladeTint,straw,fringe*.30*(1.-.45*climate));
+ float tipLift=clamp(1.+(tuft-.50)*.18*leaf*nearBlade+(meso-.50)*.14,.78,1.26);
  vec3 blades=texel.rgb*bladeTint*tipLift;
  return mix(soil,blades,edgeMask)*mix(1.,basalAO,.85);
 }

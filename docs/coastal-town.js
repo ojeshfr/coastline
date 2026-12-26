@@ -1535,6 +1535,203 @@ function addTownStreetLife(b, items, { box, tint, mult }, townPropHook = null) {
     }
   }
 }
+// Stepped grocer courtyard in the vacant lot behind the chunk -20 sidewalk.
+// Visual only: no walkway link, collision or navigation claim.
+export const TOWN_COURTYARD = Object.freeze({
+  oMin: 14.8, oMax: 16.9, zMin: -3766.6, zMax: -3759.4,
+  oSplit: 15.85, zSplit: -3763,
+  lift: 0.07, burial: 0.12, minStep: 0.16,
+  // Terraces are only built where the lot is actually graded.
+  minGrade: 0.5, maxGrade: 1.6
+});
+
+// Returns null unless the whole envelope is free and supported by graded ground.
+export function planTownCourtyard(id, { plan, occupants = [], people = [], doorsteps = [], plants = [], rocks = [] }, { roadX, surface }) {
+  if (id !== TOWN_BRANCH_CHUNK_ID) return null;
+  const C = TOWN_COURTYARD;
+  const { oMin, oMax, zMin, zMax } = C;
+  if (doesBoxOverlapBranchEnvelope(oMin, oMax, zMin, zMax, 0.35)) return null;
+  if (plan.sidewalk.some(s => s.z >= zMin - 3 && s.z <= zMax + 3 && s.hi + 0.15 > oMin)) return null;
+  if (plan.buildings.some(b => oMax > b.minOff - 0.3 && oMin < b.maxOff + 0.3 &&
+      zMax > b.minZ - 0.3 && zMin < b.maxZ + 0.3)) return null;
+  // Distance from a world point to the envelope in road-relative space.
+  const gap = (x, z) => {
+    const o = x - roadX(z);
+    return Math.hypot(Math.max(oMin - o, 0, o - oMax), Math.max(zMin - z, 0, z - zMax));
+  };
+  if ([...occupants, ...people].some(it => gap(it.x, it.z) < it.radius + 0.1)) return null;
+  if ([...plan.lamps, ...plan.streetTrees].some(it => gap(it.x, it.z) < 0.8)) return null;
+  if (plants.some(p => gap(p[1], p[3]) < 0.3)) return null;
+  if (rocks.some(r => gap(r[0], r[2]) < Math.max(r[3], r[5]))) return null;
+  for (const d of doorsteps) {
+    for (const [a, c] of [[d.doorPoint, d.stepPoint], [d.stepPoint, d.targetPoint]]) {
+      const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / 0.25));
+      for (let i = 0; i <= n; i++) {
+        if (gap(mix(a[0], c[0], i / n), mix(a[1], c[1], i / n)) < d.width * 0.5 + 0.2) return null;
+      }
+    }
+    if (d.planterPos && gap(d.planterPos[0], d.planterPos[2]) < 0.6) return null;
+  }
+
+  const ground = (o0, o1, z0, z1) => {
+    const nx = Math.ceil((o1 - o0) / 0.2), nz = Math.ceil((z1 - z0) / 0.2);
+    let min = Infinity, max = -Infinity;
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) {
+      const z = mix(z0, z1, j / nz), y = surface(roadX(z) + mix(o0, o1, i / nx), z);
+      if (!Number.isFinite(y)) return null;
+      min = Math.min(min, y);
+      max = Math.max(max, y);
+    }
+    return { min, max };
+  };
+  const whole = ground(oMin, oMax, zMin, zMax);
+  if (!whole) return null;
+  const grade = whole.max - whole.min;
+  if (grade < C.minGrade || grade > C.maxGrade) return null;
+
+  // Split across whichever axis carries the larger rise, so each slab hugs it.
+  const candidates = [
+    [[oMin, C.oSplit, zMin, zMax], [C.oSplit, oMax, zMin, zMax]],
+    [[oMin, oMax, zMin, C.zSplit], [oMin, oMax, C.zSplit, zMax]]
+  ].map((rects, k) => ({
+    split: k === 0 ? 'o' : 'z',
+    levels: rects.map(([o0, o1, z0, z1]) => {
+      const g = ground(o0, o1, z0, z1);
+      return { o0, o1, z0, z1, top: g.max + C.lift, bottom: g.min - C.burial };
+    })
+  }));
+  const rise = c => Math.abs(c.levels[0].top - c.levels[1].top);
+  const chosen = rise(candidates[0]) >= rise(candidates[1]) ? candidates[0] : candidates[1];
+  const [a, b] = chosen.levels;
+  if (rise(chosen) < C.minStep) {
+    const upper = a.top >= b.top ? a : b;
+    upper.top = Math.min(a.top, b.top) + C.minStep;
+  }
+  return { oMin, oMax, zMin, zMax, split: chosen.split, grade, levels: chosen.levels };
+}
+
+function addTownCourtyard(b, yard, mobile, { roadX, roadSlope, box, tint, mult }) {
+  const pave = tint(0xc1b59f), wall = tint(0x988c78), coping = tint(0xd8cdb6);
+  const timber = tint(0x80603f), pine = tint(0xa4825b), iron = tint(0x3a423f);
+  const soil = tint(0x4b3a2e), terra = tint(0xab6648);
+  const leaves = [tint(0x3f653d), tint(0x668a49)];
+  const produce = [tint(0xd98a2b), tint(0xb4432f), tint(0x8a9c3c)];
+  const stripes = [tint(0x2f6356), tint(0xece9df)];
+  const p = (o, y, z) => [roadX(z) + o, y, z];
+  const stone = plane => mobile ? null : plane;
+
+  // 1. Two level slabs with retaining skirts buried below the lowest sample.
+  const segs = mobile ? 2 : 4;
+  for (const { o0, o1, z0, z1, top, bottom } of yard.levels) {
+    for (let i = 0; i < segs; i++) {
+      const u = mix(z0, z1, i / segs), v = mix(z0, z1, (i + 1) / segs);
+      b.face(p(o0, top, u), p(o0, top, v), p(o1, top, v), p(o1, top, u), mult(pave, i % 2 ? 0.95 : 1), stone('xz'));
+      b.face(p(o0, bottom, u), p(o0, bottom, v), p(o0, top, v), p(o0, top, u), wall, stone('zy'));
+      b.face(p(o1, bottom, v), p(o1, bottom, u), p(o1, top, u), p(o1, top, v), wall, stone('zy'));
+    }
+    b.face(p(o1, bottom, z0), p(o0, bottom, z0), p(o0, top, z0), p(o1, top, z0), mult(wall, 0.92), stone('xy'));
+    b.face(p(o0, bottom, z1), p(o1, bottom, z1), p(o1, top, z1), p(o0, top, z1), mult(wall, 0.92), stone('xy'));
+  }
+
+  // Every object sits wholly inside one quadrant, so it rests on one level.
+  const floor = (o, z) => yard.levels.find(l => o >= l.o0 && o <= l.o1 && z >= l.z0 && z <= l.z1).top;
+  const block = (o, y, z, w, h, d, col, masonry = false) =>
+    box(b, roadX(z) + o, y + h * 0.5, z, w, h, d, col, Math.atan(roadSlope(z)), mobile ? false : masonry);
+  const items = [];
+  const stand = (name, o, z, w, d) => {
+    const base = floor(o, z);
+    items.push({ name, o0: o - w / 2, o1: o + w / 2, z0: z - d / 2, z1: z + d / 2, base });
+    return base;
+  };
+
+  // Coping along the step edge, resting on the upper level.
+  if (!mobile) {
+    const [a, c] = yard.levels;
+    const up = a.top >= c.top ? a : c;
+    const dir = up === a ? -1 : 1;
+    if (yard.split === 'o') {
+      const o = TOWN_COURTYARD.oSplit + dir * 0.045;
+      block(o, up.top, -3761.2, 0.08, 0.07, 3.4, coping, true);
+    } else {
+      const z = TOWN_COURTYARD.zSplit + dir * 0.045;
+      block(15.35, up.top, z, 0.9, 0.07, 0.08, coping, true);
+    }
+  }
+
+  // 2. Striped market awning on four posts.
+  const eave = Math.max(yard.levels[0].top, yard.levels[1].top) + 2.1;
+  const roofY = o => eave + 0.35 * (o - 14.88) / 1.94;
+  for (const o of [15.0, 16.7]) for (const z of [-3766.35, -3763.35]) {
+    const base = stand('post', o, z, 0.09, 0.09);
+    block(o, base, z, 0.09, roofY(o) - base, 0.09, iron);
+  }
+  for (let k = 0; k < 5; k++) {
+    const u = mix(-3766.5, -3763.2, k / 5), v = mix(-3766.5, -3763.2, (k + 1) / 5);
+    const col = stripes[k % 2];
+    b.face(p(14.88, roofY(14.88), u), p(14.88, roofY(14.88), v), p(16.82, roofY(16.82), v), p(16.82, roofY(16.82), u), col);
+    if (!mobile) b.face(p(14.88, eave - 0.16, u), p(14.88, eave - 0.16, v), p(14.88, eave, v), p(14.88, eave, u), mult(col, 0.84));
+  }
+
+  // 3. Grocer counter with produce.
+  const counter = stand('counter', 16.25, -3764.8, 0.68, 2.08);
+  block(16.25, counter, -3764.8, 0.60, 0.81, 2.0, timber);
+  block(16.25, counter + 0.81, -3764.8, 0.68, 0.06, 2.08, pine);
+  const fruit = mobile ? 3 : 12;
+  for (let k = 0; k < fruit; k++) {
+    const o = mobile ? 16.22 : 16.11 + 0.26 * (k % 2);
+    const z = mobile ? -3765.4 + 0.6 * k : -3765.65 + 0.34 * Math.floor(k / 2);
+    const size = mobile ? 0.34 : 0.2;
+    block(o, counter + 0.87, z, size, 0.13, size, produce[mobile ? k : Math.floor(k / 4)]);
+  }
+
+  // 4. Delivery crates beside the stall.
+  for (const [z, h] of [[-3765.6, 0.46], [-3764.9, 0.34]]) {
+    const base = stand('crate', 15.38, z, 0.56, 0.56);
+    block(15.38, base, z, 0.52, h, 0.52, pine);
+    if (!mobile) for (const t of [0.08, h - 0.1]) block(15.38, base + t, z, 0.55, 0.045, 0.55, timber);
+  }
+
+  // Folded-leaf tuft, rooted at soil height.
+  const tuft = (o, y, z, size, count) => {
+    for (let k = 0; k < count; k++) {
+      const a = k / count * PI * 2 + z;
+      const dx = Math.cos(a) * size, dz = Math.sin(a) * size;
+      b.tri(p(o, y, z), p(o + dx - dz * 0.35, y + size * 1.1, z + dz + dx * 0.35),
+        p(o + dx * 1.25, y + size * 1.55, z + dz * 1.25), leaves[k % 2]);
+      b.tri(p(o, y, z), p(o + dx * 1.25, y + size * 1.55, z + dz * 1.25),
+        p(o + dx + dz * 0.35, y + size * 1.1, z + dz - dx * 0.35), leaves[(k + 1) % 2]);
+    }
+  };
+
+  // 5. Masonry planter along the inland edge.
+  const bed = stand('planter', 16.38, -3761.25, 0.76, 2.5);
+  if (mobile) {
+    block(16.38, bed, -3761.25, 0.72, 0.45, 2.46, wall);
+    block(16.38, bed + 0.45, -3761.25, 0.56, 0.04, 2.3, soil);
+    for (const z of [-3761.9, -3760.7]) tuft(16.38, bed + 0.49, z, 0.22, 2);
+  } else {
+    for (const side of [-1, 1]) {
+      block(16.38 + side * 0.30, bed, -3761.25, 0.12, 0.45, 2.46, wall, true);
+      block(16.38, bed, -3761.25 + side * 1.17, 0.48, 0.45, 0.12, wall, true);
+      block(16.38 + side * 0.30, bed + 0.45, -3761.25, 0.16, 0.06, 2.5, coping, true);
+      block(16.38, bed + 0.45, -3761.25 + side * 1.17, 0.44, 0.06, 0.16, coping, true);
+    }
+    block(16.38, bed, -3761.25, 0.48, 0.38, 2.22, soil);
+    for (let k = 0; k < 6; k++) tuft(16.38, bed + 0.38, -3762.1 + k * 0.34, 0.19, 4);
+  }
+
+  // 6. Two terracotta pots on the road side.
+  for (const [z, r] of [[-3761.5, 0.22], [-3760.2, 0.27]]) {
+    const base = stand('pot', 15.32, z, r * 2 + 0.06, r * 2 + 0.06);
+    block(15.32, base, z, r * 1.7, r * 1.6, r * 1.7, terra);
+    if (!mobile) {
+      block(15.32, base + r * 1.6, z, r * 2, 0.07, r * 2, mult(terra, 1.12));
+      tuft(15.32, base + r * 1.6 + 0.07, z, r * 0.8, 4);
+    } else if (r > 0.25) tuft(15.32, base + r * 1.6, z, r * 0.8, 2);
+  }
+  return items;
+}
+
 export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, h2, box, tint, mult }) {
   if (!isTownChunk(id)) return null;
   const b = tile.prop;
@@ -1628,6 +1825,18 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
   const doorstepAccess = mobile ? [] : planTownDoorstepAccess(id, plan, branchFurniture, streetLife, { roadX, roadSlope, surface, h2 });
   if (!mobile) addDoorstepAccess(b, doorstepAccess, { box, tint, mult });
   const people = mobile ? [] : planTownPeople(id, plan, streetLife, branchFurniture, doorstepAccess, tile, peopleWalkRange, {roadX, roadSlope, overlapsLegacyReserve, townWeight});
+  // Appended last so existing index ranges and people placement are unchanged.
+  const courtyard = planTownCourtyard(id, {
+    plan, occupants: [...branchFurniture, ...streetLife], people, doorsteps: doorstepAccess,
+    plants: tile.plants, rocks: tile.rocks
+  }, { roadX, surface });
+  if (courtyard) {
+    const vertexStart = b.p.length / 3, indexStart = b.i.length;
+    courtyard.items = addTownCourtyard(b, courtyard, mobile, { roadX, roadSlope, box, tint, mult });
+    courtyard.vertexStart = vertexStart;
+    courtyard.vertexCount = b.p.length / 3 - vertexStart;
+    courtyard.triangles = (b.i.length - indexStart) / 3;
+  }
   const streetLifeCounts = {};
   for (const it of streetLife) streetLifeCounts[it.kind] = (streetLifeCounts[it.kind] || 0) + 1;
   const doorstepAccessCounts = {};
@@ -1646,6 +1855,7 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     streetLife,
     streetLifeCounts,
     people,
+    courtyard,
     photorealPropCount: townPropPlacements.length,
     photorealPlacements: townPropPlacements,
     doorstepAccess,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from './docs/vendor/three.module.js';
 import { World } from './docs/world.js';
 import { coastRegion, regionalTerrainColor } from './docs/coast-regions.js';
@@ -47,8 +48,17 @@ const sc = {
 };
 const headlandGrass = blend(sc.olive, sc.straw, .7);
 
+// The only newly authorized exception is V146's strictly positive parcel weight.
+const parcelMask = (o, z, village) => village > 0 && o > 39.2 && o < 84 && z > -555 && z < -405;
+// Restore only the marked V146 contribution to independently check that V122's
+// prior protected-village palette is still identical, even inside V146 parcels.
+const regionSource = readFileSync(new URL('./docs/coast-regions.js', import.meta.url), 'utf8');
+const parcelBlock = /[ \t]*\/\/ V146 patchwork begin[\s\S]*?\/\/ V146 patchwork end\r?\n/g;
+assert.equal([...regionSource.matchAll(parcelBlock)].length, 1, 'V146 markers must identify exactly one block');
+const beforeParcel = await import('data:text/javascript;base64,' + Buffer.from(regionSource.replace(parcelBlock, '')).toString('base64'));
+
 // 1. Exact protected inputs: road/shoulder, ocean/shore, rock, gravel, sand, village, high cultivation.
-let protectedChecks = 0;
+let protectedChecks = 0, parcelChecks = 0;
 for (const z of [-96, -480, -902, -1632, -2016, -2784]) {
   // Road / inner shoulder (|o| < 8.25) returns base reference directly.
   for (const o of [-8.24, -4, 0, 4, 8.24]) {
@@ -69,14 +79,38 @@ for (const z of [-96, -480, -902, -1632, -2016, -2784]) {
       protectedChecks++;
     }
   }
-  // Active village mask (village >= 0.45) is unchanged from legacy.
+  // Active village mask (village >= 0.45) remains legacy-exact outside V146's parcel support.
   for (const o of [-16, 16, 45, 65]) {
     for (const village of [0.45, 0.85, 1.0]) {
       const actual = regionalTerrainColor(o, z, 3, headlandGrass, noise, village);
       const expected = legacyRegionalTerrainColor(o, z, 3, headlandGrass, noise, village);
-      assert.ok(rgbClose(actual, expected), `Village protected land changed at o=${o}, z=${z}, village=${village}`);
-      protectedChecks++;
+      if (parcelMask(o, z, village)) {
+        const withoutParcel = beforeParcel.regionalTerrainColor(o, z, 3, headlandGrass, noise, village);
+        assert.ok(rgbClose(withoutParcel, expected), 'V122 village palette changed independently of the parcel overlay');
+        assert.ok(actual.every(v => Number.isFinite(v) && v >= 0 && v <= 1));
+        assert.ok(!rgbClose(actual, expected), 'Expected in-mask V146 parcel contribution');
+        parcelChecks++;
+      } else {
+        assert.ok(rgbClose(actual, expected), `Village protected land changed at o=${o}, z=${z}, village=${village}`);
+        protectedChecks++;
+      }
     }
+  }
+}
+assert.equal(parcelChecks, 6, 'all six intentional parcel samples must be covered');
+// Test the exact zero-weight boundaries and just outside them. V146 independently
+// checks the inside colour field, continuity, and unchanged streamed Low geometry.
+for (const village of [0.45, 1]) {
+  const outside = [
+    ...[-556, -555, -405, -404].flatMap(z => [45, 65, 80].map(o => [o, z])),
+    ...[39, 39.2, 84, 85].flatMap(o => [-550, -480, -410].map(z => [o, z])),
+  ];
+  for (const [o, z] of outside) {
+    assert.ok(!parcelMask(o, z, village));
+    const actual = regionalTerrainColor(o, z, 3, headlandGrass, noise, village);
+    const expected = legacyRegionalTerrainColor(o, z, 3, headlandGrass, noise, village);
+    assert.ok(rgbClose(actual, expected), `Legacy palette changed outside V146 parcel mask at o=${o}, z=${z}`);
+    protectedChecks++;
   }
 }
 // High cultivation zone (village landmark centre u=2.5, cultivation > 0.9) is unchanged even with village=0.
@@ -198,6 +232,7 @@ w2.dispose();
 
 console.log(JSON.stringify({
   protectedChecks,
+  parcelChecks,
   maxSeamStep,
   maxVergeStep,
   maxChunkStep,

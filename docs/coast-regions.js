@@ -67,6 +67,8 @@ const color=hex=>[linear(((hex>>16)&255)/255),linear(((hex>>8)&255)/255),linear(
 const dry=color(0xa18b64),gravel=color(0x9a8b74),moss=color(0x526949),forest=color(0x586e4b),orchard=color(0x8b8655),chalk=color(0xb1a291);
 const coastalSward=color(0x5f7a44),turfShade=color(0x4c683d),sunTurf=color(0x72844c);
 const blend=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
+// Ochre soil, olive growth, dry grass, deeper grass; darker damp margins.
+const parcelTones=[color(0x90794f),color(0x747548),color(0x9a8d62),color(0x667247)],parcelMargin=color(0x4f5f3b),parcelShift=[0,9,17,4];
 export function regionalTerrainColor(o,z,y,base,noiseFn,village){
  const k=Math.abs(o);if(k<8.25||o<0&&y<-9.95)return base;
  const r=coastRegion(z),m=noiseFn(o*.12,z*.043,3729),patch=noiseFn(o*.048,z*.014,3733);
@@ -98,6 +100,31 @@ export function regionalTerrainColor(o,z,y,base,noiseFn,village){
   // unpaved footprints around the planted benches.
   const cultivated=village*sm(39,44,k)*(1-sm(79,86,k));
   out=blend(out,blend(orchard,dry,.25+.44*m),cultivated*(.46+.18*m));
+  // V146 patchwork begin
+  // First hamlet only: broad bench-relative parcels. Every weight reaches
+  // zero before the edges of this block and of the village envelope.
+  const parcelW=village*sm(-555,-530,z)*(1-sm(-430,-405,z))*sm(39.2,43,k)*(1-sm(79,84,k));
+  if(parcelW>0){
+   const breaks=terraceBreaks(z);
+   const bench=row=>{
+    // Staggered rows and slightly skewed ends; jittered ends give 18-30m plots.
+    const along=z+parcelShift[row]+.22*(k-breaks[row]-5.5);
+    const end=i=>i*24+(noiseFn(i,row,3761)-.5)*6;
+    let i=Math.floor(along/24);
+    if(along<end(i))i--;else if(along>=end(i+1))i++;
+    const lo=along-end(i),hi=end(i+1)-along,edge=Math.min(lo,hi);
+    const tone=j=>{const c=parcelTones[(((j+row*2+(row>>1))%4)+4)%4],v=.94+.12*noiseFn(j,row,3763);return [c[0]*v,c[1]*v,c[2]*v];};
+    const c=blend(tone(i),tone(lo<hi?i-1:i+1),.5*(1-sm(0,1.2,edge)));
+    return blend(c,parcelMargin,.78*(1-sm(.5,2.2,edge)));
+   };
+   let parcel=bench(0);
+   for(let row=1;row<4;row++){const t=sm(breaks[row]-.9,breaks[row]+.9,k);if(t>0)parcel=blend(parcel,bench(row),t);}
+   const riser=Math.min(...breaks.map(b=>Math.abs(k-b)));
+   parcel=blend(parcel,parcelMargin,.70*(1-sm(.7,2.4,riser)));
+   const grain=.93+.14*noiseFn(o*.17,z*.12,3767);
+   out=blend(out,[parcel[0]*grain,parcel[1]*grain,parcel[2]*grain],.80*parcelW);
+  }
+  // V146 patchwork end
  }
  const dampPath=blend(blend(gravel,dry,.28+.43*r.warm),moss,sm(.45,.79,r.moisture)*.43);
  return blend(out,dampPath,verge*(.62+.29*m));
