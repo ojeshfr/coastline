@@ -1480,7 +1480,7 @@ function makeInstrumentMaterial(texture) {
   });
 }
 
-function buildRoundGaugeDisplay(model, bodyGroup, eyePosInRoot, canvasFactory) {
+function buildRoundGaugeDisplay(model, bodyGroup, eyePosInRoot, canvasFactory, profileRedline) {
   const coverMesh = findCoverMesh(model, 'body_gauge_cover', 'mat_cab_gauge_cover');
   if (!coverMesh) {
     return { ok: false, reason: 'gauge-cover-mesh-missing', mount: null };
@@ -1529,7 +1529,7 @@ function buildRoundGaugeDisplay(model, bodyGroup, eyePosInRoot, canvasFactory) {
 
   const facePos = fit.center.clone().addScaledVector(fit.normal, offsetD);
   const staticCanvas = canvasFactory(GAUGE_RES, GAUGE_RES);
-  paintRoundGaugeStatic(staticCanvas, APEX_DISPLAY.defaultRedline);
+  paintRoundGaugeStatic(staticCanvas, profileRedline);
   const dynamicCanvas = canvasFactory(GAUGE_RES, GAUGE_RES);
   const texture = makeCanvasTexture(dynamicCanvas);
   const geometry = new THREE.CircleGeometry(radius, 48);
@@ -1776,7 +1776,11 @@ export function buildPorscheInstruments(model, {
   eyeLocalInModel = new THREE.Vector3(-0.3399, 1.0505, 0.2775),
   vehicleCenterInModel = new THREE.Vector3(0, 0, 0),
   canvasFactory,
+  carType = 'apex',
 } = {}) {
+  const instrumentCar=carType==='porsche'?'porsche':'apex';
+  const profileRedline=instrumentCar==='porsche'?7600:APEX_DISPLAY.defaultRedline;
+  const profileIdle=instrumentCar==='porsche'?850:APEX_DISPLAY.defaultIdle;
   const hasCanvas = canCreateInstrumentCanvas(canvasFactory);
   const factory = canvasFactory || defaultCanvasFactory;
   model.updateMatrixWorld(true);
@@ -1784,6 +1788,8 @@ export function buildPorscheInstruments(model, {
 
   if (!hasCanvas) {
     return {
+      carType: instrumentCar,
+      profileRedline,
       mounted: false,
       gaugeMounted: false,
       centerScreenMounted: false,
@@ -1827,7 +1833,7 @@ export function buildPorscheInstruments(model, {
     };
   }
 
-  const gaugeRes = buildRoundGaugeDisplay(model, bodyGroup, eyeLocalInModel, factory);
+  const gaugeRes = buildRoundGaugeDisplay(model, bodyGroup, eyeLocalInModel, factory, profileRedline);
   const screenCoverRes = buildScreenCoverDisplays(model, bodyGroup, eyeLocalInModel, vehicleCenterInModel, factory);
 
   const ownedGeometries = [];
@@ -1868,6 +1874,8 @@ export function buildPorscheInstruments(model, {
   const rightMounted = registerNewPanel(screenCoverRes.rightDisplay);
 
   const state = {
+    carType: instrumentCar,
+    profileRedline,
     mounted: !!(gaugeRes.ok || centerMounted || leftMounted || rightMounted),
     gaugeMounted: !!gaugeRes.ok,
     centerScreenMounted: centerMounted,
@@ -1911,7 +1919,7 @@ export function buildPorscheInstruments(model, {
   };
 
   if (state.mounted) {
-    updatePorscheInstruments(state, { speed: 0, gear: 'N', rpm: APEX_DISPLAY.defaultIdle, dt: 1, force: true, active: false });
+    updatePorscheInstruments(state, { speed: 0, gear: 'N', rpm: profileIdle, redline: profileRedline, dt: 1, force: true, active: false });
   }
   return state;
 }
@@ -1926,7 +1934,7 @@ export function updatePorscheInstruments(state, {
   speed = 0,
   gear,
   rpm,
-  redline = APEX_DISPLAY.defaultRedline,
+  redline,
   shifting = false,
   throttle,
   distance,
@@ -1962,7 +1970,9 @@ export function updatePorscheInstruments(state, {
   const driveTag = formatDriveModeLabel(driveMode);
   const statusTag = weatherLabel ? String(weatherLabel).slice(0, 14) : '';
 
-  const readout = cockpitReadout('apex', { speed, gear, rpm, throttle: safeThrottle ?? 0 });
+  const modelReadout = cockpitReadout(state.carType==='porsche'?'porsche':'apex', { speed, gear, rpm, throttle: safeThrottle ?? 0 });
+  // Physical desktop tachometer uses a fixed 10k face for both vehicle tunes.
+  const readout = { ...modelReadout, rpmFraction: clamp(modelReadout.rpm/(APEX_DISPLAY.maxTachK*1000),0,1) };
   state.readout = readout;
 
   // Skip canvas work completely when hidden (chase view, garage, or non-High).
@@ -1976,7 +1986,7 @@ export function updatePorscheInstruments(state, {
   const gain = 1 - 0.22 * state.lightValue;
   for (const mat of state.ownedMaterials) mat.color.setScalar(gain);
 
-  const safeRedline = clamp(finite(redline, APEX_DISPLAY.defaultRedline), 3000, 10000);
+  const safeRedline = clamp(finite(redline, state.profileRedline??APEX_DISPLAY.defaultRedline), 3000, 10000);
   const isShifting = shifting === true;
   const isReversing = reversing === true;
   const rpmBucket = Math.round(readout.rpm / 25);

@@ -1298,6 +1298,7 @@ export function buildPorschePreviewInstance(group, asset, { canvasFactory } = {}
     eyeLocalInModel,
     vehicleCenterInModel,
     canvasFactory,
+    carType:newGarageCar?'porsche':'apex',
   });
 
   const cockpitSeatLocal = new THREE.Vector3(

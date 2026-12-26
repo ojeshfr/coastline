@@ -1130,6 +1130,18 @@ await test('live telemetry sync across all 4 displays, no fake data, capped uplo
   assert.equal(getPorschePaintedReadout(detail.instruments), null);
 });
 
+await test('independent 911 desktop physical gauge preserves actual eighth gear and 10k tach scale', async () => {
+  const asset=await loadRealPorscheAsset(),{factory}=makeMockCanvasFactory();
+  const model=CAR_TYPES.find(c=>c.id==='porsche'),car=createCar(model.id,model.color);
+  const detail=buildPorschePreviewInstance(car,asset,{canvasFactory:factory});detail.root.visible=true;
+  const readout=updatePorschePreviewInstruments(detail,{speed:70,gear:8,rpm:6400,redline:7600,forceDisplay:true,active:true,quality:'high'});
+  assert.equal(readout.gear,8);assert.equal(readout.rpm,6400);assert.equal(readout.rpmFraction,.64);assert.equal(readout.kmh,252);
+  const painted=getPorschePreviewPaintedReadout(detail);assert.equal(painted.gear,8);assert.equal(painted.rpmFraction,.64);
+  for(const panel of [detail.instruments.gauge,detail.instruments.screen,detail.instruments.rightCluster])assert.ok(panel.dynamicCanvas.texts.some(t=>t.text==='8'),'actual panel must paint gear 8');
+  const high=updatePorschePreviewInstruments(detail,{speed:80,gear:8,rpm:7600,redline:7600,forceDisplay:true,active:true,quality:'high'});assert.equal(high.rpmFraction,.76);assert.equal(getPorschePreviewPaintedReadout(detail).gear,8);
+  disposePorschePreviewInstance(detail);
+});
+
 await test('gating, fallback preservation and untouched global budgets', async () => {
   assert.equal(canUsePorschePreview({ optIn: false, id: 'apex', quality: 'high', heroQuality: 'high' }), false);
   assert.equal(canUsePorschePreview({ optIn: true, id: 'apex', quality: 'low', heroQuality: 'low' }), false);
