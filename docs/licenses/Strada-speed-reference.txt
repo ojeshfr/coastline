@@ -1,0 +1,5 @@
+Strada (Leonxlnx/Strada), MIT license (full notice: Strada-MIT.txt).
+Upstream: https://github.com/Leonxlnx/Strada
+Revision: 49c6e860c5370dbeac152e8b1a59f57cb88c219a
+Reference source src/optics.js (git blob 2b9a5fc18a9e6b711585435ca699681c631b2271) and src/renderer.js (git blob 111114ebe46ffec98c52af6d1a81aa7a6d4fcd7d).
+Coastline implements its own lightweight depth-gated previous-camera reprojection and peripheral speed streak, inspired by Strada's optical-flow exposure approach. No history buffer, no extra world draw or music/audio copied in this change.

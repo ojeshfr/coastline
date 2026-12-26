@@ -63,7 +63,7 @@ const bodyResponse=new SuspensionResponse();
 function highBodyMotion(){return !fallback&&quality==='high'&&!overlay&&cinematicMode==='on'&&!motionPreference.matches;}
 const drivingAudio=new CarAudio({allowApproxSynth:true}),radio=new LocalRadio();let audioUi=null;
 import {ScenicPlanarReflections} from './scenic-planar.js';
-import {RoadPostFX} from './road-postfx.js';
+import {RoadPostFX,speedMotionBlurStrength} from './road-postfx.js';
 import {RoadMirror} from './road-mirror.js';
 let renderer,scene,camera,world,traffic,controls,vehicle,cockpit,sky,shadow,sun,ambient,headlight,headTarget,reflections,rainField,driftFX;
 let scenicPlanar=null,scenicPlanarEnabled=false;
@@ -333,9 +333,15 @@ function renderWithScenicPlanar(now,{allowPlanarCapture=true,snapshot=false}={})
   if(allowPlanarCapture&&scenicPlanarReserved())scenicPlanar.update(camera,{now,enabled:true,accelerated:true,chase:true,driving:true,fps:frameSampleCount?fps:0,speed:sim.speed,otherPass:false,excluded:[sky,rainField,driftFX?.particles,driftFX?.marks,shadow]});
   renderer.render(scene,camera);return;
  }
- if(postFxRequest==='off'||roadPostFXFailed){renderer.render(scene,camera);return;}
+ // Public cinematic speed blur is independent of the private AO/glow experiment.
+ // High desktop only, no camera/physics change, one scene draw + one composite.
+ const kmh=Math.abs(sim.speed)*3.6,wasSpeed=roadPostFX?.stats.mode==='speed';
+ const speedEligible=kmh>=(wasSpeed?82:90)&&postFxRequest==='off'&&quality==='high'&&!mobile&&!softwareGL&&cameraMode==='chase'&&!overlay&&!snapshot&&!document.hidden&&!motionPreference.matches&&cinematicMode==='on'&&!roadMirrorRequested&&(!frameSampleCount||fps>=48);
+ const blur=speedEligible?speedMotionBlurStrength(sim.speed):0;
+ const fxMode=postFxRequest!=='off'?postFxRequest:blur>0?'speed':'off';
+ if(fxMode==='off'||roadPostFXFailed){releaseRoadFX();renderer.render(scene,camera);return;}
  roadPostFX??=new RoadPostFX(renderer,{samples:postFxSamples});
- roadPostFX.render(scene,camera,{mode:postFxRequest,quality,softwareGL,mobile,cameraMode,overlay,hidden:document.hidden,reducedMotion:motionPreference.matches,planarReflection:false,night:weatherState?.night||0,snapshot,strength:postFxStrength});
+ roadPostFX.render(scene,camera,{mode:fxMode,quality,softwareGL,mobile,cameraMode,overlay,hidden:document.hidden,reducedMotion:motionPreference.matches,planarReflection:false,night:weatherState?.night||0,snapshot,strength:postFxStrength,motionBlur:blur,frameTime:now});
  if(roadPostFX.failed)roadPostFXFailed=true;
 }
 // Never stacked with the sea capture or post FX; nothing is allocated unless

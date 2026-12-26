@@ -3,7 +3,7 @@
 // framebuffer readback or new animation callback. HDR and depth from the
 // actual scene draw; screen-space occlusion is an approximation, not GI.
 import * as THREE from './vendor/three.module.js';
-export const POSTFX_MODES=Object.freeze(['off','ao','glow']);
+export const POSTFX_MODES=Object.freeze(['off','ao','glow','speed']);
 const AO_MAX=65,MAX_PIXELS=1920*1080,MAX_SIDE=1920;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const validDimension=x=>Number.isInteger(x)&&x>0;
@@ -124,6 +124,8 @@ varying vec2 vUv;
 uniform highp sampler2D tScene,tAux,tDepth;
 uniform vec2 nearFar,auxSize;
 uniform float intensity;
+uniform float motionBlur,motionShutter;
+uniform mat4 motionPreviousFromCurrent;
 uniform int mode;
 float eyeDepth(float d){return nearFar.x*nearFar.y/(nearFar.y-d*(nearFar.y-nearFar.x));}
 float decodeDepth(vec2 c){vec2 v=floor(c*255.+.5);return (v.x*256.+v.y)*65./65535.;}
@@ -135,7 +137,30 @@ float tap(vec2 texel,float weight,float z,inout float sum){
 }
 void main(){
  vec3 rgb=max(texture2D(tScene,vUv).rgb,vec3(0.));
- if(mode==1){
+ if(mode==3&&motionBlur>0.){
+   // Lightweight motion reprojection inspired by Strada optics (MIT, notice in docs/licenses).
+   // Actual previous camera transform, current scene depth, no history texture or second scene draw.
+   // A small speed-dependent peripheral streak supplements forward flow. Protect vehicle/sky.
+   vec2 radial=vUv-vec2(.5,.47);
+   float peripheral=smoothstep(.22,.63,length(radial*vec2(1.18,1.)));
+   float d=texture2D(tDepth,vUv).r,z=eyeDepth(d);
+   float mask=peripheral*smoothstep(7.,15.,z)*(1.-smoothstep(.9997,.999999,d));
+   vec4 prior=motionPreviousFromCurrent*vec4(vUv*2.-1.,d*2.-1.,1.);
+   vec2 flow=prior.w>.001?(prior.xy/prior.w*.5+.5-vUv)*motionShutter:vec2(0.);
+   vec2 streak=(flow-radial*.026)*motionBlur*mask;
+   streak*=min(1.,.038/max(length(streak),.00001));
+   if(length(streak)>.0005){
+     vec3 sum=rgb*.43;
+     float weight=.43;
+     for(int i=1;i<=3;i++){
+       float t=float(i)/3.;vec2 uv=clamp(vUv+streak*t,vec2(.001),vec2(.999));
+       float tapD=texture2D(tDepth,uv).r,tapZ=eyeDepth(tapD);
+       float w=(i==1?.27:i==2?.19:.11)*smoothstep(6.5,12.,tapZ);
+       sum+=max(texture2D(tScene,uv).rgb,vec3(0.))*w;weight+=w;
+     }
+     rgb=sum/max(weight,.001);
+   }
+ }else if(mode==1){
    float depth=texture2D(tDepth,vUv).r,z=eyeDepth(depth);
    if(depth<.999999&&z<65.){
     // Four spatially weighted, depth-bilateral half-res samples. At a
@@ -175,11 +200,16 @@ function target(w,h,{hdr=false,depth=false,nearest=false,samples=0}={}){
  if(depth){r.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);r.depthTexture.format=THREE.DepthFormat;r.depthTexture.minFilter=THREE.NearestFilter;r.depthTexture.magFilter=THREE.NearestFilter;r.depthTexture.generateMipmaps=false;}
  return r;
 }
-export function chooseRoadPostFX({mode='off',quality='low',softwareGL=true,mobile=true,cameraMode='cockpit',overlay=null,hidden=false,reducedMotion=false,planarReflection=false,night=0,snapshot=false}={}){
+export function speedMotionBlurStrength(speedMetresPerSecond){
+ const kmh=Math.abs(Number.isFinite(speedMetresPerSecond)?speedMetresPerSecond:0)*3.6;
+ const t=clamp((kmh-80)/135,0,1);return t*t*(3-2*t);
+}
+export function chooseRoadPostFX({mode='off',quality='low',softwareGL=true,mobile=true,cameraMode='cockpit',overlay=null,hidden=false,reducedMotion=false,planarReflection=false,night=0,snapshot=false,motionBlur=0}={}){
  if(!POSTFX_MODES.includes(mode)||mode==='off'||quality!=='high'||softwareGL||mobile||hidden||reducedMotion||planarReflection||cameraMode!=='chase')return 'off';
  // Pause and snapshot may show the same chosen effect to keep a captured
  // road frame consistent; garage/settings and other overlays are baseline.
  if(overlay&&overlay!=='pause')return 'off';
+ if(mode==='speed'&&(overlay||snapshot||!Number.isFinite(motionBlur)||motionBlur<=0))return 'off';
  if(mode==='glow'&&night<.34)return 'off';return mode;
 }
 function supported(renderer){
@@ -194,6 +224,7 @@ export class RoadPostFX{
   this.renderer=renderer;this.requestSamples=samples===2?2:0;this.targets=null;this.failed=false;this.lost=false;this.stats={mode:'off',sceneDraws:0,postDraws:0,allocatedBytes:0,samples:0};
   this.size=new THREE.Vector2();this.viewport=new THREE.Vector4();this.scissor=new THREE.Vector4();
   this.quadScene=null;this.materials=null;
+  this.speedVP=new THREE.Matrix4();this.speedInverse=new THREE.Matrix4();this.speedPriorVP=new THREE.Matrix4();this.speedPreviousPosition=new THREE.Vector3();this.speedPreviousRotation=new THREE.Quaternion();this.speedPreviousTime=null;
  }
  _setup(){
   if(this.quadScene)return;
@@ -203,11 +234,12 @@ export class RoadPostFX{
    ao:shader('Coastline AO depth',aoFragment,{...u(),invScreen:uni(new THREE.Vector2()),projectionScale:uni(new THREE.Vector2()),radiusMetres:uni(.62)}),
    bright:shader('Coastline HDR bright',brightFragment,{...u(),tScene:uni(null),invScreen:uni(new THREE.Vector2()),threshold:uni(1.35)}),
    blur:shader('Coastline separable glow blur',blurFragment,{tInput:uni(null),direction:uni(new THREE.Vector2())}),
-   output:shader('Coastline final ACES output',outputFragment,{tScene:uni(null),tAux:uni(null),tDepth:uni(null),nearFar:uni(new THREE.Vector2()),auxSize:uni(new THREE.Vector2()),intensity:uni(0),mode:uni(0)},true)
+   output:shader('Coastline final ACES output',outputFragment,{tScene:uni(null),tAux:uni(null),tDepth:uni(null),nearFar:uni(new THREE.Vector2()),auxSize:uni(new THREE.Vector2()),intensity:uni(0),motionBlur:uni(0),motionShutter:uni(0),motionPreviousFromCurrent:uni(new THREE.Matrix4()),mode:uni(0)},true)
   };
   this.quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),mats.output);this.quad.frustumCulled=false;this.quadScene.add(this.quad);
  }
  _disposeTargets(){
+  this.speedPreviousTime=null;
   if(this.targets){
    for(const t of [this.targets.scene,this.targets.aux,this.targets.blur])t?.dispose();
    this.targets=null;
@@ -224,16 +256,16 @@ export class RoadPostFX{
   const existing=this.targets;if(existing?.mode===mode&&existing.w===w&&existing.h===h)return existing;
   this._disposeTargets();
   this._setup();
-  const samples=this._samples(),scale=mode==='ao'?.5:.25,aw=Math.max(1,Math.ceil(w*scale)),ah=Math.max(1,Math.ceil(h*scale));
+  const samples=mode==='speed'?0:this._samples(),scale=mode==='ao'?.5:.25,aw=Math.max(1,Math.ceil(w*scale)),ah=Math.max(1,Math.ceil(h*scale));
   let t={mode,w,h,aw,ah,samples,validated:false,
    scene:target(w,h,{hdr:true,depth:true,samples}),
-   aux:target(aw,ah,{hdr:mode==='glow',nearest:mode==='ao'}),
+   aux:mode==='speed'?null:target(aw,ah,{hdr:mode==='glow',nearest:mode==='ao'}),
    blur:mode==='glow'?target(aw,ah,{hdr:true}):null};
   this.targets=t;
   // Full-res RGBA16F + 32bit depth; plus conservative MSAA color/depth
   // renderbuffer allocation and half/quarter auxiliary surfaces. Estimate
   // excludes existing game resources/driver padding.
-  t.bytes=(w*h*12)*(1+samples)+aw*ah*(mode==='ao'?4:16);
+  t.bytes=(w*h*12)*(1+samples)+(mode==='speed'?0:aw*ah*(mode==='ao'?4:16));
   return t;
  }
  _pass(mat,output,clear=true){
@@ -271,12 +303,26 @@ export class RoadPostFX{
    let aux=t.aux,postDraws;
    if(mode==='ao'){
     setupDepth(m.ao);m.ao.uniforms.invScreen.value.set(1/w,1/h);m.ao.uniforms.projectionScale.value.set(Math.abs(camera.projectionMatrix.elements[0]),Math.abs(camera.projectionMatrix.elements[5]));this._pass(m.ao,t.aux);postDraws=2;
-   }else{
+   }else if(mode==='glow'){
     setupDepth(m.bright);m.bright.uniforms.tScene.value=t.scene.texture;m.bright.uniforms.invScreen.value.set(1/w,1/h);this._pass(m.bright,t.aux);
     m.blur.uniforms.tInput.value=t.aux.texture;m.blur.uniforms.direction.value.set(1/t.aw,0);this._pass(m.blur,t.blur);
     m.blur.uniforms.tInput.value=t.blur.texture;m.blur.uniforms.direction.value.set(0,1/t.ah);this._pass(m.blur,t.aux);postDraws=4;
-   }
-   const u=m.output.uniforms;u.tScene.value=t.scene.texture;u.tAux.value=aux.texture;u.tDepth.value=t.scene.depthTexture;u.nearFar.value.set(camera.near,camera.far);u.auxSize.value.set(t.aw,t.ah);u.mode.value=mode==='ao'?1:2;
+   }else postDraws=1;
+   const u=m.output.uniforms;u.tScene.value=t.scene.texture;u.tAux.value=aux?.texture??t.scene.texture;u.tDepth.value=t.scene.depthTexture;u.nearFar.value.set(camera.near,camera.far);u.auxSize.value.set(t.aw,t.ah);u.mode.value=mode==='ao'?1:mode==='glow'?2:3;u.motionBlur.value=mode==='speed'?clamp(options.motionBlur,0,1):0;
+   // Compose in double precision so global streamed route coordinates do not lose clip-space precision.
+   // Reset at first frame, pauses, large camera teleports/turns, resize, or stale intervals.
+   u.motionPreviousFromCurrent.value.identity();u.motionShutter.value=0;
+   if(mode==='speed'){
+     const time=Number.isFinite(options.frameTime)?options.frameTime:performance.now();
+     this.speedVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+     const dt=this.speedPreviousTime===null?0:(time-this.speedPreviousTime)/1000;
+     if(dt>=.004&&dt<=.10&&camera.position.distanceTo(this.speedPreviousPosition)<9&&Math.abs(camera.quaternion.dot(this.speedPreviousRotation))>.985){
+       this.speedInverse.copy(this.speedVP).invert();
+       u.motionPreviousFromCurrent.value.multiplyMatrices(this.speedPriorVP,this.speedInverse);
+       u.motionShutter.value=clamp(.009/dt,.08,1.0);
+     }
+     this.speedPriorVP.copy(this.speedVP);this.speedPreviousPosition.copy(camera.position);this.speedPreviousRotation.copy(camera.quaternion);this.speedPreviousTime=time;
+   }else this.speedPreviousTime=null;
    const max=mode==='ao'?.28:.20;u.intensity.value=clamp(Number.isFinite(options.strength)?options.strength:mode==='ao'?.25:.13,0,max);
    // Exactly one ACES and sRGB transform, using r180's final screen shader
    // chunks and unchanged renderer exposure/outputColorSpace.

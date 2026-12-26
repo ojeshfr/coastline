@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Script,createContext} from 'node:vm';
-import {chooseRoadPostFX} from './docs/road-postfx.js';
+import {chooseRoadPostFX,speedMotionBlurStrength} from './docs/road-postfx.js';
 import {RenderPerformanceInspector,formatRenderPerformance} from './docs/render-perf.js';
 const src=fs.readFileSync(new URL('./docs/main.js',import.meta.url),'utf8');
 const vars=src.slice(src.indexOf('const PRIVATE_POSTFX_QA_BUILD='),src.indexOf("let weatherMode='changing'"));
@@ -17,7 +17,7 @@ function create({enabled=false,query='',planar=false,overrides={}}={}){
   dispose(){events.push(['fx-dispose']);}
   contextLost(){events.push(['fx-loss']);}
  }
- const ctx=createContext({URLSearchParams,location:{search:query},RoadPostFX:Fx,renderer:{render(){events.push(['direct']);}},scene:{},camera:{},scenicPlanar:{
+ const ctx=createContext({speedMotionBlurStrength,cinematicMode:'on',URLSearchParams,location:{search:query},RoadPostFX:Fx,renderer:{render(){events.push(['direct']);}},scene:{},camera:{},scenicPlanar:{
  update(cam,o){events.push(['planar-capture',o.otherPass]);}
  },scenicPlanarEnabled:planar,quality:'high',mobile:false,softwareGL:false,cameraMode:'chase',overlay:null,document:{hidden:false},motionPreference:{matches:false},weatherState:{night:.85},frameSampleCount:12,fps:60,sim:{speed:18},sky:{},rainField:{},driftFX:null,shadow:{},...overrides});
  new Script(vars.replace('PRIVATE_POSTFX_QA_BUILD=false','PRIVATE_POSTFX_QA_BUILD='+enabled)+'\n'+wrapper).runInContext(ctx);
@@ -67,4 +67,13 @@ test('6 actual inspector segment split on mode/select and includes all submitted
  for(let i=37;i<73;i++)frame(i,'ao:ao:2',false,42);
  frame(73,'ao:off:2',true,80);assert.equal(p.getSnapshot().frame.n,0);assert.equal(p.getSnapshot().cpu.n,1);assert.equal(p.getSnapshot().lastRender.calls,80);assert.match(formatRenderPerformance(p.getSnapshot()),/Scenic planar selected \(exclusive\)/);
  p.suspend('postfx-transition');assert.equal(p.getSnapshot().state,'postfx-transition');
+});
+
+
+test('7 public speed effect activates only beyond threshold, releases on Low/cinematic off, no private query needed',()=>{
+ const e=create({overrides:{sim:{speed:50}}});e.run();assert.equal(e.events[1][1],'speed');assert.ok(e.run('roadPostFX')!==null);
+ e.ctx.sim.speed=10;e.events.length=0;e.run();assert.deepEqual(e.events,[['fx-dispose'],['direct']]);assert.equal(e.run('roadPostFX'),null);
+ e.ctx.sim.speed=50;e.ctx.cinematicMode='off';e.events.length=0;e.run();assert.deepEqual(e.events,[['direct']]);
+ e.ctx.cinematicMode='on';e.ctx.quality='low';e.events.length=0;e.run();assert.deepEqual(e.events,[['direct']]);
+ e.ctx.quality='high';e.ctx.cameraMode='cockpit';e.events.length=0;e.run();assert.deepEqual(e.events,[['direct']]);
 });

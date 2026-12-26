@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from './docs/vendor/three.module.js';
-import {RoadPostFX,chooseRoadPostFX} from './docs/road-postfx.js';
+import {RoadPostFX,chooseRoadPostFX,speedMotionBlurStrength} from './docs/road-postfx.js';
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(57,16/9,.07,3800);
 const admitted={mode:'ao',quality:'high',softwareGL:false,mobile:false,cameraMode:'chase',night:.8};
 function mock(w=1920,h=1080){
@@ -72,4 +72,22 @@ test('9 fail safely once, restore scene and no persistent resubmission',()=>{
 test('10 strength clamping and no hidden target while direct',()=>{
  let r=mock(),fx=new RoadPostFX(r);fx.render(scene,camera,{...admitted,strength:7});assert.equal(fx.materials.output.uniforms.intensity.value,.28);fx.render(scene,camera,{...admitted,strength:-1});assert.equal(fx.materials.output.uniforms.intensity.value,0);fx.render(scene,camera,{...admitted,mode:'glow',strength:8});assert.equal(fx.materials.output.uniforms.intensity.value,.2);
  const t=fx.targets;const a=disposed(t.scene),b=disposed(t.aux),c=disposed(t.blur);fx.render(scene,camera,{...admitted,mode:'glow',night:0});assert.deepEqual([a.count,b.count,c.count],[1,1,1]);
+});
+
+
+test('11 default speed effect is bounded, disabled at ordinary road speed and all incompatible modes',()=>{
+ assert.equal(speedMotionBlurStrength(0),0);assert.equal(speedMotionBlurStrength(80/3.6),0);
+ assert.ok(speedMotionBlurStrength(130/3.6)>0&&speedMotionBlurStrength(130/3.6)<1);
+ assert.equal(speedMotionBlurStrength(300/3.6),1);
+ const q={...admitted,mode:'speed',motionBlur:.7};assert.equal(chooseRoadPostFX(q),'speed');
+ for(const changes of [{motionBlur:0},{quality:'low'},{softwareGL:true},{mobile:true},{cameraMode:'cockpit'},{hidden:true},{overlay:'pause'},{snapshot:true},{reducedMotion:true},{planarReflection:true}])assert.equal(chooseRoadPostFX({...q,...changes}),'off');
+});
+test('12 speed blur one scene, one composite, bounded texture allocation, real reprojection reset',()=>{
+ const r=mock(),fx=new RoadPostFX(r),cam=new THREE.PerspectiveCamera(57,16/9,.07,3800);cam.updateMatrixWorld(true);
+ const q={...admitted,mode:'speed',motionBlur:.8};const first=fx.render(scene,cam,{...q,frameTime:1000});
+ assert.equal(first.mode,'speed');assert.equal(first.sceneDraws,1);assert.equal(first.postDraws,1);assert.equal(first.allocatedBytes,1920*1080*12);assert.equal(fx.targets.aux,null);assert.equal(fx.targets.blur,null);assert.equal(fx.materials.output.uniforms.motionShutter.value,0);
+ const targets=fx.targets;cam.position.z=-0.7;cam.updateMatrixWorld(true);fx.render(scene,cam,{...q,frameTime:1016});
+ assert.equal(fx.targets,targets);assert.ok(fx.materials.output.uniforms.motionShutter.value>0);assert.notDeepEqual(fx.materials.output.uniforms.motionPreviousFromCurrent.value.elements,new THREE.Matrix4().elements);
+ cam.position.z=-500;cam.updateMatrixWorld(true);fx.render(scene,cam,{...q,frameTime:1032});assert.equal(fx.materials.output.uniforms.motionShutter.value,0);
+ fx.render(scene,cam,{...q,quality:'low',frameTime:1048});assert.equal(fx.targets,null);assert.equal(fx.speedPreviousTime,null);fx.dispose();
 });
