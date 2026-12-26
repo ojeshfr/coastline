@@ -14,7 +14,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const tangent=z=>Math.atan(roadSlope(z));
 const dry={wetness:0,gradeGravity:true},wet={wetness:1,gradeGravity:true};
-const HALF={gt:[.955,2.31],apex:[1,2.27],sedan:[.915,2.32],suv:[.97,2.29]};
+const HALF={gt:[.955,2.31],apex:[1,2.27],sedan:[.915,2.32],suv:[.97,2.29],porsche:[.95,2.27]};
 
 // Independent pavement oracle: a dense polyline of the street, not the solver.
 const line=[];for(let z=-3828;z<=-3660+1e-9;z+=.1)line.push([roadX(z)+branchOffset(Math.min(z,-3660)),z]);

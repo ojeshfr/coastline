@@ -18,7 +18,7 @@ let failed=0;
 const test=(name,fn)=>{try{const note=fn();console.log('PASS '+name+(note?' — '+note:''));}catch(e){failed++;console.error('FAIL '+name+'\n',e.stack||e);}};
 const tangent=z=>Math.atan(roadSlope(z)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const start=(z=0,facing=1,speed=0)=>({x:roadX(z)+5.25*facing,y:roadY(z),z,heading:tangent(z)+(facing<0?Math.PI:0),offset:5.25*facing,speed,distance:0,steer:0,lateralSpeed:0,shake:0,nearMisses:0});
-const HALF={gt:[.955,2.31],apex:[1,2.27],sedan:[.915,2.32],suv:[.97,2.29]};
+const HALF={gt:[.955,2.31],apex:[1,2.27],sedan:[.915,2.32],suv:[.97,2.29],porsche:[.95,2.27]};
 // Independent footprint: rotated body half-extent across the road from centre.
 const reach=(sim,car)=>{const [w,l]=HALF[car.id],s=roadSlope(sim.z),c=Math.cos(sim.heading),n=Math.sin(sim.heading);return Math.abs(sim.x-roadX(sim.z))+Math.abs(c+s*n)*w+Math.abs(-n+s*c)*l;};
 const dry={wetness:0,gradeGravity:true},wet={wetness:1,gradeGravity:true};

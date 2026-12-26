@@ -7,7 +7,7 @@ const finite=(v,f=0)=>Number.isFinite(v)?v:f;
 const wrap=v=>Math.atan2(Math.sin(v),Math.cos(v));
 const smooth=t=>t*t*(3-2*t);
 // Fictional vehicle class masses (kg), not attributed OEM specifications.
-const MASS=Object.freeze({gt:1560,apex:1390,sedan:1510,suv:2060,van:2450});
+const MASS=Object.freeze({gt:1560,apex:1390,sedan:1510,suv:2060,porsche:1580,van:2450});
 const massFor=id=>Object.hasOwn(MASS,id)?MASS[id]:MASS.sedan;
 
 export function describeSweptImpact(x0,y0,x1,y1,w,h,dt,playerSpeed,actorSpeed,actorType,actorDir){
