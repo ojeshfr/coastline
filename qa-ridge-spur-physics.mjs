@@ -70,12 +70,12 @@ function follow(sim,car,facing,target,surface){
  tick(sim,car,{gas:sim.speed<target?.65:0,brake:sim.speed>target+1?.3:0,steer:clamp(2.8*wrap(sim.heading-want),-1,1)},surface);
 }
 
-test('static route descriptors remain disabled',()=>{
- assert.equal(RIDGE_MARKET_FUTURE_CORRIDOR.enabled,false);
- assert.equal(RIDGE_MARKET_FUTURE_CORRIDOR.drivableInCurrentBuild,false);
- assert.equal(RIDGE_MARKET_FUTURE_CORRIDOR.physicsActivated,false);
- assert.equal(SPUR_SOUTH_JUNCTION.enabled,false);
- assert.equal(SPUR_NORTH_JUNCTION.enabled,false);
+test('static player route descriptors active without AI',()=>{
+ assert.equal(RIDGE_MARKET_FUTURE_CORRIDOR.enabled,true);
+ assert.equal(RIDGE_MARKET_FUTURE_CORRIDOR.drivableInCurrentBuild,true);
+ assert.equal(RIDGE_MARKET_FUTURE_CORRIDOR.physicsActivated,true);
+ assert.equal(SPUR_SOUTH_JUNCTION.enabled,true);
+ assert.equal(SPUR_NORTH_JUNCTION.enabled,true);
  assert.equal(SPUR_ID,'ridge-market-24-future-spur');
 });
 

@@ -1,8 +1,8 @@
 /* Unique nonrepeating 384m hillside market district beyond Coastal Town on C1.
    Exact chunks: -23, -24 (2 x 192m, z in [-4608, -4224]).
    Preserves -23 sea arch (seaward o < 0) and -23 district sign (z = -4325, o = 10.2).
-   Reserves one future hillside loop corridor on chunk -24 (NOT activated for
-   geometry, rendering, physics, collision, AI, or navigation in this build).
+   Contains one connected hillside spur street on chunk -24 (player Free Roam;
+   AI remains on C1).
    Uses existing prop/masonry/plaster/roof/lamp atlas tags and tile.plants pool;
    zero new materials, textures, draw calls, or network dependencies. */
 import { roadX, roadSlope } from './road.js';
@@ -17,15 +17,15 @@ export const RIDGE_MARKET_Z_MIN = -4608;
 export const RIDGE_MARKET_Z_MAX = -4224;
 export const RIDGE_MARKET_INFO = Object.freeze({
   name: 'Ridge Market',
-  descriptor: 'Terraced Hillside Market (Stage 1 nonrepeating scenic district)',
+  descriptor: 'Terraced Hillside Market with connected player street',
   chunks: RIDGE_MARKET_CHUNKS,
   zMin: RIDGE_MARKET_Z_MIN,
   zMax: RIDGE_MARKET_Z_MAX,
   length: RIDGE_MARKET_Z_MAX - RIDGE_MARKET_Z_MIN,
   maxHighTriangles: 290000,
   maxLowTriangles: 9500,
-  navigableSideStreets: false,
-  futureCorridorActivated: false
+  navigableSideStreets: true,
+  futureCorridorActivated: true
 });
 
 // Exact chunk -23 district sign footprint (regionEntry(-23) === true, z = z0 + 91 = -4325, o = 10.20).
@@ -34,7 +34,7 @@ export const RIDGE_MARKET_LANDMARK_RESERVES = Object.freeze([
   Object.freeze({ id: -23, name: 'districtSign', oMin: 7.5, oMax: 15.2, zMin: -4331.0, zMax: -4319.0 })
 ]);
 
-// Reserved future road corridor on chunk -24 (geometry/physics NOT yet activated).
+// Connected player road on chunk -24; static capability, runtime gate is WebGL Free Roam.
 // Smooth raised-cosine spur geometry relative to C1 right lane (o = 5.25m), peaking inland at 29.5m.
 export const RIDGE_MARKET_FUTURE_CORRIDOR = Object.freeze({
   id: 'ridge-market-24-future-spur',
@@ -51,10 +51,10 @@ export const RIDGE_MARKET_FUTURE_CORRIDOR = Object.freeze({
   reserveLongPad: 5.0,
   reserveZMin: -4577,
   reserveZMax: -4447,
-  enabled: false,
-  drivableInCurrentBuild: false,
-  geometryActivated: false,
-  physicsActivated: false
+  enabled: true,
+  drivableInCurrentBuild: true,
+  geometryActivated: true,
+  physicsActivated: true
 });
 
 export function isRidgeMarketChunk(id) {
@@ -619,8 +619,8 @@ export function buildRidgeMarket(tile, id, mobile, { roadX: rxFn, roadSlope: rsF
     id,
     mobile,
     name: RIDGE_MARKET_INFO.name,
-    navigableSideStreets: false,
-    futureCorridorActivated: false,
+    navigableSideStreets: id === -24,
+    futureCorridorActivated: id === -24,
     buildingCount: plan.buildings.length,
     courtyardSegments: plan.courtyards.length,
     courtyardFootprints: plan.courtyards.map(({z0,z1,lo,hi})=>({z0,z1,lo,hi})),

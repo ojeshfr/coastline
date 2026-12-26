@@ -39,8 +39,8 @@ const makeHost = q => ({
 // 1. Exact bounded nonrepeating district identity & zero cyclic reuse.
 assert.deepEqual([...RIDGE_MARKET_CHUNKS], [-23, -24]);
 assert.equal(RIDGE_MARKET_Z_MAX - RIDGE_MARKET_Z_MIN, 384);
-assert.equal(RIDGE_MARKET_INFO.navigableSideStreets, false);
-assert.equal(RIDGE_MARKET_INFO.futureCorridorActivated, false);
+assert.equal(RIDGE_MARKET_INFO.navigableSideStreets, true);
+assert.equal(RIDGE_MARKET_INFO.futureCorridorActivated, true);
 for (let id = -100; id <= 100; id++) {
   assert.equal(isRidgeMarketChunk(id), id === -23 || id === -24, `cyclic/unexpected chunk ${id}`);
   assert.ok(!(isRidgeMarketChunk(id) && isTownChunk(id)), `must not overlap Coastal Town chunk ${id}`);
@@ -55,13 +55,13 @@ assert.equal(townWeight(-4224), 0);
 assert.equal(townWeight(-4320), 0);
 assert.equal(ridgeMarketWeight(-4100), 0);
 
-// 2. Reserved future road corridor remains strictly inactive.
+// 2. Connected player corridor, still exact reserved footprint.
 const fc = RIDGE_MARKET_FUTURE_CORRIDOR;
 assert.equal(fc.chunkId, -24);
-assert.equal(fc.enabled, false);
-assert.equal(fc.drivableInCurrentBuild, false);
-assert.equal(fc.geometryActivated, false);
-assert.equal(fc.physicsActivated, false);
+assert.equal(fc.enabled, true);
+assert.equal(fc.drivableInCurrentBuild, true);
+assert.equal(fc.geometryActivated, true);
+assert.equal(fc.physicsActivated, true);
 assert.equal(isInRidgeMarketFutureCorridor(fc.peakOffset, fc.midZ), true);
 assert.equal(isInRidgeMarketFutureCorridor(fc.peakOffset, -4320), false); // never leaks into -23
 
@@ -102,8 +102,8 @@ for (const id of [-25, -24, -23, -22]) {
     const rmHi = tHi.ridgeMarket;
     const rmLo = tLo.ridgeMarket;
     assert.ok(rmHi && rmLo, `ridgeMarket metadata missing on chunk ${id}`);
-    assert.equal(rmHi.navigableSideStreets, false);
-    assert.equal(rmHi.futureCorridorActivated, false);
+    assert.equal(rmHi.navigableSideStreets, id === -24);
+    assert.equal(rmHi.futureCorridorActivated, id === -24);
     assert.equal(tHi.coastalTown, undefined, `must not set coastalTown on ${id}`);
     assert.equal(tLo.coastalTown, undefined, `must not set coastalTown on low ${id}`);
 

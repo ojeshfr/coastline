@@ -357,7 +357,7 @@ function boot(){
  headlight=new THREE.SpotLight('#ffefd4',0,90,.43,.62,1.4);headTarget=new THREE.Object3D();scene.add(headlight,headTarget);headlight.target=headTarget;
  try{environmentMap()}catch(e){console.warn('Reflection map unavailable',e);}reflections=new ReflectionEnvironment(renderer,scene);
  shadow=shadowMesh();scene.add(shadow);}
- sim.townBranchEnabled=!fallback;
+ sim.townBranchEnabled=!fallback; sim.ridgeSpurEnabled=!fallback;
  sim.townBranchTrafficEnabled=!fallback;
  quality=qualityMode==='high'?'high':qualityMode==='low'?'low':(mobile||softwareGL)?'low':'high';
  world=fallback?{update(){},setQuality(){}}:new World(scene,quality);if(!fallback&&!mobile&&!softwareGL)scenicPlanar=new ScenicPlanarReflections(renderer,scene,world);if(!fallback)driftFX=new DriftEffects(scene,{quality:!mobile&&!softwareGL?quality:'low',reducedMotion:motionPreference.matches});traffic=new Traffic(scene,trafficQuality());controls=new Controls(document);controls.setActive(false);if($('hud'))$('hud').inert=true;canvas.inert=true;syncRoadPose(sim);buildVehicle();setupUi();setQuality(quality);

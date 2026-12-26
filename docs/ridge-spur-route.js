@@ -4,12 +4,12 @@
 // IMPORTANT — PRIVATE VISUAL STAGE ONLY:
 // - Single source of truth for corridor bounds and raised-cosine profile is
 //   RIDGE_MARKET_FUTURE_CORRIDOR in ./ridge-market.js (zero duplicated path constants).
-// - This module does NOT enable gameplay, drivability, physics, collision, AI, or
-//   navigation. Future corridor flags remain strictly false.
+// - Runtime player permission is limited to WebGL Free Roam; does not enable AI or
+//   autopilot.
 import { roadX, roadSlope, roadY, roadGrade, roadMetric } from './road.js';
 import { RIDGE_MARKET_FUTURE_CORRIDOR, sampleFutureCorridorOffset } from './ridge-market.js';
 
-export const SPUR_STAGE = 'private-visual-only';
+export const SPUR_STAGE = 'connected-player-free-roam';
 export const C1_ID = 'c1-main';
 export const C1_HALF_WIDTH = 7.5;
 export const C1_RIGHT_LANE_OFFSET = RIDGE_MARKET_FUTURE_CORRIDOR.startOffset; // 5.25 m
@@ -148,9 +148,9 @@ export const SPUR_SOUTH_JUNCTION = Object.freeze({
   dxDz: SOUTH_SAMPLE.dxDz,
   dyDz: SOUTH_SAMPLE.dyDz,
   heading: SOUTH_SAMPLE.heading,
-  enabled: false,
-  drivableInCurrentBuild: false,
-  physicsActivated: false,
+  enabled: true,
+  drivableInCurrentBuild: true,
+  physicsActivated: true,
   aiEnabled: false
 });
 
@@ -168,8 +168,8 @@ export const SPUR_NORTH_JUNCTION = Object.freeze({
   dxDz: NORTH_SAMPLE.dxDz,
   dyDz: NORTH_SAMPLE.dyDz,
   heading: NORTH_SAMPLE.heading,
-  enabled: false,
-  drivableInCurrentBuild: false,
-  physicsActivated: false,
+  enabled: true,
+  drivableInCurrentBuild: true,
+  physicsActivated: true,
   aiEnabled: false
 });

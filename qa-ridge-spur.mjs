@@ -69,9 +69,9 @@ const makeHost = q => ({
 
 const approx = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: got ${a}, expected ${b} (diff ${Math.abs(a - b)})`);
 
-// 1. Source of truth & strictly inactive gameplay/physics/AI corridor flags.
+// 1. Source of truth & active player physics, inactive AI corridor flags.
 const fc = RIDGE_MARKET_FUTURE_CORRIDOR;
-assert.equal(SPUR_STAGE, 'private-visual-only');
+assert.equal(SPUR_STAGE, 'connected-player-free-roam');
 assert.equal(SPUR_ID, fc.id);
 assert.equal(SPUR_CHUNK_ID, -24);
 assert.equal(SPUR_Z_START, fc.zStart);
@@ -83,15 +83,15 @@ assert.equal(SPUR_PEAK_OFFSET, 29.5);
 assert.equal(SPUR_ASPHALT_HALF_WIDTH * 2, 6.5);
 assert.equal(SPUR_CORRIDOR_HALF_WIDTH, fc.corridorHalfWidth);
 assert.equal(SPUR_RESERVED_HALF_WIDTH, fc.reservedHalfWidth);
-assert.equal(fc.enabled, false);
-assert.equal(fc.drivableInCurrentBuild, false);
-assert.equal(fc.geometryActivated, false);
-assert.equal(fc.physicsActivated, false);
-assert.equal(RIDGE_MARKET_INFO.futureCorridorActivated, false);
+assert.equal(fc.enabled, true);
+assert.equal(fc.drivableInCurrentBuild, true);
+assert.equal(fc.geometryActivated, true);
+assert.equal(fc.physicsActivated, true);
+assert.equal(RIDGE_MARKET_INFO.futureCorridorActivated, true);
 for (const jn of [SPUR_SOUTH_JUNCTION, SPUR_NORTH_JUNCTION]) {
-  assert.equal(jn.enabled, false);
-  assert.equal(jn.drivableInCurrentBuild, false);
-  assert.equal(jn.physicsActivated, false);
+  assert.equal(jn.enabled, true);
+  assert.equal(jn.drivableInCurrentBuild, true);
+  assert.equal(jn.physicsActivated, true);
   assert.equal(jn.aiEnabled, false);
 }
 for (let id = -50; id <= 10; id++) assert.equal(isSpurChunk(id), id === -24);
@@ -185,13 +185,13 @@ const spHi = tHi24.ridgeSpur;
 const spLo = tLo24.ridgeSpur;
 assert.ok(spHi && spLo, 'ridgeSpur metadata missing on chunk -24');
 for (const sp of [spHi, spLo]) {
-  assert.equal(sp.stage, 'private-visual-only');
-  assert.equal(sp.privateVisualOnly, true);
-  assert.equal(sp.gameplayEnabled, false);
-  assert.equal(sp.enabled, false);
-  assert.equal(sp.drivableInCurrentBuild, false);
-  assert.equal(sp.physicsActivated, false);
-  assert.equal(sp.collisionResolved, false);
+  assert.equal(sp.stage, 'connected-player-free-roam');
+  assert.equal(sp.privateVisualOnly, false);
+  assert.equal(sp.gameplayEnabled, true);
+  assert.equal(sp.enabled, true);
+  assert.equal(sp.drivableInCurrentBuild, true);
+  assert.equal(sp.physicsActivated, true);
+  assert.equal(sp.collisionResolved, true);
   assert.equal(sp.aiEnabled, false);
   assert.equal(sp.terrainFlattened, true);
   assert.equal(sp.zStart, SPUR_Z_START);

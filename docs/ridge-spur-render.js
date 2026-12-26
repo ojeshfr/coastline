@@ -1,10 +1,10 @@
-// Private visual-only geometry for the reserved Ridge Market chunk -24 second spur.
+// Shared rendered geometry for the reserved Ridge Market chunk -24 second spur.
 // Pure consumer of ./ridge-spur-route.js (which delegates to RIDGE_MARKET_FUTURE_CORRIDOR).
 //
 // IMPORTANT — PRIVATE VISUAL STAGE ONLY:
 // - Builds appended tile.road asphalt and High-only stone curbs strictly clear of C1.
 // - Zero new materials, textures, or draw calls.
-// - Does NOT enable gameplay, drivability, physics, collision, AI, or navigation.
+// - Collision and navigation consume this exact road; no AI activation.
 import { roadX, roadY } from './road.js';
 import {
   SPUR_ID,
@@ -340,12 +340,12 @@ export function buildRidgeSpurGeometry(tile, id, mobile, helpers = {}) {
     routeId: SPUR_ID,
     chunkId: SPUR_CHUNK_ID,
     stage: SPUR_STAGE,
-    privateVisualOnly: true,
-    gameplayEnabled: false,
-    enabled: false,
-    drivableInCurrentBuild: false,
-    physicsActivated: false,
-    collisionResolved: false,
+    privateVisualOnly: false,
+    gameplayEnabled: true,
+    enabled: true,
+    drivableInCurrentBuild: true,
+    physicsActivated: true,
+    collisionResolved: true,
     aiEnabled: false,
     terrainFlattened: true,
     zStart: SPUR_Z_START,
