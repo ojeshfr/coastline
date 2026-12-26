@@ -93,7 +93,10 @@ const signReserve = RIDGE_MARKET_LANDMARK_RESERVES[0];
 for (const id of [-25, -24, -23, -22]) {
   const tHi = m.makeTile(wHigh, id);
   const tLo = m.makeTile(wLow, id);
-  const expectedHiMeshes = regionEntry(id) ? 5 : 4;
+  // Adjacent coastal-town -22 now contains one shared High shop-sign batch.
+  // Ridge Market tiles -25/-24/-23 retain their original exact mesh counts.
+  const expectedHiMeshes = (regionEntry(id) ? 5 : 4) + (id === -22 ? 1 : 0);
+  if (id === -22) assert.ok(tHi.coastalTown?.shopSignage?.length > 0, "adjacent coastal town owns the new sign batch");
   const expectedLoMeshes = (((id % 5) + 5) % 5 === 0) ? 4 : 3;
   assert.equal(tHi.group.children.length, expectedHiMeshes, `tile ${id} keeps existing ${expectedHiMeshes} high meshes`);
   assert.equal(tLo.group.children.length, expectedLoMeshes, `tile ${id} keeps existing ${expectedLoMeshes} low meshes`);
