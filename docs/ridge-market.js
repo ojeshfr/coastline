@@ -473,6 +473,24 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }) {
     }
   }
 
+  // Street-facing end elevations are seen first along C1. Recessed-looking
+  // framed windows, inset panes and projecting stone sills break up the blank
+  // ground-floor plaster. All detail remains in the existing building batch.
+  for (const side of [-1, 1]) {
+    const sz = side * (s.d * 0.5);
+    const endCols = s.w > 7.3 ? [-s.w * 0.25, s.w * 0.25] : [0];
+    for (const lx of endCols) {
+      const wy = s.yFloor + 1.48, lit = h2(s.seed, (side + 2) * 13 + Math.round(lx * 10), 6317) > 0.69;
+      bx(lx, wy, sz + side * 0.044, 1.03, 1.26, 0.10, trim);
+      bx(lx, wy, sz + side * 0.102, 0.82, 1.04, 0.027, recess);
+      bx(lx, wy, sz + side * 0.119, 0.72, 0.94, 0.018, glass, lit ? 5 : false);
+      bx(lx, wy, sz + side * 0.132, 0.034, 0.94, 0.022, wood);
+      bx(lx, wy - 0.10, sz + side * 0.132, 0.72, 0.035, 0.022, wood);
+      bx(lx, wy - 0.66, sz + side * 0.080, 1.15, 0.10, 0.24, stone, true);
+      bx(lx, wy + 0.67, sz + side * 0.055, 1.12, 0.13, 0.17, stone, true);
+    }
+  }
+
   // Varied roofs: hipped terracotta, pitched gable, or flat parapet terrace.
   const topY = s.yFloor + s.h;
   if (s.roofType === 'hipped') {
