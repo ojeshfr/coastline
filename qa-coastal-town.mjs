@@ -68,7 +68,7 @@ const summary = { high: {}, low: {} };
 for (const id of [-23, -22, -21, -20, -19]) {
   const tHi = m.makeTile(wHigh, id);
   const tLo = m.makeTile(wLow, id);
-  const expectedHiMeshes = regionEntry(id) ? 5 : 4;
+  const expectedHiMeshes = 5; // Shared High storefront sign batch; no extra mesh at existing district entry.
   const expectedLoMeshes = (((id % 5) + 5) % 5 === 0) ? 4 : 3;
   assert.equal(tHi.group.children.length, expectedHiMeshes, `tile ${id} keeps existing ${expectedHiMeshes} draw meshes`);
   assert.equal(tLo.group.children.length, expectedLoMeshes, `low tile ${id} keeps existing ${expectedLoMeshes} draw meshes`);

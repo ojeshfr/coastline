@@ -18,6 +18,66 @@ export const RIDGE_WAYFINDING=Object.freeze({
  navigableSideStreets:false
 });
 const W=512,H=176,COLS=2,ROWS=4;
+// The first seven 512×176 cells belong to existing road/district signs.
+// Original fictional generic shop names occupy ONLY the unused lower-right
+// eighth cell; no atlas growth, additional images, or materials.
+export const SHOP_SIGN_LABELS=Object.freeze([
+ Object.freeze({label:'CAFFÈ',shopType:0,ink:'#f6e8d0',board:'#31584f'}),
+ Object.freeze({label:'GELATO',shopType:0,ink:'#fff0cf',board:'#874b41'}),
+ Object.freeze({label:'FORNO',shopType:0,ink:'#fff0d8',board:'#6b4e37'}),
+ Object.freeze({label:'MARKET',shopType:1,ink:'#f4efda',board:'#32515b'}),
+ Object.freeze({label:'PANE',shopType:1,ink:'#ffedd1',board:'#775439'}),
+ Object.freeze({label:'FRUTTA',shopType:1,ink:'#faf2cf',board:'#435d3c'}),
+ Object.freeze({label:'BOTTEGA',shopType:2,ink:'#f7e9cc',board:'#3a5153'}),
+ Object.freeze({label:'FERRI',shopType:2,ink:'#f6e9d6',board:'#69463d'})
+]);
+const SHOP_CHOICES=Object.freeze([[0,1,2],[3,4,5],[6,7]].map(Object.freeze));
+export function shopLabelIndex(shopType,seed){
+ const list=SHOP_CHOICES[shopType];
+ if(!list||!Number.isFinite(seed))return -1;
+ // Storefront classifications themselves cycle every three seeds. Use the
+ // quotient, rather than repeating that same modulus, to distribute variants.
+ const variant=Math.floor(Math.abs(seed)/3)+Math.floor(Math.abs(seed)/1000);
+ return list[variant%list.length];
+}
+export function shopArtworkRect(index,kind){
+ if(!Number.isInteger(index)||index<0||index>=SHOP_SIGN_LABELS.length)return null;
+ if(kind==='fascia')return {x:W+(index%2)*256+53,y:3*H+Math.floor(index/2)*25+3,w:150,h:19};
+ if(kind==='blade')return {x:W+index*64+4,y:3*H+119,w:56,h:44};
+ return null;
+}
+export function shopLabelAtlasUV(index,kind){
+ const r=shopArtworkRect(index,kind);if(!r)return null;
+ // A 1.5px internal guard plus 4px+ cell spacing isolates art even with mipmaps.
+ const p=1.5;
+ return [(r.x+p)/(W*COLS),1-(r.y+r.h-p)/(H*ROWS),(r.x+r.w-p)/(W*COLS),1-(r.y+p)/(H*ROWS)];
+}
+function drawShopArtwork(g,index,kind){
+ const r=shopArtworkRect(index,kind),s=SHOP_SIGN_LABELS[index];
+ g.save();g.beginPath();g.rect(r.x,r.y,r.w,r.h);g.clip();
+ g.fillStyle=s.board;g.fillRect(r.x,r.y,r.w,r.h);
+ g.strokeStyle=s.ink;g.lineWidth=kind==='blade'?1.2:1;
+ g.strokeRect(r.x+2,r.y+2,r.w-4,r.h-4);
+ g.fillStyle=s.ink;g.textAlign='center';g.textBaseline='middle';
+ let size=kind==='fascia'?15:16;
+ g.font=`bold ${size}px Arial,sans-serif`;
+ const maxWidth=r.w-(kind==='blade'?10:18);
+ while(size>9&&g.measureText(s.label).width>maxWidth){g.font=`bold ${--size}px Arial,sans-serif`;}
+ g.fillText(s.label,r.x+r.w*.5,r.y+r.h*.5+.4,maxWidth);
+ if(kind==='blade'){
+  g.strokeStyle=s.ink;g.lineWidth=1;g.beginPath();
+  g.moveTo(r.x+12,r.y+7);g.lineTo(r.x+r.w-12,r.y+7);
+  g.moveTo(r.x+12,r.y+r.h-7);g.lineTo(r.x+r.w-12,r.y+r.h-7);g.stroke();
+ }
+ g.restore();
+}
+export function drawShopAtlasCell(g){
+ // Global clip prevents antialiasing or an unexpectedly large font from
+ // touching any of the seven original cells.
+ g.save();g.beginPath();g.rect(W+3,3*H+3,W-6,H-6);g.clip();
+ for(let i=0;i<SHOP_SIGN_LABELS.length;i++){drawShopArtwork(g,i,'fascia');drawShopArtwork(g,i,'blade');}
+ g.restore();
+}
 export function regionIndex(id){const k=((-id%18)+18)%18;return k>=1&&k<=2?0:k>=3&&k<=4?1:k>=5&&k<=8?2:k>=9&&k<=12?3:4;}
 export function regionEntry(id){return [1,3,5,9,13].includes(((-id%18)+18)%18);}
 export function regionAtlasUV(id){const k=TOWN_WAYFINDING.chunks.includes(id)?5:RIDGE_WAYFINDING.chunks.includes(id)?6:regionIndex(id),x=k%COLS,y=Math.floor(k/COLS);return [(x*W+3)/(W*COLS),1-((y+1)*H-3)/(H*ROWS),((x+1)*W-3)/(W*COLS),1-(y*H+3)/(H*ROWS)];}
@@ -29,6 +89,7 @@ export function createWayfindingAtlas(canvasFactory){const c=canvasFactory(W*COL
  g.fillText(LABELS[k],111,49,314);g.strokeStyle='#b7c4aa';g.lineWidth=1.5;g.beginPath();g.moveTo(26,95);g.lineTo(415,95);g.stroke();
  g.font='23px Arial,sans-serif';g.fillStyle='#dde4cf';g.fillText(DESCRIPTORS[k],27,125);
  g.strokeStyle='#f4f1dd';g.lineWidth=10;g.lineCap='square';g.lineJoin='miter';g.beginPath();g.moveTo(462,139);g.lineTo(462,42);g.moveTo(443,62);g.lineTo(462,42);g.lineTo(481,62);g.stroke();g.restore();}
+ drawShopAtlasCell(g);
  const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;texture.name='Coastline fictional district wayfinding';return texture;}
 
 // The first harbour's inland cliff reaches the old sign face. Fit the same

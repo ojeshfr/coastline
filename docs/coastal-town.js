@@ -1,3 +1,4 @@
+import {SHOP_SIGN_LABELS,shopLabelIndex,shopLabelAtlasUV} from './wayfinding.js';
 import { planTownPeople } from './town-people-layout.js';
 /* Unique nonrepeating 576m coastal town approach on main route C1.
    Exact chunks: -20, -21, -22 (3 x 192m, z in [-4224, -3648]).
@@ -452,6 +453,37 @@ function addBladeSign(bx, faceX, dir, sy, sz, plateCol, cream, iron, variant) {
   }
 }
 
+// A thin printed face sits just outside the ORIGINAL board geometry and
+// relief motif. Every face uses the shared town sign batch, not prop materials.
+// No added support, collision geometry or texture. Same UV orientation from
+// the outward viewer on either blade side.
+function emitShopFace(batch,records,s,index,kind,side,points,local){
+ if(!batch||index<0)return;
+ const uv=shopLabelAtlasUV(index,kind);const [u0,v0,u1,v1]=uv;
+ const i=batch.p.length/3;
+ batch.v(points[0],[1,1,1],[u0,v0]);batch.v(points[1],[1,1,1],[u1,v0]);
+ batch.v(points[2],[1,1,1],[u1,v1]);batch.v(points[3],[1,1,1],[u0,v1]);
+ batch.q(i,i+1,i+2,i+3);
+ records.push({seed:s.seed,shopType:SHOP_SIGN_LABELS[index].shopType,label:SHOP_SIGN_LABELS[index].label,index,kind,side,
+   points,uv,firstVertex:i,local});
+}
+function addFasciaLabel(batch,records,s,p,faceX,sy,bz,boardWidth,index){
+ const fx=faceX-.171,halfW=boardWidth*.5-.075,lo=sy-.145,hi=sy+.145,z0=bz-halfW,z1=bz+halfW;
+ emitShopFace(batch,records,s,index,'fascia','front',
+  [p(fx,lo,z0),p(fx,lo,z1),p(fx,hi,z1),p(fx,hi,z0)],
+  {fx,lo,hi,z0,z1,boardWidth,sy,bz,faceX,standOff:.006});
+}
+function addBladeLabels(batch,records,s,p,faceX,dir,sy,sz,index){
+ const cx=faceX+dir*.56,x0=cx-.26,x1=cx+.26,lo=sy-.177,hi=sy+.135;
+ for(const side of [-1,1]){
+  const z=sz+side*.048;
+  const points=side>0?[p(x0,lo,z),p(x1,lo,z),p(x1,hi,z),p(x0,hi,z)]
+   :[p(x1,lo,z),p(x0,lo,z),p(x0,hi,z),p(x1,hi,z)];
+  emitShopFace(batch,records,s,index,'blade',side>0?'positive-z':'negative-z',points,
+    {faceX,dir,cx,x0,x1,lo,hi,sz,z,sy,standOff:.003});
+ }
+}
+
 // Compact window flower box with leafy green tuft & optional coral blossom accent.
 function addFlowerBox(bx, faceX, dir, y, z, terra, leaf, petal, hasPetal) {
   bx(faceX + dir * 0.21, y, z, 0.24, 0.20, 0.84, terra);
@@ -757,7 +789,7 @@ function addPitchedEaveDetails(b, p, s, a, l, eave, peak, wood, mult) {
   }
 }
 
-function addHighBuilding(b, s, { box, tint, mult, h2 }, stats = null) {
+function addHighBuilding(b, s, { box, tint, mult, h2 }, stats = null, signBatch=null, shopSignage=[]) {
   const wall = tint(s.wallColor);
   const trim = tint(0xe2dac9);
   const stone = tint(0xa79e8e);
@@ -812,6 +844,7 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }, stats = null) {
   // 3. Road-facing ground-floor recessed shopfront bays with striped awnings & signs.
   const faceX = -s.w * 0.5;
   const shopType = (s.seed + (s.id === -21 ? 1 : 0)) % 3;
+  const shopIndex=shopLabelIndex(shopType,s.seed);
   if (s.shop) {
     const bayCount = s.d > 12.8 ? 3 : 2;
     const span = s.d - 1.5;
@@ -876,10 +909,12 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }, stats = null) {
         const sy = s.yFloor + bayH + 0.46;
         bx(faceX - 0.10, sy, bz, 0.09, 0.36, Math.min(2.6, bayW + 0.2), signCol);
         bx(faceX - 0.15, sy, bz, 0.03, 0.05, Math.min(2.1, bayW * 0.78), trim);
+        addFasciaLabel(signBatch,shopSignage,s,p,faceX,sy,bz,Math.min(2.6,bayW+.2),shopIndex);
       }
     }
     // Projecting perpendicular bracket blade sign visible straight down C1 at 30-40 km/h.
     addBladeSign(bx, faceX, -1, s.yFloor + 2.86, -span * 0.42, signCol, trim, iron, s.seed);
+    addBladeLabels(signBatch,shopSignage,s,p,faceX,-1,s.yFloor+2.86,-span*.42,shopIndex);
   } else {
     // Ground-floor residential door + stone stoop + side windows.
     bx(faceX - 0.06, s.yFloor + 1.12, -s.d * 0.16, 0.10, 2.24, 1.06, wood);
@@ -1025,6 +1060,7 @@ function addHighBuilding(b, s, { box, tint, mult, h2 }, stats = null) {
       addAwningBrackets(b, p, rear, 1, s.yFloor + 2.52, rAz0, rAz1, 0.84, 0.36, iron);
       if (stats) stats.awningBrackets++;
       addBladeSign(bx, rear, 1, s.yFloor + 2.82, s.d * 0.10, signCol, trim, iron, s.seed + 1);
+      addBladeLabels(signBatch,shopSignage,s,p,rear,1,s.yFloor+2.82,s.d*.10,shopIndex);
     }
   }
 
@@ -1526,9 +1562,10 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     eaveDetails: 0,
     litPanes: 0
   };
+  const shopSignage=[];
   for (const s of plan.buildings) {
     if (mobile) addLowBuilding(b, s, { box, tint, mult });
-    else addHighBuilding(b, s, { box, tint, mult, h2 }, facadeDepth);
+    else addHighBuilding(b, s, { box, tint, mult, h2 }, facadeDepth,tile.sign,shopSignage);
   }
 
   // Minor urban street lamps & stone tree-pit curbs (High only to stay ultra-light on Low).
@@ -1615,6 +1652,7 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     doorstepAccessCount: doorstepAccess.length,
     doorstepAccessCounts,
     facadeDepth,
+    shopSignage,
     sidewalkSegments: Math.max(0, plan.sidewalk.length - 1),
     buildings: plan.buildings.map(s => ({
       z: s.z, o: s.o, w: s.w, d: s.d, h: s.h,
