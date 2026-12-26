@@ -96,7 +96,7 @@ const text=readFileSync(url,'utf8').replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g
 const m=await import('data:text/javascript;base64,'+Buffer.from(text+'\nexport {Batch,drawTerrain,landMaterial};').toString('base64'));
 const high=m.landMaterial(createSwardUniforms()),hs={uniforms:{},vertexShader:T.ShaderLib.lambert.vertexShader,fragmentShader:T.ShaderLib.lambert.fragmentShader};high.onBeforeCompile(hs);
 assert.ok(!hs.vertexShader.includes('vLowLandWorld')&&!hs.fragmentShader.includes('uLowLandMap'));
-assert.equal(high.customProgramCacheKey(),'coast-terrain-strata-10-sward-beds-habitat');
+assert.equal(high.customProgramCacheKey(),'coast-terrain-strata-11-sward-warp-beds-habitat');
 high.dispose();
 let seams=0,triangles=0;
 for(const id of [-22,-20,-8,-1,0,1024]){

@@ -74,6 +74,19 @@ export function swardGroundField(x,z,footprint=0){
 export function swardEdgeMask(leaf,patch,clump){
  return sm(.06,.58,leaf+sm(.01,.16,leaf)*((patch-.5)*.44+(clump-.5)*.22));
 }
+// Static, smooth 2m albedo/normal projection. Rotation and low-frequency
+// independent sine bends break the repeated leaf/soil islands without a second
+// texture lookup, stochastic tile borders, or time/camera-dependent phase.
+// J maps metre-space world XZ to UV; row-major in the CPU test mirror.
+export function swardTextureProjection(x,z){
+ const c=.906307787,s=.422618262,qx=c*x-s*z,qz=s*x+c*z;
+ const a=.43*qz+1.2,b=.29*qx+.18*qz-.5,d=.46*qx-.8,e=-.20*qx+.31*qz+1.7;
+ const ca=Math.cos(a),cb=Math.cos(b),cd=Math.cos(d),ce=Math.cos(e);
+ const j00=.5+.25*.29*cb,j01=.42*.43*ca+.25*.18*cb;
+ const j10=.39*.46*cd-.22*.20*ce,j11=.5+.22*.31*ce;
+ return {uv:[.5*qx+.42*Math.sin(a)+.25*Math.sin(b),.5*qz+.39*Math.sin(d)+.22*Math.sin(e)],
+  jac:[j00*c+j01*s,-j00*s+j01*c,j10*c+j11*s,-j10*s+j11*c]};
+}
 export function createSwardUniforms(){return {uCoastSwardColor:{value:null},uCoastSwardNormal:{value:null},uCoastSwardMix:{value:0}};}
 export const SWARD_FILES=[['uCoastSwardColor','sward-leaf-soil.webp',768,true],['uCoastSwardNormal','sward-leaf-soil-normal.webp',512,false]];
 // Helpers are supplied to the existing one-pass Lambert terrain material.
@@ -107,6 +120,18 @@ vec2 swardGroundField(vec2 p,float footprint){
  float w=(patchN-.5)*1.4;
  float clumpN=mix(.5,swardNoise(vec2(.9336*p.x+.3584*p.y,-.3584*p.x+.9336*p.y)/1.7+vec2(w+19.7,7.3-w)),1.-smoothstep(.18,.55,footprint/1.7));
  return vec2(patchN,clumpN);
+}
+// The exact analytic Jacobian gives continuous gradients inside divergent
+// terrain branches and lets the source GL normals follow the warped blades.
+vec2 swardTextureUV(vec2 p,out mat2 J){
+ const mat2 rot=mat2(.906307787,.422618262,-.422618262,.906307787);
+ vec2 q=rot*p;
+ vec4 wave=vec4(.43*q.y+1.2,.29*q.x+.18*q.y-.5,.46*q.x-.8,-.20*q.x+.31*q.y+1.7);
+ vec4 w=sin(wave),k=cos(wave);
+ mat2 W=mat2(.5+.25*.29*k.y,.39*.46*k.z-.22*.20*k.w,
+             .42*.43*k.x+.25*.18*k.y,.5+.22*.31*k.w);
+ J=W*rot;
+ return q*.5+vec2(.42*w.x+.25*w.y,.39*w.z+.22*w.w);
 }
 vec3 swardGrade(vec4 texel,float climate){
  float leaf=clamp((texel.a*255.-4.)/251.,0.,1.);

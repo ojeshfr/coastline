@@ -34,6 +34,7 @@ export function addHamletTerraces(batch,ctx){
  const {zc,h2,tint,mult}=ctx,rows=planHamletTerraces(ctx),stone=tint(0xa79880),cap=tint(0xb8aa91),ledge=tint(0x927e63),first=batch.p.length/3,start=batch.i.length,summary=[];
  for(const r of rows){const {row,stations,runs,excluded}=r;if(!runs.length)continue;
   const courses=5+row;let faces=0,length=0;
+
   const front=(s,k)=>{const u=k/courses,rough=(h2(-3,row*10000+s.j*79+k,7141)-.5)*Math.sin(Math.PI*u);return [s.rx+mix(s.foot,s.face,u)-.075*rough,mix(s.base,s.top-.065,u)+.062*rough,s.z];};
   const lip=(s,h)=>[s.rx+s.face-.055,s.top+h,s.z];
   const capBack=s=>[s.rx+s.face+.47,s.top-.028,s.z];
@@ -54,7 +55,9 @@ export function addHamletTerraces(batch,ctx){
     const a=stations[j],b=stations[j+1];length+=b.z-a.z;
     for(let k=0;k<courses;k++){
      const col=mult(stone,.89+.16*h2(-3,row*3800+j*31+k,7193));
-     batch.face(front(a,k),front(b,k),front(b,k+1),front(a,k+1),col,'zy');faces+=2;
+     // The complete accepted retaining face uses the same 2m photograph UV,
+     // with tag 7 selecting derived normal detail. Coping/tread/returns stay tag 1.
+     batch.face(front(a,k),front(b,k),front(b,k+1),front(a,k+1),col,{plane:'zy',scale:2,tag:7});faces+=2;
     }
     // Squared coping blocks sit over the battered irregular courses.
     const col=mult(cap,.92+.11*h2(-3,row*300+j,7199));

@@ -31,7 +31,7 @@ for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),o=x-roadX(z),sw=s.getX(
 const median=(a,k)=>a.map(p=>p[k]).sort((a,b)=>a-b)[Math.floor(a.length/2)];
 const u=[0,1,2].map(k=>median(under,k)),v=[0,1,2].map(k=>median(open,k));assert(u[0]>v[0]*1.5);assert(v[1]>u[1]*1.4);
 const material=w.landMat,shader={uniforms:{},vertexShader:T.ShaderLib.lambert.vertexShader,fragmentShader:T.ShaderLib.lambert.fragmentShader};material.onBeforeCompile(shader);
-assert.equal(material.customProgramCacheKey(),'coast-terrain-strata-10-sward-beds-habitat');assert(shader.vertexShader.includes('attribute vec3 coastSwardTag'));
+assert.equal(material.customProgramCacheKey(),'coast-terrain-strata-11-sward-warp-beds-habitat');assert(shader.vertexShader.includes('attribute vec3 coastSwardTag'));
 const a=shader.fragmentShader.indexOf('float habitatMacro='),b=shader.fragmentShader.indexOf('// Real CC0 sedimentary cliff',a);assert(a>0&&b>a);
 const macro=shader.fragmentShader.slice(a,b);assert(macro.includes('vCoastSward.z')&&macro.includes('vSeaward')&&macro.includes('vCoastCliff.x'));assert(!macro.match(/texture2D|texture\(|sampler|reflectedLight|totalEmissiveRadiance/));assert(shader.fragmentShader.includes('cliffFace=max(cliffFace,bedFace)')); // retain accepted seaward bed continuity
 assert(t.successionCover.members.length===80&&w._oliveHero.sites[0].plant===t.plants[63]);

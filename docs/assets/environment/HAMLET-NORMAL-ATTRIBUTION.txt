@@ -1,0 +1,5 @@
+COASTLINE ORCHARD RETAINING FACE — DERIVED NORMAL APPROXIMATION
+Source: existing local stone_wall_512.webp, SHA256 dba9095a14fe0a92c01c3ccb94c46ed405e8ab3be0628941005a5d0e4177b71c.
+Original Poly Haven Stone Wall: Charlotte Baglioni (photography), Dario Barresi (processing), CC0 1.0. https://polyhaven.com/a/stone_wall and https://polyhaven.com/license . See MASONRY-ATTRIBUTION.txt for original receipt.
+This is a luminance-based, locally derived normal approximation, NOT measured photogrammetric depth or an independent scan. Existing diffuse, stone size (2m world UV), vertex colors and mesh unchanged. Periodic linear-light Gaussian band-pass, ±6mm proxy height, central differences, slopes clamped to .31; 512x512 RGB tangent-space PNG. Reproducible via qa-support/make-hamlet-stone-normal.py. SHA256 ed63da00f663178a13a4caabfc05efdf6da98ec6aca9cb9315e2761b37a685b9.
+No new external downloads, no runtime network service. Applies only to High orchard retaining fronts, with distance fade; fallback is the original stone appearance.

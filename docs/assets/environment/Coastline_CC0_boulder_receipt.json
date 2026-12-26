@@ -1,0 +1,244 @@
+{
+  "slug": "boulder_01",
+  "license": "CC0",
+  "license_url": "https://polyhaven.com/license",
+  "source_url": "https://polyhaven.com/a/boulder_01",
+  "authors": {
+    "Rico Cilliers": "All"
+  },
+  "files": [
+    {
+      "path": "boulder_01_1k.gltf",
+      "bytes": 2773,
+      "md5": "26e2eef4a1f68c9557c65cd375b21d6c",
+      "sha256": "51487934db898b4c24072780a451e34eca5c02e3ada24a62bbc600bbc4019e92",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/boulder_01/boulder_01_1k.gltf"
+    },
+    {
+      "path": "textures/boulder_01_arm_1k.jpg",
+      "bytes": 659386,
+      "md5": "d632159982cc3121ed3d69b89a122146",
+      "sha256": "c57187c5746b6be913fa53846cb44ff78743e7ca5000f131c9627b99563c2b87",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/boulder_01/boulder_01_arm_1k.jpg"
+    },
+    {
+      "path": "textures/boulder_01_diff_1k.jpg",
+      "bytes": 987467,
+      "md5": "25f8a843f13369d56d37f49db05ea8c3",
+      "sha256": "c38f0e918f6dc16b8d386ba3cdd89805c78320c119a1ceec85856f82b09a65b8",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/boulder_01/boulder_01_diff_1k.jpg"
+    },
+    {
+      "path": "boulder_01.bin",
+      "bytes": 2938808,
+      "md5": "27a19fa031d8b4c3a09261f19c444dc5",
+      "sha256": "7f5b06503d62bd95bfe9c6b8a354a5cc8ff04a4d271a8cf87a3e3125db4232d7",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/boulder_01/boulder_01.bin"
+    },
+    {
+      "path": "textures/boulder_01_nor_gl_1k.jpg",
+      "bytes": 1183552,
+      "md5": "0c4da644d901144b53e4fe2446f3c389",
+      "sha256": "0810cf6e89d89bb6eb065b4d2e2855288f5dcbd2c15c6e40ab90d462021b50aa",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/boulder_01/boulder_01_nor_gl_1k.jpg"
+    }
+  ],
+  "collection_source": "https://polyhaven.com/collections/verdant_trail",
+  "project_capture_source": "https://blog.polyhaven.com/verdant-trail/",
+  "notice": "Boulder 01 by Rico Cilliers, Poly Haven, CC0. Part of the A Verdant Trail field-scan collection. Modified for Coastline with 5\u00b5m matching UV-seam weld, silhouette-preserving simplification, exact original dimensions restored, centered X/Z and grounded Y, 512px PBR maps recompressed, original packed AO enabled. Not a newly modelled boulder.",
+  "metrics": {
+    "source": {
+      "triangles": 66122,
+      "vertices": 67042,
+      "mesh_count": 1,
+      "materials": [
+        "boulder_01"
+      ],
+      "bounds_blender_xyz": [
+        [
+          -0.636067807674408,
+          -0.9151670932769775,
+          0.0
+        ],
+        [
+          0.636067807674408,
+          0.9151670932769775,
+          1.0038301944732666
+        ]
+      ],
+      "dimensions_m": [
+        1.272135615348816,
+        1.830334186553955,
+        1.0038301944732666
+      ],
+      "uv_layers": [
+        "UVMap"
+      ]
+    },
+    "source_welded_topology": {
+      "vertices": 33063,
+      "boundary_edges": 0,
+      "other_nonmanifold_edges": 0,
+      "components": 1,
+      "boundary_z_range": null
+    },
+    "optimized_pre_export": {
+      "triangles": 2420,
+      "vertices": 1212,
+      "mesh_count": 1,
+      "materials": [
+        "boulder_01"
+      ],
+      "bounds_blender_xyz": [
+        [
+          -0.636067807674408,
+          -0.9151670932769775,
+          0.0
+        ],
+        [
+          0.636067807674408,
+          0.9151670932769775,
+          1.0038301944732666
+        ]
+      ],
+      "dimensions_m": [
+        1.272135615348816,
+        1.830334186553955,
+        1.0038301944732666
+      ],
+      "uv_layers": [
+        "UVMap"
+      ]
+    },
+    "optimized_topology": {
+      "vertices": 1212,
+      "boundary_edges": 0,
+      "other_nonmanifold_edges": 0,
+      "components": 1,
+      "boundary_z_range": null
+    },
+    "scale_correction": [
+      0.9932825692354152,
+      0.999835574308984,
+      1.005770911079907
+    ],
+    "texture_pack": [
+      {
+        "name": "boulder_01_nor_gl_1k_512",
+        "size": [
+          512,
+          512
+        ],
+        "mime": "image/jpeg",
+        "bytes": 203170
+      },
+      {
+        "name": "boulder_01_diff_1k_512",
+        "size": [
+          512,
+          512
+        ],
+        "mime": "image/jpeg",
+        "bytes": 128699
+      },
+      {
+        "name": "boulder_01_arm_1k_512",
+        "size": [
+          512,
+          512
+        ],
+        "mime": "image/jpeg",
+        "bytes": 94575
+      }
+    ],
+    "prepack_bytes": 2914508,
+    "packed_bytes": 510604,
+    "glTF_materials": [
+      {
+        "doubleSided": false,
+        "name": "boulder_01",
+        "normalTexture": {
+          "index": 0
+        },
+        "pbrMetallicRoughness": {
+          "baseColorTexture": {
+            "index": 1
+          },
+          "metallicFactor": 0,
+          "metallicRoughnessTexture": {
+            "index": 2
+          }
+        },
+        "occlusionTexture": {
+          "index": 2,
+          "strength": 0.45
+        }
+      }
+    ],
+    "reimport": {
+      "triangles": 2420,
+      "vertices": 2119,
+      "mesh_count": 1,
+      "materials": [
+        "boulder_01"
+      ],
+      "bounds_blender_xyz": [
+        [
+          -0.636067807674408,
+          -0.9151670932769775,
+          0.0
+        ],
+        [
+          0.636067807674408,
+          0.9151670932769775,
+          1.0038301944732666
+        ]
+      ],
+      "dimensions_m": [
+        1.272135615348816,
+        1.830334186553955,
+        1.0038301944732666
+      ],
+      "uv_layers": [
+        "UVMap"
+      ]
+    },
+    "reimport_welded_topology": {
+      "vertices": 1212,
+      "boundary_edges": 0,
+      "other_nonmanifold_edges": 0,
+      "components": 1,
+      "boundary_z_range": null
+    },
+    "glb_bytes": 510604,
+    "glb_sha256": "6fb0fb3c348f20b366c2909e4566b7602979470f118cf3719ec3ec96fe4e36ea",
+    "reimport_images": [
+      {
+        "name": "boulder_01_arm_1k_512",
+        "size": [
+          512,
+          512
+        ],
+        "colorspace": "Non-Color"
+      },
+      {
+        "name": "boulder_01_diff_1k_512",
+        "size": [
+          512,
+          512
+        ],
+        "colorspace": "sRGB"
+      },
+      {
+        "name": "boulder_01_nor_gl_1k_512",
+        "size": [
+          512,
+          512
+        ],
+        "colorspace": "Non-Color"
+      }
+    ]
+  },
+  "placement": "Original model bounds glTF X[-.636067808,+.636067808], Y[0,1.003830194], Z[-.915167093,+.915167093]. Standalone pivot lowest point Y=0, X/Z centered. Existing Coastline tile.rocks coordinates use centered unit radii: bake child node transforms, subtract bbox center (0,.501915097,0), scale X/Y/Z by 1/half extent to fit [-1,1]; reuse exact current instance position, rotation and radius scales, existing placement/collision unchanged. This preserves original waterline envelope and intrudes no road. Near-only High replacement; procedural far/Low fallback, no new geography.",
+  "quality_notes": "Actual two matched-angle Blender render comparisons, silhouette and authentic rock PBR retained with some loss of small-scale crevice geometry, suitable from driving camera distance. Reimport topology after positional seam weld confirms one watertight component with 0 boundary edges and 0 other nonmanifold edges; no geometry holes. Blender Cycles 32 samples, no denoising available; tiny specular sample noise in studio images is not a claim of geometry cracks."
+}

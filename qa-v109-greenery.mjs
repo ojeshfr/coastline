@@ -90,7 +90,7 @@ const mod = await import('data:text/javascript;base64,' + Buffer.from(source + '
 const mat = mod.landMaterial(createSwardUniforms());
 const shader = { uniforms: {}, vertexShader: T.ShaderLib.lambert.vertexShader, fragmentShader: T.ShaderLib.lambert.fragmentShader };
 mat.onBeforeCompile(shader);
-assert.equal(mat.customProgramCacheKey(), 'coast-terrain-strata-10-sward-beds-habitat');
+assert.equal(mat.customProgramCacheKey(), 'coast-terrain-strata-11-sward-warp-beds-habitat');
 assert.equal(shader.fragmentShader.match(/texture2DGradEXT\(uCoastSwardColor/g).length, 1);
 assert.equal(shader.fragmentShader.match(/texture2DGradEXT\(uCoastSwardNormal/g).length, 1);
 assert(shader.fragmentShader.indexOf('varying vec3 vCoastP;') < shader.fragmentShader.indexOf('swardGrade(vec4 texel'));

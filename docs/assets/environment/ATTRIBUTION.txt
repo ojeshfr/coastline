@@ -50,3 +50,12 @@ coast-ground-low-detail.webp
   Grayscale conversion, Lanczos resampling to 512x512, 85 quality WebP; no external download.
   SHA-256 443c7163c0c56f21306e999630354d03e283bb0c7e43523d9b45a2e78eee7def.
   See ../../licenses/coast-ground-low-detail-receipt.json.
+
+
+boulder_01.glb
+  Boulder 01 by Rico Cilliers, Poly Haven (CC0), A Verdant Trail field-scan collection.
+  Welded coincident UV seam vertices; simplified to 2,420 triangles; preserved real dimensions and recentered/grounded; 512px PBR textures.
+  https://polyhaven.com/a/boulder_01
+  https://polyhaven.com/license
+  https://blog.polyhaven.com/verdant-trail/
+  See Coastline_CC0_boulder_receipt.json for exact source hashes, final checksum and author credit.

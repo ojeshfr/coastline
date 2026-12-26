@@ -148,7 +148,7 @@ for (const [id, tile] of w.tiles) {
 // Verify shader contracts without altering program keys or adding texture fetches.
 const landShader = { uniforms: {}, vertexShader: T.ShaderLib.lambert.vertexShader, fragmentShader: T.ShaderLib.lambert.fragmentShader };
 w.landMat.onBeforeCompile(landShader);
-assert.equal(w.landMat.customProgramCacheKey(), 'coast-terrain-strata-10-sward-beds-habitat');
+assert.equal(w.landMat.customProgramCacheKey(), 'coast-terrain-strata-11-sward-warp-beds-habitat');
 assert(landShader.fragmentShader.includes('coastWoodCorridor('));
 assert(landShader.fragmentShader.includes('coastWoodDapple('));
 assert(landShader.fragmentShader.includes('coastWoodHaze('));

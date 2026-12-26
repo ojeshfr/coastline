@@ -82,7 +82,7 @@ for(const name of ['swardHash','swardNoise','swardGroundField','swardGrade'])
  assert.equal(fs_.match(new RegExp(`(float|vec2|vec3) ${name}\\(`,'g')).length,1,name);
 assert.equal(fs_.match(/texture2DGradEXT\(uCoastSwardColor/g).length,1);
 assert.equal(fs_.match(/texture2DGradEXT\(uCoastSwardNormal/g).length,1);
-assert.equal(material.customProgramCacheKey(),'coast-terrain-strata-10-sward-beds-habitat');
+assert.equal(material.customProgramCacheKey(),'coast-terrain-strata-11-sward-warp-beds-habitat');
 material.dispose();
 const low={mobile:true,ground:new m.Batch(),road:new m.Batch()};
 m.drawTerrain(low,0,true);
