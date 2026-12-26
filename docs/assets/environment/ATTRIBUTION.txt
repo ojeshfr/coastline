@@ -42,3 +42,11 @@ town-person-blue.glb and town-person-green.glb
   https://huggingface.co/datasets/digitalrealitylab/HSRD-100
   https://creativecommons.org/licenses/by/4.0/
   See ../../licenses/HSRD-100-CC-BY-4.0.txt and ../../licenses/hsrd100-town-person-receipts.json for source hashes and modifications.
+
+
+coast-ground-low-detail.webp
+  Economy/mobile luminance detail derived locally from the above Coast Land Rocks 01 and Grass Ground composite (CC0 Poly Haven).
+  Source coast_ground.webp SHA-256 009675a34a16888c237518a8411033ee69617a074cb322fa6ea309f1eac0cb34.
+  Grayscale conversion, Lanczos resampling to 512x512, 85 quality WebP; no external download.
+  SHA-256 443c7163c0c56f21306e999630354d03e283bb0c7e43523d9b45a2e78eee7def.
+  See ../../licenses/coast-ground-low-detail-receipt.json.

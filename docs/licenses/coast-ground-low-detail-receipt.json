@@ -1,0 +1,41 @@
+{
+  "source": {
+    "file": "docs/assets/environment/coast_ground.webp",
+    "bytes": 67694,
+    "size": [
+      1024,
+      1024
+    ],
+    "sha256": "009675a34a16888c237518a8411033ee69617a074cb322fa6ea309f1eac0cb34",
+    "assets": [
+      {
+        "name": "Coast Land Rocks 01",
+        "authors": [
+          "Rico Cilliers",
+          "Rob Tuytel"
+        ],
+        "url": "https://polyhaven.com/a/coast_land_rocks_01"
+      },
+      {
+        "name": "Grass Ground",
+        "authors": [
+          "Charlotte Polagbier"
+        ],
+        "url": "https://polyhaven.com/a/grass_ground"
+      }
+    ]
+  },
+  "output": {
+    "file": "docs/assets/environment/coast-ground-low-detail.webp",
+    "bytes": 20346,
+    "size": [
+      512,
+      512
+    ],
+    "sha256": "443c7163c0c56f21306e999630354d03e283bb0c7e43523d9b45a2e78eee7def",
+    "transformation": "PIL grayscale L conversion, Lanczos resize, WebP quality 85 method 6, no additional sources"
+  },
+  "license": "CC0",
+  "license_url": "https://polyhaven.com/license",
+  "author_credit": "Poly Haven, original asset authors retained in ATTRIBUTION.txt"
+}
