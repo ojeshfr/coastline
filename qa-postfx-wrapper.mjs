@@ -18,8 +18,8 @@ function create({enabled=false,query='',planar=false,overrides={}}={}){
   contextLost(){events.push(['fx-loss']);}
  }
  const ctx=createContext({speedMotionBlurStrength,cinematicMode:'on',URLSearchParams,location:{search:query},RoadPostFX:Fx,renderer:{render(){events.push(['direct']);}},scene:{},camera:{},scenicPlanar:{
- update(cam,o){events.push(['planar-capture',o.otherPass]);}
- },scenicPlanarEnabled:planar,quality:'high',mobile:false,softwareGL:false,cameraMode:'chase',overlay:null,document:{hidden:false},motionPreference:{matches:false},weatherState:{night:.85},frameSampleCount:12,fps:60,sim:{speed:18},sky:{},rainField:{},driftFX:null,shadow:{},...overrides});
+ update(cam,o){events.push(['planar-capture',o.otherPass]);},disable(reason){events.push(['planar-disable',reason]);}
+ },scenicPlanarEnabled:planar,scenicPlanarAuto:false,scenicAutoWasReserved:false,scenicPriorityWasReserved:false,quality:'high',mobile:false,softwareGL:false,cameraMode:'chase',overlay:null,document:{hidden:false},motionPreference:{matches:false},weatherState:{night:.85},frameSampleCount:12,fps:60,sim:{speed:18},sky:{},rainField:{},driftFX:null,shadow:{},...overrides});
  new Script(vars.replace('PRIVATE_POSTFX_QA_BUILD=false','PRIVATE_POSTFX_QA_BUILD='+enabled)+'\n'+wrapper).runInContext(ctx);
  const run=(s='renderWithScenicPlanar(10)')=>new Script(s).runInContext(ctx);
  return {events,ctx,run};
@@ -37,7 +37,7 @@ test('3 selected planar precedence before first capture, after post selection, a
  let e=create({enabled:true,query:'?postfx=glow',planar:true});e.run();assert.deepEqual(e.events,[['planar-capture',false],['direct']]);assert.equal(e.run('roadPostFX'),null);
  e=create({enabled:true,query:'?postfx=ao'});e.run();e.ctx.scenicPlanarEnabled=true;e.run();assert.deepEqual(e.events,[['fx-construct',0],['fx-render','ao',false,undefined],['fx-dispose'],['planar-capture',false],['direct']]);
  e.ctx.overlay='pause';e.events.length=0;e.run('renderWithScenicPlanar(10,{allowPlanarCapture:false,snapshot:true})');assert.deepEqual(e.events,[['direct']]);assert.equal(e.run('roadPostFX'),null);
- e.ctx.overlay=null;e.ctx.scenicPlanarEnabled=false;e.events.length=0;e.run();assert.deepEqual(e.events,[['fx-construct',0],['fx-render','ao',false,undefined]]);
+ e.ctx.overlay=null;e.ctx.scenicPlanarEnabled=false;e.events.length=0;e.run();assert.deepEqual(e.events,[['planar-disable','scenic speed handoff'],['fx-construct',0],['fx-render','ao',false,undefined]]);
 });
 test('4 selected post no planar capture at boot/snapshot, all policy denials pass through actual class policy',()=>{
  const e=create({enabled:true,query:'?postfx=glow'});e.run('renderWithScenicPlanar(10,{allowPlanarCapture:false})');assert.equal(e.events[1][1],'glow');e.events.length=0;e.ctx.overlay='pause';e.run('renderWithScenicPlanar(10,{allowPlanarCapture:false,snapshot:true})');assert.deepEqual(e.events,[['fx-render','glow',true,undefined]]);
@@ -76,4 +76,26 @@ test('7 public speed effect activates only beyond threshold, releases on Low/cin
  e.ctx.sim.speed=50;e.ctx.cinematicMode='off';e.events.length=0;e.run();assert.deepEqual(e.events,[['direct']]);
  e.ctx.cinematicMode='on';e.ctx.quality='low';e.events.length=0;e.run();assert.deepEqual(e.events,[['direct']]);
  e.ctx.quality='high';e.ctx.cameraMode='cockpit';e.events.length=0;e.run();assert.deepEqual(e.events,[['direct']]);
+});
+
+
+test('8 default automatic scenic reflects at low speed, releases before motion blur, never stacks',()=>{
+ const e=create({overrides:{scenicPlanarAuto:true,sim:{speed:18}}});e.run();assert.deepEqual(e.events,[['planar-capture',false],['direct']]);
+ e.ctx.sim.speed=42;e.events.length=0;e.run();assert.deepEqual(e.events,[['planar-disable','automatic mode transition'],['fx-construct',0],['fx-render','speed',false,undefined]]);
+ e.ctx.sim.speed=18;e.events.length=0;e.run();assert.deepEqual(e.events,[['fx-dispose'],['planar-capture',false],['direct']]);
+ e.ctx.quality='low';e.events.length=0;e.run();assert.deepEqual(e.events,[['planar-disable','automatic mode transition'],['direct']]);
+});
+test('9 automatic respects off, private mode, snapshot, mobile, reduced motion and explicit cinematic off',()=>{
+ for(const patch of [{scenicPlanarAuto:false},{mobile:true},{softwareGL:true},{cameraMode:'cockpit'},{overlay:'garage'},{document:{hidden:true}},{motionPreference:{matches:true}},{cinematicMode:'off'}]){
+  const e=create({overrides:{scenicPlanarAuto:true,...patch}});e.run();assert.deepEqual(e.events,[['direct']]);
+ }
+ const a=create({enabled:true,query:'?postfx=ao',overrides:{scenicPlanarAuto:true}});a.run();assert.equal(a.events[1][1],'ao');
+ const b=create({overrides:{scenicPlanarAuto:true}});b.run('renderWithScenicPlanar(10,{allowPlanarCapture:false,snapshot:true})');assert.deepEqual(b.events,[['direct']]);
+ assert.match(src,/scenicPlanarAuto=true/);assert.match(src,/scenicPlanarAuto=p.scenicPlanar!=='on'&&\(p.scenicPlanarVersion!==2\|\|p.scenicPlanar!=='off'\)/);assert.match(src,/scenicPlanarVersion:2/);
+ assert.match(fs.readFileSync(new URL('./docs/index.html',import.meta.url),'utf8'),/id="scenicPlanarSelect"><option value="auto" selected>/);
+});
+
+test('10 explicit scenic priority still hands off to speed effect when actual reflection speed cap is exceeded',()=>{
+ const e=create({planar:true,overrides:{sim:{speed:18}}});e.run();assert.deepEqual(e.events,[['planar-capture',false],['direct']]);
+ e.ctx.sim.speed=45;e.events.length=0;e.run();assert.deepEqual(e.events,[['planar-disable','scenic speed handoff'],['fx-construct',0],['fx-render','speed',false,undefined]]);
 });

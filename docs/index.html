@@ -137,14 +137,14 @@
           <div class="setting-rows">
             <fieldset class="setting-group"><legend>Display</legend>
             <label><span>Graphics</span><select id="qualitySelect"><option value="auto">Adaptive</option><option value="high">High detail</option><option value="low">Performance 3D</option><option value="compat">2D compatibility</option></select></label>
-            <label><span class="setting-copy">Scenic reflections<small>Optional actual ocean reflections; High desktop chase, when frame budget permits.</small></span><select id="scenicPlanarSelect"><option value="off">Off · sky only</option><option value="on">On · scenic geometry</option></select></label>
+            <label><span class="setting-copy">Scenic reflections<small>Actual ocean reflections when the frame budget permits.</small></span><select id="scenicPlanarSelect"><option value="auto" selected>Adaptive</option><option value="off">Off · sky only</option><option value="on">Scenic priority</option></select></label>
             <label><span class="setting-copy">Resolution<small>Fits the display without stretching.</small></span><select id="resolutionSelect"><option value="auto" selected>Adaptive</option><option value="1080">1080p · FHD</option><option value="720">720p · HD</option></select></label>
             <label><span class="setting-copy">FPS counter<small>Show measured drive framerate.</small></span><select id="fpsCounterSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
             <label><span class="setting-copy">Performance inspector<small>Local drive metrics; nothing sent.</small></span><select id="performanceInspectorSelect"><option value="off" selected>Off</option><option value="on">On</option></select></label>
             <label><span class="setting-copy">Follow camera<small>Close on wide screens; portrait keeps car in view.</small></span><select id="chaseStyleSelect"><option value="close" selected>Close</option><option value="wide">Wide</option></select></label>
             <label><span class="setting-copy">Drift camera<small>Gently follows the direction of travel.</small></span><select id="driftCameraSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
             <label><span class="setting-copy">HUD<small>Adaptive uses the in-car gauges.</small></span><select id="hudSelect"><option value="adaptive" selected>Adaptive</option><option value="full">Full</option><option value="minimal">Minimal</option><option value="immersive">Immersive</option></select></label>
-            <label><span class="setting-copy">Cinematic effects<small>Subtle speed cues.</small></span><select id="cinematicSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
+            <label><span class="setting-copy">Cinematic effects<small>Speed cues and High desktop motion blur.</small></span><select id="cinematicSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
             </fieldset>
             <fieldset class="setting-group"><legend>Driving</legend>
             <label><span class="setting-copy">Steering<small>Free roam (default): slow down and hold full lock to turn around; when stopped, hold brake to reverse. Stays on this coast road. Assisted follows bends.</small></span><select id="steeringSelect"><option value="assisted">Assisted</option><option value="manual">Manual</option><option value="freeroam" selected>Free roam · U-turns</option><option value="drift">Sport / drift</option></select></label>
@@ -154,9 +154,10 @@
             </fieldset>
             <fieldset class="setting-group audio-settings"><legend>Sound &amp; local radio</legend>
   <div class="audio-line">
-    <div class="setting-copy"><span>Driving sound</span><small id="driveAudioStatus" role="status" aria-live="polite">Vela R flat-six clips + approx 6-cyl high-RPM SFX, tyre &amp; rain</small></div>
-    <button type="button" id="driveAudioToggle" class="audio-action" aria-pressed="false" disabled>Enable sound</button>
+    <div class="setting-copy"><span>Driving sound</span><small id="driveAudioStatus" role="status" aria-live="polite">Sound on - starts with your first tap or key press</small></div>
+    <button type="button" id="driveAudioToggle" class="audio-action" aria-pressed="true" disabled>Mute effects</button>
   </div>
+  <button type="button" id="driveAudioRetry" class="audio-action" hidden disabled>Retry sound</button>
   <label for="driveAudioVolume"><span class="setting-copy">Effects volume</span><input id="driveAudioVolume" class="audio-slider" type="range" min="0" max="100" value="56" aria-label="Driving effects volume" disabled></label>
   <div class="audio-local">
     <div class="setting-copy"><span>Local radio</span><small>Choose audio you have permission to play. Files stay on your device; nothing is streamed or uploaded.</small></div>

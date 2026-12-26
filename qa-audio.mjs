@@ -98,7 +98,7 @@ check(await radio.play());radio.clear();eq(radio.status().total,0);eq(created.le
 radio.dispose();eq(media.listeners.size,0);
 
 class El{constructor(){this.textContent='';this.disabled=false;this.value='';this.map=new Map();this.attrs={};}addEventListener(k,v){this.map.set(k,v);}removeEventListener(k){this.map.delete(k);}setAttribute(k,v){this.attrs[k]=v;}dispatch(k){this.map.get(k)?.();}}
-const ids=['driveAudioToggle','driveAudioStatus','driveAudioVolume','localRadioFiles','localRadioName','localRadioStatus','localRadioPlay','localRadioPrev','localRadioNext','localRadioClear','localRadioVolume'];
+const ids=['driveAudioToggle','driveAudioStatus','driveAudioVolume','driveAudioRetry','localRadioFiles','localRadioName','localRadioStatus','localRadioPlay','localRadioPrev','localRadioNext','localRadioClear','localRadioVolume'];
 const els=Object.fromEntries(ids.map(x=>[x,new El()]));const doc={getElementById:id=>els[id]};
 const uiEffects=new CarAudio({...opts,bank:emptyBank}),uiMedia=new FakeMedia(),uiRadio=new LocalRadio({audioFactory:()=>uiMedia,urlAPI,FileType:File});
 const ui=bindAudioControls(doc,uiEffects,uiRadio);
@@ -107,6 +107,31 @@ els.localRadioFiles.files=files;els.localRadioFiles.dispatch('change');check(!el
 els.localRadioPlay.dispatch('click');await Promise.resolve();await Promise.resolve();eq(els.localRadioPlay.textContent,'Pause');
 els.localRadioClear.dispatch('click');check(els.localRadioPlay.disabled);eq(els.localRadioName.textContent,'No files selected');
 ui.dispose();check(Object.values(els).every(el=>el.map.size===0));uiEffects.dispose();uiRadio.dispose();
+
+// Production binding: sound starts on the first trusted gesture, not at load.
+const gestureDoc=new El();gestureDoc.hidden=false;gestureDoc.getElementById=id=>els[id];
+const prefs=new Map(),storage={getItem:k=>prefs.get(k)??null,setItem:(k,v)=>prefs.set(k,v)};
+const autoEffects=new CarAudio({...opts,bank}),autoMedia=new FakeMedia(),autoRadio=new LocalRadio({audioFactory:()=>autoMedia,urlAPI,FileType:File});
+const autoUi=bindAudioControls(gestureDoc,autoEffects,autoRadio,{storage});
+const gesture=(type,extra={})=>gestureDoc.map.get(type)?.({type,isTrusted:true,target:{closest:()=>null},...extra});
+eq(autoEffects.context,null);eq(els.driveAudioToggle.textContent,'Mute effects');eq(els.driveAudioToggle.attrs['aria-pressed'],'true');check(els.driveAudioStatus.textContent.includes('first tap'));
+gesture('pointerup',{isTrusted:false});eq(autoEffects.context,null);gesture('keydown',{repeat:true});eq(autoEffects.context,null);
+gesture('pointerup',{target:els.driveAudioToggle});eq(autoEffects.context,null);
+gesture('pointerup');const pendingAuto=autoEffects.pending;check(!!pendingAuto);check(await pendingAuto);eq(autoEffects.status().enabled,true);eq(autoMedia.playCalls,0);
+autoEffects.setDriving(true);autoEffects.update(steady,.04);check(autoEffects.voices.size>0);
+autoEffects.setHidden(true);eq(autoEffects.voices.size,0);autoEffects.setHidden(false);check(autoEffects.status().needsGesture);gesture('keydown');await Promise.resolve();await Promise.resolve();eq(autoEffects.context.state,'running');
+els.driveAudioToggle.dispatch('click');eq(autoEffects.status().enabled,false);eq(prefs.get('coastline-drive-sound-v1'),'off');gesture('pointerup');eq(autoEffects.status().enabled,false);eq(autoMedia.playCalls,0);
+autoUi.dispose();check(gestureDoc.map.size===0);autoEffects.dispose();autoRadio.dispose();
+const restoredEffects=new CarAudio({...opts,bank}),restoredMedia=new FakeMedia(),restoredRadio=new LocalRadio({audioFactory:()=>restoredMedia,urlAPI,FileType:File});
+const restoredUi=bindAudioControls(gestureDoc,restoredEffects,restoredRadio,{storage});
+eq(els.driveAudioToggle.textContent,'Enable sound');gesture('pointerup');eq(restoredEffects.context,null);
+els.driveAudioToggle.dispatch('click');check(await restoredEffects.pending);eq(restoredEffects.status().enabled,true);eq(prefs.get('coastline-drive-sound-v1'),'on');eq(restoredMedia.playCalls,0);
+restoredUi.dispose();restoredEffects.dispose();restoredRadio.dispose();
+// Failed autostart can be retried without turning the desired preference off.
+const failedEffects=new CarAudio({...opts,bank,Context:class extends MockContext{resume(){return Promise.reject(new Error('gesture denied'));}}}),failedRadio=new LocalRadio({audioFactory:()=>new FakeMedia(),urlAPI,FileType:File});
+const failedUi=bindAudioControls(gestureDoc,failedEffects,failedRadio,{storage});gesture('pointerup');check(!(await failedEffects.pending));eq(els.driveAudioRetry.hidden,false);eq(els.driveAudioToggle.textContent,'Mute effects');check(els.driveAudioStatus.textContent.includes('Retry sound'));els.driveAudioToggle.dispatch('click');eq(els.driveAudioRetry.hidden,true);eq(prefs.get('coastline-drive-sound-v1'),'off');failedUi.dispose();failedEffects.dispose();failedRadio.dispose();
+
+
 
 // The packaged bank: real file bytes against the manifest and receipts.
 // Reads WAV PCM and MP3 (MPEG-1 Layer III) headers only; nothing is played.
