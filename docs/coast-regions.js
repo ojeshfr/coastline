@@ -65,6 +65,7 @@ export function regionalTerraceHeight(o,z,original,roadHeight,villageWeight,brid
 const linear=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
 const color=hex=>[linear(((hex>>16)&255)/255),linear(((hex>>8)&255)/255),linear((hex&255)/255)];
 const dry=color(0xa18b64),gravel=color(0x9a8b74),moss=color(0x526949),forest=color(0x586e4b),orchard=color(0x8b8655),chalk=color(0xb1a291);
+const coastalSward=color(0x5f7a44),turfShade=color(0x4c683d),sunTurf=color(0x72844c);
 const blend=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
 export function regionalTerrainColor(o,z,y,base,noiseFn,village){
  const k=Math.abs(o);if(k<8.25||o<0&&y<-9.95)return base;
@@ -72,10 +73,26 @@ export function regionalTerrainColor(o,z,y,base,noiseFn,village){
  // Gravel dust/scattered dirt at the exact pavement edge, widening and
  // narrowing continuously; never a full-width sterile lawn stripe.
  const verge=(1-sm(8.55,10.20+1.8*patch,k))*sm(8.22,8.65,k);
- const bare=clamp(r.exposure*.34+(m-.45)*.36+(patch-.45)*.40,0,.64);
+ // Constrain the modest coastal sward blend to grass-like base pigments
+ // (never neutral rock, gravel or warm sand), above the shoreline, beyond
+ // the gravel verge, and outside village or high-cultivation land.
+ const gDiff=(base[1]-base[2])/(base[1]+.001),rExcess=(base[0]-base[1])/(base[1]+.001);
+ const grassLike=sm(.36,.50,gDiff)*(1-sm(.20,.30,rExcess));
+ const aboveShore=o<0?sm(-9.95,-8.35,y):1;
+ const beyondVerge=sm(9.05,11.6+1.2*patch,k);
+ const eligible=grassLike*aboveShore*beyondVerge*(1-sm(.05,.45,village||0))*(1-sm(.50,.82,r.cultivation));
+ const bare=clamp(r.exposure*.34+(m-.45)*.36+(patch-.45)*.40,0,.64)*(1-.48*eligible);
  let out=blend(base,blend(dry,chalk,r.warm*.36),bare);
  const green=sm(.33,.76,r.moisture)*(.22+.32*sm(.29,.69,patch));
  out=blend(out,blend(moss,forest,r.woodland*.67),green);
+ if(eligible>.001){
+  const macro=sm(.18,.84,.55*patch+.45*noiseFn(o*.019,z*.011,3741));
+  const moistureMix=sm(.16,.78,r.moisture);
+  const shadeMix=clamp(.28+.48*moistureMix-.26*r.exposure+.22*(m-.5),0,1);
+  const turf=blend(blend(sunTurf,coastalSward,.45+.35*macro),turfShade,shadeMix*.65);
+  const swardAmt=eligible*clamp((.38+.26*moistureMix+.14*(1-r.exposure*.5))*(.68+.42*macro),0,.74);
+  out=blend(out,turf,swardAmt);
+ }
  if(o>0&&village&&k>=39.2&&k<=84){
   // Brush and exposed orchard soil share one geographical palette, with
   // unpaved footprints around the planted benches.

@@ -22,18 +22,27 @@ export function remoteIsletGuard(z){
  const interval=17*192,center=-3*192+71,near=center+Math.round((z-center)/interval)*interval;
  return sm(184,278,Math.abs(z-near));
 }
-// Two different, irregular crest shoulders separated by a saddle. Node
-// endpoints match across global cells; there is no per-tile repetition.
+// Two asymmetric, C1-continuous crest shoulders separated by a gentle saddle.
+// Node heights and boundary slopes match across global cells so neither cell
+// seams nor summit/saddle knots introduce angular creases or per-tile repeats.
 export function foldedCrest(z,span,seed){
  const g=z/span,i=Math.floor(g),u=g-i;
- const left=.27+.25*hash(i,seed),right=.27+.25*hash(i+1,seed);
- const a=.19+.13*hash(i,seed+1),b=.46+.13*hash(i,seed+2),c=.75+.11*hash(i,seed+3);
- const lo=.68+.31*hash(i,seed+4),hi=.62+.38*hash(i,seed+5);
- const saddle=.32+.29*hash(i,seed+6);
- const X=[0,a,b,c,1],Y=[left,lo,saddle,hi,right];
+ const left=.295+.225*hash(i,seed),right=.295+.225*hash(i+1,seed);
+ const a=.18+.13*hash(i,seed+1),b=.45+.14*hash(i,seed+2),c=.74+.12*hash(i,seed+3);
+ const lo=.68+.29*hash(i,seed+4),hi=.62+.35*hash(i,seed+5);
+ const saddle=.33+.27*hash(i,seed+6);
+ const m0=.32*(hash(i,seed+7)-.5),m1=.32*(hash(i+1,seed+7)-.5);
+ const mA=.30*(hash(i,seed+8)-.5),mC=.30*(hash(i,seed+10)-.5);
+ const mB=clamp(.34*(hi-lo)+.22*(hash(i,seed+9)-.5),-.26,.26);
+ const X=[0,a,b,c,1],Y=[left,lo,saddle,hi,right],M=[m0,mA,mB,mC,m1];
  let k=0;while(k<3&&u>X[k+1])k++;
- const t=(u-X[k])/(X[k+1]-X[k]),v=t*.46+.54*t*t*(3-2*t);
- return mix(Y[k],Y[k+1],v);
+ const dx=X[k+1]-X[k],t=(u-X[k])/dx,t2=t*t,t3=t2*t;
+ const h00=2*t3-3*t2+1,h10=t3-2*t2+t,h01=-2*t3+3*t2,h11=t3-t2;
+ const y0=Y[k],y1=Y[k+1];
+ const base=h00*y0+h10*M[k]*dx+h01*y1+h11*M[k+1]*dx;
+ const shoulder=mix(.016,.042,clamp(Math.abs(y1-y0)/.42))*(hash(i,seed+11+k)-.5)*2;
+ const flank=shoulder*16*t2*(1-t)*(1-t)*(k&1?1.2-.7*t:.5+.7*t);
+ return base+flank;
 }
 // Far mountain rows follow a broad geographical coast alignment, not
 // each tight highway bend. Blend is zero around old islet envelopes.
