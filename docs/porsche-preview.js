@@ -836,6 +836,47 @@ function refinePorscheMaterial(sourceMat, role) {
   return copy;
 }
 
+/**
+ * V112 cabin finish: exact material + node identities verified against the
+ * licensed GLB JSON (qa-private-cabin-glb-manifest.json). Scalars only; source
+ * colour atlas, shader type and geometry are unchanged. Gauge/screen covers,
+ * inner mirror, plastics and every unlisted cabin material are excluded.
+ */
+function cabinFinishEntry(nodes, values) {
+  return Object.freeze({ nodes: Object.freeze(nodes), values: Object.freeze(values) });
+}
+
+export const PORSCHE_CABIN_FINISH = Object.freeze({
+  // Matte hide; perforated panels scatter more than smooth hide and trim.
+  mat_cab_leather: cabinFinishEntry(['body_leather', 'steering_leather'], { roughness: 0.66, metalness: 0 }),
+  mat_cab_seat_leather: cabinFinishEntry(['body_seat_leather'], { roughness: 0.66, metalness: 0 }),
+  mat_cab_leather_perf: cabinFinishEntry(['body_leather_perf', 'steering_leather_perf'], { roughness: 0.78, metalness: 0 }),
+  mat_cab_seat_leather_perf: cabinFinishEntry(['body_seat_leather_perf'], { roughness: 0.78, metalness: 0 }),
+  mat_cab_leather_trim: cabinFinishEntry(['body_leather_trim', 'steering_leather_trim'], { roughness: 0.58, metalness: 0 }),
+  // Lacquered weave: dielectric surface under the existing carbon clearcoat.
+  mat_cab_carbon: cabinFinishEntry(['body_carbon', 'steering_carbon'], { roughness: 0.3, metalness: 0.08, clearcoatRoughness: 0.1 }),
+  // Satin metal for speaker and grille faces.
+  mat_cab_speaker: cabinFinishEntry(['body_speaker'], { roughness: 0.36, metalness: 0.72 }),
+  mat_cab_grille_in: cabinFinishEntry(['body_grille_in', 'steering_grille_in'], { roughness: 0.44, metalness: 0.45 }),
+});
+
+function cabinFinishFor(mat, nodeName) {
+  const name = String(mat?.name || '');
+  if (!mat?.isMeshStandardMaterial || !Object.hasOwn(PORSCHE_CABIN_FINISH, name)) return null;
+  const entry = PORSCHE_CABIN_FINISH[name];
+  return entry.nodes.includes(nodeName) ? entry : null;
+}
+
+function applyCabinFinish(copy, entry) {
+  const { roughness, metalness, clearcoatRoughness } = entry.values;
+  // Authored PBR maps, where present, stay authoritative.
+  if (!copy.roughnessMap) copy.roughness = roughness;
+  if (!copy.metalnessMap) copy.metalness = metalness;
+  if (clearcoatRoughness !== undefined && copy.isMeshPhysicalMaterial) {
+    copy.clearcoatRoughness = clearcoatRoughness;
+  }
+}
+
 function isCaliperDescendant(node) {
   let found = false;
   node.traverse(n => {
@@ -1231,10 +1272,11 @@ export function buildPorschePreviewInstance(group, asset, { canvasFactory } = {}
   };
   const recordedNames = new Set();
 
-  function cloneVariant(mat, role) {
-    const key = mat.uuid + ':' + role;
+  function cloneVariant(mat, role, cabinFinish) {
+    const key = mat.uuid + ':' + role + (cabinFinish ? ':cabin' : '');
     if (!variants.has(key)) {
       const next = refinePorscheMaterial(mat, role);
+      if (cabinFinish) applyCabinFinish(next, cabinFinish);
       variants.set(key, next);
       ownedMaterials.push(next);
       if (role === 'brakeLamp') tailLamps.push(next);
@@ -1262,7 +1304,7 @@ export function buildPorschePreviewInstance(group, asset, { canvasFactory } = {}
     const mapMat = mat => {
       if (!mat) return mat;
       const role = classifyMaterialRole(mat, node.name, meshCenter);
-      const refined = cloneVariant(mat, role);
+      const refined = cloneVariant(mat, role, cabinFinishFor(mat, node.name));
       if (role === 'paint' || role === 'carbon') castsShadow = true;
       if (role !== 'glass' && role !== 'lampCover' && role !== 'screen') receivesShadow = true;
       return refined;

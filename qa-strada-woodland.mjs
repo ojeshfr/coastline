@@ -173,7 +173,9 @@ leafMat.dispose();
 // Verify exact hero olive and hero hazel pool indices remain intact at tile -11.
 w.update(-2016, 0.016, 0.57);
 assert.equal(w._oliveHero.sites[0].plant, w.tiles.get(-11).plants[63]);
-assert.deepEqual(selectHazelSites(w._hazelNear.sites, -2016, []).map(s => s.index), [641, 642, 643]);
+const heroHazels = selectHazelSites(w._hazelNear.sites, -2016, []);
+assert.deepEqual(heroHazels.map(s => s.index), [729, 730, 731]);
+assert.deepEqual(heroHazels.map(s => Math.round(s.z * 1000)), [-2020573, -2014573, -2018573]);
 
 // 3. Low mode independence: no woodland additions, no sward tags, no tinted rocks left behind.
 w.setQuality('low');

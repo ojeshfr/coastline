@@ -20,7 +20,8 @@ assert(near.attach(gltf.scene));assert.equal(near.parts.length,2);assert(near.pa
 actual.foliageMap=new T.Texture();actual.foliageMat.map=actual.foliageMap;actual._foliageViews.request(actual,{load(u,cb){cb({width:2880,height:640});}});assert(actual._foliageViews.mat);
 near.sync(-2016);assert.equal(near.active.length,HAZEL_CAP);
 const sites=near.active.map(s=>({index:s.index,x:s.x,y:s.y,z:s.z,w:s.w,h:s.h,off:s.off,rgb:s.rgb}));
-assert.deepEqual(sites.map(s=>s.index),[641,642,643]);assert.deepEqual(sites.map(s=>Math.round(s.z*1000)),[-2020573,-2014573,-2018573]);
+// Additional slot-5 verge cards precede the original high-detail hazels by 88 pool entries; geographic identity is unchanged.
+assert.deepEqual(sites.map(s=>s.index),[729,730,731]);assert.deepEqual(sites.map(s=>Math.round(s.z*1000)),[-2020573,-2014573,-2018573]);
 assert.equal(m.count,count);assert.equal(m.castShadow,false);assert.deepEqual(m.instanceMatrix.array,oldMatrix);
 assert.equal(actual.root.children.length,roots+2);assert.equal(near.parts.reduce((n,p)=>n+p.count*p.geometry.index.count/3,0),7662);
 assert(near.parts.every(p=>p.count===3&&p.visible&&!p.castShadow&&!p.receiveShadow&&p.isInstancedMesh&&p.material.isMeshLambertMaterial));
