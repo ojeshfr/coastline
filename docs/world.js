@@ -16,6 +16,7 @@ import { coastRegion, regionalTerraceHeight,regionalTerrainColor,regionalTree,te
 import { isTownChunk, townWeight, townShelfHeight, isTownReserved, buildCoastalTown } from './coastal-town.js';
 import { isRidgeMarketChunk, ridgeMarketWeight, ridgeMarketShelfHeight, isRidgeMarketReserved, buildRidgeMarket } from './ridge-market.js';
 import { branchShelfHeight, buildTownBranchGeometry } from './town-branch-render.js';
+import { ridgeSpurShelfHeight, buildRidgeSpurGeometry, ridgeSpurStations, ridgeSpurMeshHeight } from './ridge-spur-render.js';
 import { woodlandPocket, woodlandCorridor, woodlandHeight, woodlandColor, woodlandStand, woodlandEnclosureCandidates } from './woodland-pocket.js';
 // Shared bounded directional woodland-valley GLSL (zero texture fetches, exits
 // immediately outside u in [8.90, 12.22]). High desktop materials only.
@@ -135,9 +136,9 @@ function seawardBedContext(z,row=null){
  return face;
 }
 function terrainHeight(o,z,mobile,cut=null,row=null){
- const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),rawOld=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge),oldTown=o>8.4&&o<62?townShelfHeight(o,z,rawOld,g):rawOld,old=o>8.4&&o<64?ridgeMarketShelfHeight(o,z,oldTown,g):oldTown;if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=0||t>=5.6||bridge>.16)return old;const face=seawardBedContext(z,row);return layeredSeawardHeight(seawardRelief(old,o,z,face),t,face.profile);}if(mobile||o<8.4||o>65)return o>8.4&&o<46?branchShelfHeight(o,z,old,g):old;
+ const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),rawOld=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge),oldTown=o>8.4&&o<62?townShelfHeight(o,z,rawOld,g):rawOld,old=o>8.4&&o<64?ridgeMarketShelfHeight(o,z,oldTown,g):oldTown;if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=0||t>=5.6||bridge>.16)return old;const face=seawardBedContext(z,row);return layeredSeawardHeight(seawardRelief(old,o,z,face),t,face.profile);}if(mobile||o<8.4||o>65)return o>8.4&&o<46?ridgeSpurShelfHeight(o,z,branchShelfHeight(o,z,old,g),g):old;
  const m=cut||rightCut(z),t=o-m.toe,w=m.weight*sm(8.4,10.1,o)*(1-sm(8.5,39,t));
- if(w<.001)return o>8.4&&o<46?branchShelfHeight(o,z,old,g):old;
+ if(w<.001)return o>8.4&&o<46?ridgeSpurShelfHeight(o,z,branchShelfHeight(o,z,old,g),g):old;
  // Successive rock beds rise steeply, with short shelves supporting moss
  // and shrubs. Independent fracture offsets break the face without moving lanes.
  const warp=(.85*Math.sin(z*.060+t*.88)+.61*Math.sin(z*.137-t*.67)+(noise(z*.066,Math.max(0,t)*.42,911)-.5)*1.65)*sm(-.12,.67,t);
@@ -150,7 +151,7 @@ function terrainHeight(o,z,mobile,cut=null,row=null){
  const bed=(row?row.roadY:roadY(z))-.12+.24*sm(8.4,m.toe,o)+m.height*layers+fracture*sm(.05,.65,t)*(1-sm(5.3,8.5,t));
  const top=mix(bed,Math.max(old,bed+Math.max(0,t-5.08)*.24),sm(4.8,6.5,t));
  const cutOut=mix(old,top,w);
- return o>8.4&&o<46?branchShelfHeight(o,z,cutOut,g):cutOut;
+ return o>8.4&&o<46?ridgeSpurShelfHeight(o,z,branchShelfHeight(o,z,cutOut,g),g):cutOut;
 }
 function cliffTag(o,z,cut,row=null){
  if(o<0)return seawardTag(o,z,{edge:row?row.edge:cliffEdge(z),bridge:row?row.bridge:bridgeWeight(z)});
@@ -1072,14 +1073,18 @@ function districtSign(props,sign,id,z,mobile,site=null){
 }
 function terrainOffsets(z,mobile,cut=null,row=null){
  const edge=row?row.edge:cliffEdge(z),be=row?row.beach:beachWidth(z);
- if(mobile)return [-edge-36,-edge-9-be,-edge-5.6,-edge-4.4,-edge-3,-edge,-8.3,-7.25,7.25,8.3,10.3,13,16,22,32,52,83,130,220,380,650,1000,1620];
+ if(mobile)return ridgeSpurStations([-edge-36,-edge-9-be,-edge-5.6,-edge-4.4,-edge-3,-edge,-8.3,-7.25,7.25,8.3,10.3,13,16,22,32,52,83,130,220,380,650,1000,1620],z,true);
  const t=(cut||rightCut(z)).toe;
  // Extra cross-sections sit where the natural rock beds actually turn.
  // Inner 8cm overlap keeps a watertight shoulder against the 6m road grid.
  const stations=seawardBedContext(z,row).profile.stations;
- return [-edge-47,-edge-19-be,-edge-9-be,...stations.slice().reverse().map(t=>-edge-t),-(edge+8.3)/2,-8.3,-7.42,
+ return ridgeSpurStations([-edge-47,-edge-19-be,-edge-9-be,...stations.slice().reverse().map(t=>-edge-t),-(edge+8.3)/2,-8.3,-7.42,
   7.42,8.3,mix(8.3,t,.5),t-.30,t+.20,t+.62,t+1.05,t+1.55,t+2.05,t+2.58,t+3.16,t+3.76,t+4.46,t+5.25,t+6.6,t+8.8,t+11.8,t+15.8,t+21.8,
-  41,42.5,45.0,49,52.6,55.0,59.8,63.6,66.3,70,75.7,78.5,83,88,94,125,166,216,288,380,505,680,910,1250,1870];
+  41,42.5,45.0,49,52.6,55.0,59.8,63.6,66.3,70,75.7,78.5,83,88,94,125,166,216,288,380,505,680,910,1250,1870],z,false);
+}
+// Rendered terrain vertex height: analytic terrain plus the spur road bed.
+function meshHeight(o,z,mobile,cut=null,row=null){
+ return ridgeSpurMeshHeight(o,z,mobile,terrainHeight(o,z,mobile,cut,row),row?row.roadY:roadY(z));
 }
 // During High mesh construction only, reuse exact z-dependent fields
 // across the row's 55 vertices and their lateral derivative probes. No
@@ -1097,7 +1102,7 @@ function drawTerrain(tile,z0,mobile=false){
  for(let j=0;j<=count;j++){
   const z=z0+L*j/count,rx=roadX(z),cut=mobile?null:rightCut(z),row=mobile?null:terrainRow(z,rx),os=terrainOffsets(z,mobile,cut,row);
   for(let n=0;n<os.length;n++){
-   const o=os[n],vy=terrainHeight(o,z,mobile,cut,row),tag=mobile?[0,0]:cliffTag(o,z,cut,row);
+   const o=os[n],vy=meshHeight(o,z,mobile,cut,row),tag=mobile?[0,0]:cliffTag(o,z,cut,row);
    const i=land.v([rx+o,vy,z],terrainAppearance(o,z,vy,mobile,cut,tag,row));
    if(!mobile){land.cliff.push(...tag);
     // At the existing plateau/toe stations, UV feather and bed coverage
@@ -1134,8 +1139,8 @@ function joinTerrainNormals(geo,z0,mobile){
   const ca=mobile?null:rightCut(z-step),cb=mobile?null:rightCut(z),cc=mobile?null:rightCut(z+step);const a=terrainOffsets(z-step,mobile,ca),b=terrainOffsets(z,mobile,cb),c=terrainOffsets(z+step,mobile,cc);
   for(let i=0;i<b.length;i++){
    const lo=i>0&&Math.sign(b[i-1])===Math.sign(b[i])?i-1:i,hi=i+1<b.length&&Math.sign(b[i+1])===Math.sign(b[i])?i+1:i;
-   const dx=b[hi]-b[lo],dy=terrainHeight(b[hi],z,mobile,cb)-terrainHeight(b[lo],z,mobile,cb);
-   const tzx=roadX(z+step)+c[i]-roadX(z-step)-a[i],tzy=terrainHeight(c[i],z+step,mobile,cc)-terrainHeight(a[i],z-step,mobile,ca),tzz=2*step;
+   const dx=b[hi]-b[lo],dy=meshHeight(b[hi],z,mobile,cb)-meshHeight(b[lo],z,mobile,cb);
+   const tzx=roadX(z+step)+c[i]-roadX(z-step)-a[i],tzy=meshHeight(c[i],z+step,mobile,cc)-meshHeight(a[i],z-step,mobile,ca),tzz=2*step;
    const nx=-tzz*dy,ny=tzz*dx,nz=tzx*dy-tzy*dx,len=Math.hypot(nx,ny,nz)||1;
    n.setXYZ(row*b.length+i,nx/len,ny/len,nz/len);
   }
@@ -1346,6 +1351,7 @@ if(!mobile&&id===-3&&tile.feature==='village')tile.hamletTerraces=addHamletTerra
 if(isTownChunk(id))tile.coastalTown=buildCoastalTown(tile,id,mobile,{roadX,roadSlope,surface:props.surface,h2,box,tint,mult});
 if(isRidgeMarketChunk(id))tile.ridgeMarket=buildRidgeMarket(tile,id,mobile,{roadX,roadSlope,surface:props.surface,h2,box,tint,mult});
 if(id===-20)tile.townBranch=buildTownBranchGeometry(tile,id,mobile,{roadX,roadY,tint,mult});
+if(id===-24)tile.ridgeSpur=buildRidgeSpurGeometry(tile,id,mobile,{roadX,roadY,tint,mult});
 if(!mobile&&tile.cottageCandidate){
  const c=tile.cottageCandidate,site=planCottageSite(c,(x,z)=>tileSurface(tile,z0,x,z),w._cottage.variant);
  if(site){
