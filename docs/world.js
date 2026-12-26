@@ -1062,6 +1062,10 @@ const seaSign=tint(0x467e78);
 function districtSign(props,sign,id,z,mobile,site=null){
  const first=props.p.length/3,rx=roadX(z),o=site?.o??10.20,y=site?.y??terrainAt(props,o,z),x=site?.x??rx+o,cy=y+3.30,xl=x-2.24,xr=x+2.24,yp=cy-.745,yt=cy+.745;
  if(site){for(const p of site.posts)box(props,p.x,(p.top+p.base)*.5,p.z,.105,p.top-p.base,.12,sc.steel);}
+ else if(id===-23)for(const add of [-1.65,1.65]){
+  const postZ=z-.12,groundY=props.surface?.(x+add,postZ),base=(Number.isFinite(groundY)?groundY:y)-.25,top=cy+.35;
+  box(props,x+add,(base+top)*.5,postZ,.105,top-base,.12,sc.steel);
+ }
  else for(const add of [-1.65,1.65])box(props,rx+o+add,y+1.86,z,.105,3.74,.12,sc.steel);
  photoPlane(sign,[[xl,yp,z+.03],[xr,yp,z+.03],[xr,yt,z+.03],[xl,yt,z+.03]],mobile?[0,0,1,1]:regionAtlasUV(id));box(props,x,cy,z-.022,4.52,1.54,.055,seaSign);
  return {first,count:props.p.length/3-first};
