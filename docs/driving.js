@@ -27,6 +27,7 @@ const PROFILES=Object.freeze({
  apex: Object.freeze({traction:8.50,power:225,rolling:.135,brakeG:.98}),
  sedan:Object.freeze({traction:4.75,power:93,rolling:.15,brakeG:.88}),
  suv:  Object.freeze({traction:3.80,power:67,rolling:.17,brakeG:.83}),
+ porsche:Object.freeze({traction:7.50,power:191,rolling:.14,brakeG:.98}),
 });
 const DEFAULT=Object.freeze({traction:4.8,power:95,rolling:.15,brakeG:.87});
 const profileFor=car=>PROFILES[car?.id]||DEFAULT;
@@ -180,6 +181,7 @@ const SPORT=Object.freeze({
  apex:Object.freeze({a:1.44,b:1.24,mu:1.10,rearDrive:.84,powerSlide:.93,cf:47,cr:59,inertia:1.47,cg:.40,track:1.72,rollFront:.48,brakeFront:.62,relaxFront:.27,relaxRear:.27,halfW:1.00,halfL:2.27}),
  sedan:Object.freeze({a:1.20,b:1.57,mu:.98,rearDrive:.30,powerSlide:.12,cf:39,cr:45,inertia:1.73,cg:.50,track:1.55,rollFront:.59,brakeFront:.68,relaxFront:.36,relaxRear:.38,halfW:.915,halfL:2.32}),
  suv:Object.freeze({a:1.22,b:1.54,mu:.94,rearDrive:.52,powerSlide:.28,cf:35,cr:40,inertia:2.04,cg:.65,track:1.61,rollFront:.57,brakeFront:.65,relaxFront:.42,relaxRear:.47,halfW:.97,halfL:2.29}),
+ porsche:Object.freeze({a:1.40,b:1.05,mu:1.08,rearDrive:.68,powerSlide:.72,cf:45,cr:53,inertia:1.37,cg:.43,track:1.59,rollFront:.50,brakeFront:.62,relaxFront:.28,relaxRear:.29,halfW:.95,halfL:2.27}),
 });
 const SPORT_STEP=1/120, SPORT_TRACK_LIMIT=.96, SPORT_SLIP_LIMIT=.96;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));

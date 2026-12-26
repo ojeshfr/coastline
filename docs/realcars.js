@@ -12,6 +12,7 @@ import {
   porschePreviewMeta,
   PORSCHE_PREVIEW_ASSET,
 } from './porsche-preview.js';
+import {PORSCHE_COMPACT_ASSET,loadPorscheCompactAsset,resetPorscheCompactCache,buildPorscheCompactInstance,updatePorscheCompactInstance} from './porsche-compact.js';
 
 const ASSETS = Object.freeze({
   gt: 'gt-hd.glb',
@@ -697,12 +698,13 @@ export async function requestDetailedCar(group, id, {
   if (!group?.isGroup || group.userData?.typeId !== id ||
       group.userData?.wheels?.length !== 4) return false; // no traffic upgrades
   const state = stateFor(group);
-  if (!ASSETS[id] || (!garage && ['low', 'compat', 'performance'].includes(quality))) {
+  const isPorsche=id==='porsche';
+  if ((!ASSETS[id]&&!isPorsche) || (!isPorsche&&!garage && ['low', 'compat', 'performance'].includes(quality))) {
     state.wanted = false;
     state.request++;
     state.pending = null;
     state.target = null;
-    if (state.detail?.variant==='hero'||state.detail?.variant==='porsche-preview') detach(group,state);
+    if (state.detail?.variant==='hero'||state.detail?.variant==='porsche-preview'||state.detail?.variant==='porsche-compact') detach(group,state);
     switchVisual(state);
     return false;
   }
@@ -711,12 +713,13 @@ export async function requestDetailedCar(group, id, {
   });
   const approved = APPROVED_EXTERIORS[id];
   const advanced = !!(approved && (garage || (quality==='high' && heroQuality==='high')));
-  const target = porscheAllowed ? 'porsche-preview' : (advanced ? 'hero' : 'legacy');
+  const target = porscheAllowed ? 'porsche-preview' : isPorsche?'porsche-compact':(advanced ? 'hero' : 'legacy');
   const chain = advanced ? [approved,approved.fallback].filter(Boolean) : [];
   const failed = retryHero ? chain.filter(a=>failedAdvanced.has(a.key)) : [];
-  const retry = failed.length>0 || (retryHero && porscheAllowed);
+  const retry = failed.length>0 || (retryHero && (porscheAllowed||isPorsche));
   for (const a of failed) {models.delete(a.key);failedAdvanced.delete(a.key);}
   if (retryHero && porscheAllowed) resetPorschePreviewCache();
+  if (retryHero && isPorsche) resetPorscheCompactCache();
   state.wanted = true;
   if (state.pending?.id === id && state.pending?.target===target && !retry) {
     return state.pending.promise;
@@ -724,7 +727,7 @@ export async function requestDetailedCar(group, id, {
   if (state.detail && state.id===id && state.target===target && !retry) {
     return switchVisual(state);
   }
-  if (state.detail && (state.id!==id || (state.detail.variant==='hero' && !advanced) || (state.detail.variant==='porsche-preview' && !porscheAllowed))) {
+  if (state.detail && (state.id!==id || (state.detail.variant==='hero' && !advanced) || (state.detail.variant==='porsche-preview' && !porscheAllowed) || (state.detail.variant==='porsche-compact'&&!isPorsche))) {
     detach(group,state);
   }
   // Keep an already loaded legacy detail visible during a hero upgrade.
@@ -766,6 +769,14 @@ export async function requestDetailedCar(group, id, {
           state.heroError=errors.join('; ');
         }
       }
+      if(isPorsche){
+        if (!current()) return false;
+        try{const asset=await loadPorscheCompactAsset({retry:retryHero});if(!current())return false;
+          if(state.id===id&&state.detail?.assetKey===asset.assetKey)return switchVisual(state);
+          const next=buildPorscheCompactInstance(asset);detach(group,state);state.detail=next;state.id=id;group.add(next.root);return switchVisual(state);
+        }catch(error){if(!current())return false;errors.push(PORSCHE_COMPACT_ASSET.key+': '+String(error?.message||error));state.heroError=errors.join('; ');
+          detach(group,state);state.wanted=false;state.target=null;switchVisual(state);return false;}
+      }
       for (const descriptor of chain) {
         if (!current()) return false;
         try { return await mount(descriptor); }
@@ -801,7 +812,7 @@ export function setDetailedCarVisible(group, visible) {
     state.request++;
     state.pending = null;
     state.target = null;
-    if (state.detail?.variant==='hero'||state.detail?.variant==='porsche-preview') detach(group,state);
+    if (state.detail?.variant==='hero'||state.detail?.variant==='porsche-preview'||state.detail?.variant==='porsche-compact') detach(group,state);
   }
   return switchVisual(state);
 }
@@ -852,6 +863,7 @@ export function updateDetailedCar(group, {
     });
     return;
   }
+  if(state.detail.variant==='porsche-compact'){updatePorscheCompactInstance(state.detail,{speed,steer,wheelSteer,dt,brake});return;}
   const safeDt = Math.min(0.25, Math.max(0, Number.isFinite(dt) ? dt : 0));
   const safeSpeed = Number.isFinite(speed) ? speed : 0;
   const safeSteer = Math.max(-1, Math.min(1, Number.isFinite(steer) ? steer : 0));

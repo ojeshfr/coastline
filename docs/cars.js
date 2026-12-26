@@ -6,6 +6,7 @@ export const CAR_TYPES = [
   {id:'apex',name:'Vela R',category:'Supercar',color:'#e6a72d',maxSpeed:302,accel:9.1,handling:1.12,description:'A low, mid-engine wedge. The sharpest car on the coast.'},
   {id:'sedan',name:'Linea S',category:'Sport sedan',color:'#537d8d',maxSpeed:216,accel:5.8,handling:0.98,description:'A balanced four-door built for smooth, unhurried miles.'},
   {id:'suv',name:'Alta Trail',category:'Touring SUV',color:'#718059',maxSpeed:183,accel:4.4,handling:0.88,description:'Upright glass, a taller stance and easy, predictable steering.'},
+  {id:'porsche',name:'Porsche 911',category:'Unbadged sports coupé',color:'#969b9e',maxSpeed:290,accel:8.0,handling:1.08,description:'Licensed 911-style rear-engine coupé with an independent Coastline simulation tune, not manufacturer specifications.'},
 ];
 // z profiles run from the front bumper (-1) to tail (+1).
 const DATA={
@@ -13,6 +14,7 @@ const DATA={
   apex:{w:2.00,l:4.54,h:1.15,r:.345,wb:2.68,front:-1.30,rear:1.38,base:.14,belt:.69,roof:1.15,glassF:-1.05,roofF:-.41,roofR:.20,glassR:.80,tip:.36,tail:.67,track:.024},
   sedan:{w:1.83,l:4.64,h:1.46,r:.325,wb:2.77,front:-1.37,rear:1.40,base:.20,belt:.86,roof:1.46,glassF:-.91,roofF:-.40,roofR:.64,glassR:1.37,tip:.65,tail:.81,track:.031},
   suv:{w:1.94,l:4.58,h:1.77,r:.385,wb:2.76,front:-1.33,rear:1.43,base:.28,belt:1.02,roof:1.74,glassF:-.99,roofF:-.58,roofR:1.48,glassR:1.79,tip:.83,tail:1.04,track:.038},
+  porsche:{w:1.90,l:4.54,h:1.30,r:.345,wb:2.45,front:-1.2255,rear:1.2257,base:.14,belt:.79,roof:1.30,glassF:-.79,roofF:-.36,roofR:.32,glassR:1.52,tip:.57,tail:.75,track:.055},
   van:{w:1.96,l:4.87,h:2.17,r:.353,wb:2.92,front:-1.48,rear:1.44,base:.24,belt:1.07,roof:2.10,glassF:-1.62,roofF:-1.13,roofR:1.90,glassR:2.06,tip:.82,tail:1.04,track:.04}
 };
 const C = new Map(), M=new Map(), G=new Map();
@@ -46,6 +48,7 @@ function profile(d,z){
  let shoulder=d.belt+(front?d.tip-d.belt:d.tail-d.belt)*Math.pow(f,3.4);
  let swell=.019*Math.exp(-Math.pow((z-d.front)/.50,2))+.021*Math.exp(-Math.pow((z-d.rear)/.50,2));
  let width=d.w*.5*(1-(front?.17:.13)*t)+swell;
+ if(d===DATA.porsche){width=d.w*.5*(1-(front?.29:.16)*Math.pow(f,3.6))+.045*Math.exp(-Math.pow((z-d.rear)/.60,2));shoulder+=.050*Math.exp(-Math.pow((z-d.front)/.52,2));}
  let z1=Math.min(Math.abs(z-d.front),Math.abs(z-d.rear)),rr=d.r+.068;
  let arch=z1<rr?d.r+Math.sqrt(rr*rr-z1*z1):d.base;
  return {w:width,s:Math.max(shoulder,arch+.033),b:Math.max(arch,d.base)};
@@ -84,7 +87,7 @@ function make(id,lod){
  // End caps remain bevelled at nose and tail.
  for(let face of [-1,1]){let z=face*half,ring=fixedRing(z),c=[0,(d.base+profile(d,z).s)/2,z];for(let s of [-1,1])for(let i=0;i<ring.length-1;i++){let p=ring[i],q=ring[i+1];P.tri(c,[s*p[0],p[1],z],[s*q[0],q[1],z],bodyCol,[0,0,face]);}}
  // Glasshouse: continuous roofs and flush, curved windscreens.
- const isTall=id==='suv'||id==='van', bw=w*(isTall?.91:.87),rw=bw*(id==='apex'?.71:isTall?.90:.80),yb=d.belt+.08;
+ const isTall=id==='suv'||id==='van', bw=w*(isTall?.91:.87),rw=bw*(id==='apex'?.71:id==='porsche'?.76:isTall?.90:.80),yb=d.belt+.08;
  const rr=d.roof+.02, F=d.glassF,A=d.roofF,R=d.roofR,E=d.glassR;
  const glassColor=(u,v)=>{let bottom=color('#142835'),top=color(isTall?'#486476':'#4b687a'),t=.25+.64*v+.07*Math.cos(u*3.6);return [0,1,2].map(i=>mix(bottom[i],top[i],t));};
  function wind(x,t,front){let z=mix(front?F:E,front?A:R,t),a=mix(bw*.965,rw,t),y=mix(yb+.01,rr-.028,t);return [x*a,y+.024*(1-x*x),z+(front?-1:1)*(.047*(1-x*x))];}
@@ -93,14 +96,14 @@ function make(id,lod){
   for(let s of [-1,1]){let a=wind(s,0,front),b=wind(s,1,front);P.tube(a,b,isTall?.055:.044,bodyCol,6);}
  }
  // Roof centre & side cant rails.
- P.patch(8,3,(u,v)=>{let x=u*2-1;return [x*rw,mix(rr-.024,rr+.025,1-x*x)+.013*Math.sin(v*Math.PI),mix(A,R,v)];},[0,1,0],bodyCol);
+ P.patch(8,3,(u,v)=>{let x=u*2-1;return [x*rw,mix(rr-.024,rr+.025,1-x*x)+(id==='porsche'?.025:.013)*Math.sin(v*Math.PI),mix(A,R,v)];},[0,1,0],bodyCol);
  for(let s of [-1,1]){
   let sidePoint=(u,v)=>{let a=mix(F,A,v),b=mix(E,R,v);return [s*(mix(bw,rw,v)+.009*Math.sin(u*Math.PI)),mix(yb,rr-.029,v),mix(a,b,u)];};
   B.patch(4,2,sidePoint,[s,0,0],(u,v)=>glassColor(1-u,.66*v));
   let sideRail=(u,v)=>sidePoint(u,v);
   P.tube(sideRail(0,1),sideRail(1,1),.028,bodyCol,6);
   D.tube(sideRail(0,.03),sideRail(1,.03),.018,CHROME,5);
-  if(id!=='apex'){let b=id==='gt'?.74:.48;D.tube(sideRail(b,0),sideRail(b,1),id==='suv'?.045:.032,INK,5);}
+  if(id!=='apex'){let b=id==='gt'||id==='porsche'?.74:.48;D.tube(sideRail(b,0),sideRail(b,1),id==='suv'?.045:.032,INK,5);}
   if(isTall)D.tube(sideRail(.78,0),sideRail(.80,1),.041,INK,5);
   if(id==='van'){let a=sidePoint(.49,.10),b=sidePoint(.99,.10),c=sidePoint(.99,.91),e=sidePoint(.49,.91);for(let p of [a,b,c,e])p[0]+=.016*s;P.q(a,b,c,e,bodyCol,[s,0,0]);}
   let mz=F+.14, my=yb+.025, mx=bw-.025;
@@ -110,7 +113,7 @@ function make(id,lod){
   // Flush handles, door shut lines & sculpted rocker panel.
   let rz1=d.front+d.r+.08,rz2=d.rear-d.r-.08;
   D.tube([s*w*.956,d.base+.068,rz1],[s*w*.956,d.base+.068,rz2],isTall?.045:.032,INK,5);
-  if(!lod)for(let z of (id==='gt'||id==='apex'?[R+.02]:[.00,1.02])){
+  if(!lod)for(let z of (id==='gt'||id==='apex'||id==='porsche'?[R+.02]:[.00,1.02])){
    let p=profile(d,z);D.box(s*(p.w+.003),p.s-.075,z,.014,.029,.139, id==='apex'?INK:CHROME);if(id!=='apex')D.tube([s*(p.w+.001),p.s-.086,z+.116],[s*(p.w*.977),mix(p.b,p.s,.34),z+.14],.0065,SEAM,4);
   }
   if(id==='apex'){let aa=profile(d,.80).w;D.q([s*(aa+.003),.41,.42],[s*(aa+.006),.57,.99],[s*(aa+.025),.75,1.07],[s*(aa+.026),.67,.76],INK,[s,0,0]);}
@@ -123,12 +126,16 @@ function make(id,lod){
  for(let i=-1;i<=1;i++)D.box(0,mix(d.base,f.s,.44)+i*(isTall?.046:.025),zF-.021,f.w*(isTall?1.10:.85),.007,.012,ALLOY);
  for(let s of [-1,1]){
   let a=f.w*(isTall?.63:.54), b=f.w*.91, y=f.s-.018;
-  D.box(s*mix(a,b,.5),y-.018,zF,.035+(b-a),isTall?.098:.067,.037,INK);
-  L.q([s*a,y-.014,zF-.028],[s*b,y-.002,zF-.028],[s*b,y+(isTall?.048:.033),zF-.026],[s*a,y+.015,zF-.026],'#d7eeef',[0,0,-1]);
+  if(id==='porsche'){
+   const cx=s*w*.73,cz=zF+.25,cy=profile(d,cz).s+.060;
+   const pt=(ang,rise=0)=>[cx+.105*Math.cos(ang),cy+.055*Math.sin(ang)+rise,cz+.19*Math.sin(ang)];
+   for(let j=0;j<16;j++){const a=j*Math.PI/8,b=(j+1)*Math.PI/8;D.tri([cx,cy,cz],pt(a),pt(b),'#283338',[0,1,-.3]);L.tri([cx,cy+.009,cz],pt(a,.009),pt(b,.009),'#e5f1f1',[0,1,-.3]);}
+  }else{D.box(s*mix(a,b,.5),y-.018,zF,.035+(b-a),isTall?.098:.067,.037,INK);
+  L.q([s*a,y-.014,zF-.028],[s*b,y-.002,zF-.028],[s*b,y+(isTall?.048:.033),zF-.026],[s*a,y+.015,zF-.026],'#d7eeef',[0,0,-1]);}
   if(!lod){L.box(s*b,y-.008,zF-.026,.024,.057,.009,'#fff0ca');D.box(s*f.w*.74,mix(d.base,f.s,.36),zF,.17,.05,.034,INK);}
  }
  D.box(0,d.base+.045,zR-.036,r.w*1.72,.100,.14,INK);
- let tailY=r.s-.009,full=id==='gt'||id==='apex';
+ let tailY=r.s-.009,full=id==='gt'||id==='apex'||id==='porsche';
  if(full){D.box(0,tailY,zR+.003,r.w*1.65,.072,.020,INK);T.box(0,tailY+.008,zR+.016,r.w*1.48,.020,.013,'#f1543a');}
  for(let s of [-1,1]){let cx=r.w*(full?.81:.68);
   for(let line=0;line<(id==='apex'?1:2);line++){let yy=tailY+.010-line*.034;T.box(s*cx,yy,zR+.019,full?.136:r.w*.37,id==='apex'?.035:.024,.018,'#ff4b37');}
@@ -138,7 +145,7 @@ function make(id,lod){
  D.box(0,mix(d.base,r.s,.49),zR+.011,.37,.109,.022,'#d6d4b8');
  if(!lod)for(let j=0;j<5;j++)D.box((j-2)*.035,mix(d.base,r.s,.49),zR+.026,.012+(j%2)*.005,.031,.008,'#455663');
  // Vela's open deck vents & integrated ducktail; grand-tourer spoiler lip.
- if(id==='apex'||id==='gt'){
+ if(id==='apex'||id==='gt'||id==='porsche'){
   let z=half-.13,y=profile(d,z).s+.083;P.box(0,y+.01,z,w*1.50,.047,.14,bodyCol);
   if(id==='apex')for(let j=0;j<(lod?3:6);j++){let zz=E+.16+j*.14;D.box(0,profile(d,zz).s+.089,zz,w*.76,.012,.057,INK);}
  }

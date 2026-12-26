@@ -14,6 +14,7 @@ const number=(v,fallback)=>Number.isFinite(v)?v:fallback;
 const SPEC=Object.freeze({
  gt:{name:'MARÉE GT',variant:'analog',max:280,major:40,tach:8,red:7000,idle:780,radius:.345,ratios:[13.86,8.47,5.85,4.54,3.73,3.157],accent:'#e1b898',needle:'#ff9866',white:'#ede7dd'},
  apex:{name:'VELA R',variant:'sport',max:340,major:40,tach:10,red:8400,idle:900,radius:.345,ratios:[13.49,9.34,6.93,5.48,4.48,3.86,3.32],accent:'#e9bc70',needle:'#f3b26e',white:'#eeeae2'},
+ porsche:{name:'911',variant:'sport',max:320,major:40,tach:8,red:7600,idle:850,radius:.345,ratios:[14.35,9.43,6.97,5.453,4.51,3.731,3.157,2.624],accent:'#d5d8d7',needle:'#ff5951',white:'#f2f3f2'},
  sedan:{name:'LINEA S',variant:'analog',max:240,major:40,tach:8,red:6500,idle:740,radius:.325,ratios:[14.555,8.774,6.027,4.674,3.936,3.198],accent:'#a9c6dd',needle:'#b7e2e7',white:'#e0eaf0'},
  suv:{name:'ALTA TRAIL',variant:'tour',max:220,major:40,tach:6,red:5800,idle:760,radius:.385,ratios:[18.2875,10.83,7.4575,5.415,4.37,3.705],accent:'#a8cfb6',needle:'#b7dfbe',white:'#e6efe8'},
 });

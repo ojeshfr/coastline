@@ -24,7 +24,7 @@ function canvasFactory(w,h){
  },{get:(o,k)=>k in o?o[k]:(...a)=>{check(a.filter(x=>typeof x==='number').every(Number.isFinite),'nonfinite canvas coordinate');}});
  return c;
 }
-const speedPos={gt:[512,197],apex:[358,357],sedan:[512,197],suv:[327,296]},gearPos={gt:[512,327],apex:[780,357],sedan:[512,327],suv:[778,305]};
+const speedPos={gt:[512,197],apex:[358,357],porsche:[358,357],sedan:[512,197],suv:[327,296]},gearPos={gt:[512,327],apex:[780,357],porsche:[780,357],sedan:[512,327],suv:[778,305]};
 function physicalText(pack,car){
  const st=pack.userData.instrumentState;
  const get=([x,y])=>st.canvas.texts.find(q=>q.x===x&&q.y===y)?.value;
@@ -39,7 +39,7 @@ function paintedMatches(pack,car){
 // on identical displayed data. Pin expected paint cadence and actual text,
 // not implementation's returned readout or a private archived source.
 const steady=[];
-const scale={gt:{speed:280,rpm:8000,analog:true},apex:{speed:340,rpm:10000,analog:false},sedan:{speed:240,rpm:8000,analog:true},suv:{speed:220,rpm:6000,analog:false}};
+const scale={gt:{speed:280,rpm:8000,analog:true},apex:{speed:340,rpm:10000,analog:false},porsche:{speed:320,rpm:8000,analog:false},sedan:{speed:240,rpm:8000,analog:true},suv:{speed:220,rpm:6000,analog:false}};
 for(const car of CAR_TYPES)for(const quality of ['high','low']){
  const b=I.createCockpitInstruments(car.id,{quality,canvasFactory});
  const bs=b.userData.instrumentState,initial=bs.display.material.map.version,initialPaint=bs.canvas.paintCount;

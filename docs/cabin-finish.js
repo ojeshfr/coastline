@@ -6,6 +6,7 @@
  */
 const FINISH=Object.freeze({
  apex:{alloy:'#899197',alloyRough:.28,hideRough:.51,leatherRough:.51,glass:'#52616b'},
+ porsche:{alloy:'#a2a7ad',alloyRough:.28,hideRough:.50,leatherRough:.51,glass:'#53616a'},
  sedan:{alloy:'#b5babc',alloyRough:.33,hideRough:.57,leatherRough:.55,glass:'#58656b'},
 });
 export function refineCabinFinish(root,typeId,owned){

@@ -68,7 +68,7 @@ export function validateAudioBank(bank=AUDIO_BANK){
     if(!paths.has(clip.path)){paths.set(clip.path,clip.sha256);count++;}
     return clip;
   };
-  for(const id of ['default','gt','apex','sedan','suv']){
+  for(const id of ['default','gt','apex','sedan','suv','porsche']){
     if(!Array.isArray(bank?.engines?.[id]))continue;
     let list=bank.engines[id].slice(0,12).map(c=>accept(c,true)).filter(Boolean).sort((a,b)=>a.rpm-b.rpm);
     list=list.filter((c,i)=>i===0||c.rpm!==list[i-1].rpm);

@@ -3,7 +3,7 @@
  *
  * NOT a real recording. NEVER listed in AUDIO_BANK and NEVER marked recorded: true.
  * Used only when the caller explicitly passes {allowApproxSynth: true} to CarAudio,
- * and only for cars listed in SYNTH_FALLBACK_META.allowedCars ('apex'), to fill
+ * and only for cars listed in SYNTH_FALLBACK_META.allowedCars ('apex', 'porsche'), to fill
  * RPM ranges above the verified Porsche 911 boxer preview clips (~3019-8400 RPM)
  * without absurd pitch-shifting of low/mid RPM recordings.
  *
@@ -44,7 +44,7 @@ export const SYNTH_FALLBACK_META=Object.freeze({
   source:'https://github.com/Leonxlnx/Strada/blob/49c6e860c5370dbeac152e8b1a59f57cb88c219a/src/sonic-power.js',
   license:'MIT',
   licenseUrl:'https://opensource.org/licenses/MIT',
-  allowedCars:Object.freeze(['apex']),
+  allowedCars:Object.freeze(['apex','porsche']),
   note:'Nonmusical procedural 6-cylinder exhaust/intake/turbo approximation used only outside verified recorded RPM anchors; not an exact Porsche 911 Turbo S recording',
   sampleRate:24000,
   duration:0.96,

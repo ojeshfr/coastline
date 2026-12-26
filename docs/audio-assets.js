@@ -6,18 +6,16 @@
  * played or fetched.
  *
  * Verified recordings packaged:
- * - Vela R (apex slot only): two derived Porsche 911 boxer rev loops
+ * - Vela R and independent 911 garage slot: two derived Porsche 911 boxer rev loops
  *   (CC BY 4.0, jerry.berumen, Freesound #772802 public HQ player preview).
  *   Estimated flat-six anchors only (1050 and 2040 rpm, 3 firing pulses/rev);
- *   no exact Turbo S variant claim. Other vehicles keep silent engine manifests.
+ *   no exact Turbo S variant claim. Other vehicles use separately labeled original procedural engine effects.
  * - Tire squeal: derived loop from BigSoundBank s0500 (CC0-1.0, Joseph SARDIN).
  * - Rain: rain-on-windshield.mp3 from BigSoundBank s1297 (CC0-1.0).
  * Local user-selected radio is independent. Any optional high-RPM synthesis
  * fallback lives separately in ./engine-synth-fallback.js (never listed here).
  */
-export const AUDIO_BANK=Object.freeze({
-  engines:Object.freeze({
-    apex:Object.freeze([
+const FLAT_SIX_RECORDINGS=Object.freeze([
       Object.freeze({
         path:'./assets/audio/porsche-911-idle-1050.wav',
         sha256:'a4a28f28128c8186553efabcfc9f71b6b185cd35cccefe1021ee9d90a6351134',
@@ -46,8 +44,9 @@ export const AUDIO_BANK=Object.freeze({
         bytes:59564,duration:0.62,sampleRate:48000,channels:1,peak:0.4686166116478855,
         crossfade:0.08,loopStart:0.08,loopEnd:null,trimGain:1,
       }),
-    ]),
-  }),
+  ]);
+export const AUDIO_BANK=Object.freeze({
+  engines:Object.freeze({apex:FLAT_SIX_RECORDINGS,porsche:FLAT_SIX_RECORDINGS}),
   tyre:Object.freeze({
     path:'./assets/audio/tire-squeal-loop.wav',
     sha256:'6744302cf4486b5c665de8e91f4ad2fc216b01deb278fa5b739f2bc9310c7fad',

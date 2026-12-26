@@ -63,7 +63,7 @@ function canCreateCanvas(state){return typeof state.canvasFactory==='function'||
 // Clone only the affected materials; geometry & the leather-map texture stay
 // shared, and source-cache materials can never be tinted by another car host.
 const CAR_TRIM=Object.freeze({
- apex:{hide:'#394248',stitch:'#bfa17a'},sedan:{hide:'#8b9092',stitch:'#c4c9c9'},suv:{hide:'#665541',stitch:'#bca98b'},
+ apex:{hide:'#394248',stitch:'#bfa17a'},porsche:{hide:'#303739',stitch:'#b4b6b8'},sedan:{hide:'#8b9092',stitch:'#c4c9c9'},suv:{hide:'#665541',stitch:'#bca98b'},
 });
 function tintCabin(instance,state){const palette=CAR_TRIM[state.typeId];if(!palette)return;const copies=new Map();
  const recolor=material=>{const name=String(material?.name||''),tint=name==='Cabin · warm saddle hide'?palette.hide:name==='Cabin · saddle stitching'?palette.stitch:null;if(!tint||!material?.color?.isColor)return material;if(copies.has(material))return copies.get(material);const copy=material.clone();copy.color.set(tint);copies.set(material,copy);state.ownedMaterials.add(copy);return copy;};

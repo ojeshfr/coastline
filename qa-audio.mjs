@@ -163,7 +163,7 @@ const receipts=JSON.parse(readFileSync(new URL('./docs/assets/audio/derived-sfx-
 const receiptByName=new Map(receipts.map(r=>[r.name,r]));
 const packaged=validateAudioBank(AUDIO_BANK);
 eq(packaged.count,4,'apex idle + apex mid + tyre + rain');
-eq(Object.keys(packaged.engines),['apex'],'only apex engine approved; unapproved cars stay silent');
+eq(Object.keys(packaged.engines),['apex','porsche'],'two slots reference the same licensed flat-six clips');eq(packaged.engines.porsche,packaged.engines.apex,'no duplicate recording identity or altered metadata');
 check(packaged.engines.apex.length===2&&packaged.tyre&&!packaged.wind&&packaged.rain,'expected packaged manifest shape');
 for(const c of [...packaged.engines.apex,packaged.tyre,packaged.rain]){
   check(c.recorded===true&&c.licenseUrl?.startsWith('https://creativecommons.org/'),'valid provenance & license link');
@@ -232,7 +232,7 @@ eq(engineWeights(apexAnchors,8400),[],'no extreme extrapolation at redline');
 
 // Optional MIT Strada 6S approximate fallback metadata and equal-power blend.
 eq(SYNTH_FALLBACK_META.recorded,false);eq(SYNTH_FALLBACK_META.approximate,true);
-eq(SYNTH_FALLBACK_META.license,'MIT');eq(SYNTH_FALLBACK_META.allowedCars,['apex']);
+eq(SYNTH_FALLBACK_META.license,'MIT');eq(SYNTH_FALLBACK_META.allowedCars,['apex','porsche']);
 eq(approxSynthWeights(1050,SYNTH_ANCHORS,recordedEngineCoverage(apexAnchors,1050)),[],'zero synth inside recorded range');
 eq(approxSynthWeights(3019,SYNTH_ANCHORS,recordedEngineCoverage(apexAnchors,3019)),[],'zero synth through 3019 rpm');
 const midSynth=approxSynthWeights(midFadeRpm,SYNTH_ANCHORS,midCov);
@@ -323,6 +323,9 @@ eq(full.voices.size,2);eq(full.synthVoices.size,0);eq(full.status().approxSynthA
 // Apex at 6000 rpm: synth active, covers gap seamlessly.
 full.update({...steady,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:0}},.05);
 check(full.synthVoices.size>=1&&full.status().approxSynthActive,'synth active at 6000 rpm');
+// Independent 911 uses the same verified flat-six recordings and labeled approximation.
+full.update({...steady,carId:'porsche',transmission:{rpm:1500,idleRpm:850,redline:7600},weather:{rain:0}},.05);eq(full.voices.size,2);eq(full.status().approxSynthActive,false);
+full.update({...steady,carId:'porsche',transmission:{rpm:6000,idleRpm:850,redline:7600},weather:{rain:0}},.05);check(full.status().approxSynthActive&&full.synthVoices.size>=1);
 // Tire loop gating & click-free release tail.
 full.update({...slip,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:0}},.05);
 const tyreV=full.voices.get(AUDIO_BANK.tyre.path);check(tyreV&&tyreV.source.loop,'tyre loop active on physical slip');

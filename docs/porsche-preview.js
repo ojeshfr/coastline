@@ -56,7 +56,7 @@ export const PORSCHE_PREVIEW_ASSET = Object.freeze({
     'EXT_meshopt_compression',
     'KHR_texture_basisu',
   ]),
-  // Gameplay physics/collision remain the existing Coastline apex tune.
+  // Legacy preview tune; independent garage instances expose their own fictional tune.
   tuneNote: 'existing apex tune (not exact Porsche)',
   attribution: Object.freeze({
     artist: 'n.brizitskaya',
@@ -153,8 +153,8 @@ export function isPorschePreviewRequested(search = globalThis.location?.search |
 }
 
 /**
- * Only allow the authentic Porsche preview for the opted-in desktop High apex
- * player car (and desktop High garage). Zero fetches in Low, Compat, mobile or off.
+ * Use the detailed 911 for the independent desktop High garage/drive entry.
+ * Legacy callers may explicitly opt-in with the former apex ID; the normal game does not.
  */
 export function canUsePorschePreview({
   optIn = false,
@@ -166,8 +166,7 @@ export function canUsePorschePreview({
   fallback = false,
 } = {}) {
   return !!(
-    optIn === true &&
-    id === 'apex' &&
+    (id === 'porsche' || (optIn === true && id === 'apex')) &&
     !mobile &&
     !fallback &&
     quality === 'high' &&
@@ -1191,13 +1190,15 @@ function setupSteeringPivot(model, root) {
 }
 
 /**
- * Instantiate the validated Porsche preview inside the existing player apex Group.
+ * Instantiate the validated 911 inside the selected player Group.
  * Native GLB forward is -Z, matching Coastline's vehicle forward (-Z), so rotation.y = 0
  * and original shape/wheel pivots remain unstretched.
  */
 export function buildPorschePreviewInstance(group, asset, { canvasFactory } = {}) {
   const root = new THREE.Group();
-  root.name = 'coastline-detailed-apex-porsche-preview';
+  const newGarageCar=group.userData?.typeId==='porsche';
+  const tuneNote=newGarageCar?'independent Coastline 911-style simulation tune (not manufacturer specification)':PORSCHE_PREVIEW_ASSET.tuneNote;
+  root.name = newGarageCar?'coastline-detailed-porsche-911':'coastline-detailed-apex-porsche-preview';
   const model = asset.scene.clone(true);
   root.add(model);
 
@@ -1307,7 +1308,7 @@ export function buildPorschePreviewInstance(group, asset, { canvasFactory } = {}
 
   root.userData.detailVariant = 'porsche-preview';
   root.userData.detailAssetKey = asset.assetKey;
-  root.userData.porscheTuneNote = PORSCHE_PREVIEW_ASSET.tuneNote;
+  root.userData.porscheTuneNote = tuneNote;
   root.visible = false;
 
   return {
@@ -1322,6 +1323,7 @@ export function buildPorschePreviewInstance(group, asset, { canvasFactory } = {}
     ownedGeometries,
     cockpitSeatLocal,
     materialReport,
+    tuneNote,
     triangles: asset.triangles,
     meshes: asset.meshes,
     variant: 'porsche-preview',
@@ -1479,7 +1481,7 @@ export function computePorscheCockpitCamera(seatLocal, sim, {
 export function porschePreviewMeta(detail) {
   if (!detail || detail.variant !== 'porsche-preview') return null;
   return {
-    tuneNote: PORSCHE_PREVIEW_ASSET.tuneNote,
+    tuneNote: detail.tuneNote||PORSCHE_PREVIEW_ASSET.tuneNote,
     cockpitCapable: !!detail.cockpitSeatLocal,
     steeringPivotFound: !!detail.steering,
     steeringPivotWrapped: !!detail.steering?.wrapped,
