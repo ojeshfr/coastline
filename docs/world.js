@@ -535,6 +535,7 @@ s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#in
    ridgelines, incised tributaries and wet marine terraces. World-coordinate
    functions with no source imagery or copied terrain; original geometry. */
 import {remoteCape,remoteIsletGuard,foldedCrest,remoteRangeOrigin} from './massif-shapes.js';
+import {massifRowKnots,massifSurfaceGradient,massifBedTone,massifDepthPigment} from './massif-lattice.js';
 const MASSIF_STEP=24,MASSIF_AHEAD=14,MASSIF_BACK=14;
 const foothill=tint(0x435b49),chaparral=tint(0x7b8764),drySlope=tint(0x938872),upland=tint(0x65796f),lithic=tint(0x92968c),slateRidge=tint(0x68767c),limestone=tint(0xaba99c),wetRidge=tint(0x525952);
 const folded=(x,z,k)=> Math.pow(1-Math.abs(2*noise(x,z,k)-1),2.0);
@@ -603,50 +604,56 @@ function massifHeight(o,z,m){
 }
 function massifGeometry(zone,cache){
  const start=(zone-MASSIF_AHEAD)*L,end=(zone+MASSIF_BACK)*L,rows=[];
- // The 5.4km window shifts by just eight 24m rows per road tile. Retain
- // the overlapping analytical samples and fully shaded rows, bounded
- // to this World and this window; never rebuild ~97% of a static horizon.
- const raw=cache.raw,shaded=cache.shaded;
+ // The 5.4km window shifts by eight nominal rows per road tile. Cache the
+ // globally selected knots and shaded rows within that same bounded window.
+ const raw=cache.raw,shaded=cache.shaded,knots=cache.knots||(cache.knots=new Map());
+ const firstTile=Math.floor((start-MASSIF_STEP)/L),lastTile=Math.floor((end+MASSIF_STEP)/L);
+ for(const id of knots.keys())if(id<firstTile||id>lastTile)knots.delete(id);
  for(const z of raw.keys())if(z<start-MASSIF_STEP||z>end+MASSIF_STEP)raw.delete(z);
  for(const z of shaded.keys())if(z<start||z>end)shaded.delete(z);
  // Extra offscreen neighbour rows give true cross-window normals and
- // curvature. The fixed row lattice divides the 192m tile exactly.
- for(let z=start-MASSIF_STEP;z<=end+MASSIF_STEP;z+=MASSIF_STEP){
-  let v=raw.get(z);
-  if(!v){const m=massifProfile(z),rx=remoteRangeOrigin(z,roadX(z),m.guard);v={z,m,rx,ys:m.xs.map(o=>massifHeight(o,z,m))};raw.set(z,v);}
+ // curvature. Nominal row keys retain exact overlap; the chosen world Z
+ // values are curvature-distributed inside each 192m tile.
+ for(let key=start-MASSIF_STEP;key<=end+MASSIF_STEP;key+=MASSIF_STEP){
+  let v=raw.get(key);
+  if(!v){
+   const id=Math.floor(key/L),slot=(key-id*L)/MASSIF_STEP;
+   let z=key;
+   if(slot){let k=knots.get(id);if(!k){k=massifRowKnots(id,massifProfile,massifHeight,(zz,p)=>remoteRangeOrigin(zz,roadX(zz),p.guard));knots.set(id,k);}z=k[slot];}
+   const m=massifProfile(z),rx=remoteRangeOrigin(z,roadX(z),m.guard);v={key,z,m,rx,ys:m.xs.map(o=>massifHeight(o,z,m))};raw.set(key,v);
+  }
   rows.push(v);
  }
  const rowCount=rows.length-2,N=rows[0].m.xs.length;
- const pos=new Float32Array(rowCount*N*3),colors=new Float32Array(pos.length);
+ const pos=new Float32Array(rowCount*N*3),colors=new Float32Array(pos.length),normals=new Float32Array(pos.length);
  const indices=new Uint16Array((rowCount-1)*(N-1)*6);let ip=0;
  for(let row=1;row<rows.length-1;row++){
-  const {z,m,rx,ys}=rows[row],prev=rows[row-1],next=rows[row+1];
-  let ready=shaded.get(z);
+  const current=rows[row],{key,z,m,rx,ys}=current,prev=rows[row-1],next=rows[row+1];
+  let ready=shaded.get(key);
   if(!ready){
-   ready={p:new Float32Array(N*3),c:new Float32Array(N*3)};
+   ready={p:new Float32Array(N*3),c:new Float32Array(N*3),n:new Float32Array(N*3)};
    for(let j=0;j<N;j++){
    const o=m.xs[j],y=ys[j],j0=Math.max(0,j-1),j1=Math.min(N-1,j+1);
    // Morphology and surface colour reflect full 2D slope, not merely the
    // cross section. Concave gullies retain darker damp vegetated soils.
-   const dx=m.xs[j1]-m.xs[j0],sx=(ys[j1]-ys[j0])/dx;
-   const dz=(next.ys[j]-prev.ys[j]-sx*(next.m.xs[j]-prev.m.xs[j]))/(2*MASSIF_STEP);
-   const slope=Math.hypot(sx,dz),curvature=(prev.ys[j]+next.ys[j]-2*y)/(MASSIF_STEP*.30)
-       +(ys[j0]+ys[j1]-2*y)/(dx*.15+1);
+   const {gx,gz,nx,ny,nz,dx,dz}=massifSurfaceGradient(current,prev,next,j);
+   const slope=Math.hypot(gx,gz),along=mix(prev.ys[j],next.ys[j],(z-prev.z)/dz);
+   const curvature=(along-y)*2/(dz*.15)+(ys[j0]+ys[j1]-2*y)/(dx*.15+1);
    const n=fb(o*.016,z*.009,1470),mottle=fb(o*.0038,z*.0031,1472);
    const moisture=clamp(.45+.26*mottle+.15*sm(.3,1.7,curvature)-.11*sm(60,390,y),0,1);
    const farMix=sm(710,1750,o);
    const grass=blend(blend(foothill,chaparral,.20+n*.64),upland,farMix*.62);
    const exposed=clamp(.10+.70*sm(.30,1.22,slope)+.37*sm(128,340,y)-.13*sm(.35,1.6,curvature)+.10*m.guard*sm(.46,1.1,slope),0,.95);
-   const bed=.5+.5*Math.sin(y*.049+o*.0037+z*.0032+n*1.7);
+   const bed=massifBedTone(o,z,y,n,mottle,m.guard,WATER);
    const stone=blend(blend(blend(drySlope,lithic,.32+farMix*.50),slateRidge,.28*n),limestone,sm(.49,.83,bed)*sm(125,320,y)*.46);
    const shade=(.79+.26*n)*(1-.23*sm(.05,2.2,curvature))*(.93+.12*moisture)*(1-.095*m.guard*sm(.18,1.9,curvature));
    const wet=1-sm(WATER+.6,WATER+11.5,y);
-   const col=mult(blend(blend(grass,stone,exposed),wetRidge,wet*.73),shade);
-    ready.p.set([rx-o,y,z],j*3);ready.c.set(col,j*3);
+   const col=massifDepthPigment(mult(blend(blend(grass,stone,exposed),wetRidge,wet*.73),shade),o,y,m.guard,WATER);
+    ready.p.set([rx-o,y,z],j*3);ready.c.set(col,j*3);ready.n.set([nx,ny,nz],j*3);
    }
-   shaded.set(z,ready);
+   shaded.set(key,ready);
   }
-  pos.set(ready.p,(row-1)*N*3);colors.set(ready.c,(row-1)*N*3);
+  pos.set(ready.p,(row-1)*N*3);colors.set(ready.c,(row-1)*N*3);normals.set(ready.n,(row-1)*N*3);
   if(row>1)for(let j=1;j<N;j++){
    const i=(row-1)*N+j;
    // Alternate diagonals in a fixed world parity, independent of the
@@ -657,7 +664,7 @@ function massifGeometry(zone,cache){
   }
  }
  const g=new THREE.BufferGeometry();
- g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(colors,3));g.setIndex(new THREE.BufferAttribute(indices,1));g.computeVertexNormals();g.computeBoundingSphere();
+ g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(colors,3));g.setAttribute('normal',new THREE.BufferAttribute(normals,3));g.setIndex(new THREE.BufferAttribute(indices,1));g.computeBoundingSphere();
  return g;
 }
 function massifMaterial(uniforms){

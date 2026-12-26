@@ -18,6 +18,11 @@ import {branchLateral} from './town-branch-physics.js';
 import {TOWN_LANE,TOWN_HOLD_Z,townCruise,townTrafficEnabled,townSlope,townLateral,townHidden,
   townMetric,townAdvance,townEligible,townSlowTo,townMergeClear} from './town-traffic.js';
 import {startHit,advanceHit,shovedLateral,HIT_BRAKE,HIT_BRAKE_TIME} from './traffic-dynamics.js';
+import {STONEGATE_Z_START,STONEGATE_Z_END} from './stonegate-route.js';
+import {stonegateLateral as stonegatePlayerLateral} from './stonegate-physics.js';
+import {STONEGATE_LANE,STONEGATE_HOLD_Z,stonegateCruise,stonegateTrafficEnabled,stonegateSlope,stonegateLateral,
+ stonegateMetric,stonegateAdvance,stonegateEligible,stonegateHidden,stonegateSlowTo,stonegateMergeClear} from './stonegate-traffic.js';
+const routeHidden=a=>a.stonegate===true?stonegateHidden(a):townHidden(a);
 import {curveAccel} from './traffic-curve-speed.js';
 
 const LANES = [-5.25, -1.75, 1.75, 5.25];
@@ -229,7 +234,7 @@ export class Traffic {
     const old=this._count;this._count=n;
     while(this.actors.length<n)this.actors.push(this._new(this.actors.length));
     for(let i=0;i<this.actors.length;i++){
-      let a=this.actors[i];if(i>=n){a.active=false;a.model.visible=false;a.route=null;a.commit=false;this._clearHit(a);}
+      let a=this.actors[i];if(i>=n){a.active=false;a.model.visible=false;a.route=null;delete a.stonegate;a.commit=false;this._clearHit(a);}
       else if(i>=old && this._ready)this._place(a,this._z,0,0);
     }
     this._syncShadows();this._syncIndicators();
@@ -238,7 +243,7 @@ export class Traffic {
     this._ready=true;this._playerValid=false;this._z=Number.isFinite(playerZ)?playerZ:0;
     this._time=0;this._lastImpact=-10;this._seed=0x237a9037;
     this._prevPlayerSide=.915;this._prevPlayerLong=2.24;
-    for(let i=0;i<this.actors.length;i++){const a=this.actors[i];a.active=false;a.model.visible=false;a.route=null;a.commit=false;this._clearHit(a);}
+    for(let i=0;i<this.actors.length;i++){const a=this.actors[i];a.active=false;a.model.visible=false;a.route=null;delete a.stonegate;a.commit=false;this._clearHit(a);}
     for(let i=0;i<this._count;i++) {
       // Near traffic is visible straight away, but never drops on the driver's nose.
       let offset=i===0?-66:i===1?-99:i===2?-126:i===3?-159:
@@ -249,12 +254,12 @@ export class Traffic {
     const r=this._result;r.collision=false;r.nearby=0;r.nearMisses=0;if(r.impact)delete r.impact;
   }
   _clear(lane,z,self) {
-    for(let i=0;i<this._count;i++){let a=this.actors[i];if(a===self||!a.active||townHidden(a)||!occupied(a,lane))continue;if(abs(a.z-z)<(a.commit?90:23))return false;}return true;
+    for(let i=0;i<this._count;i++){let a=this.actors[i];if(a===self||!a.active||routeHidden(a)||!occupied(a,lane))continue;if(abs(a.z-z)<(a.commit?90:23))return false;}return true;
   }
   // offset==0: re-enter behind if actually driving away from the player; ahead
   // otherwise. Failed placements wait off-screen rather than stacking vehicles.
   _place(a,pz,offset,behind) {
-    a.active=false;a.model.visible=false;a.route=null;a.commit=false;this._clearHit(a);
+    a.active=false;a.model.visible=false;a.route=null;delete a.stonegate;a.commit=false;this._clearHit(a);
     const laneBase=a.dir<0?2:0,profile=a.profile;
     let lane=-1,z=0;
     for(let k=0;k<36;k++) {
@@ -287,7 +292,7 @@ export class Traffic {
     const metric=roadMetric(a.z);
     for(let j=0;j<this._count;j++){
       const b=this.actors[j];
-      if(b===a||!b.active||b.dir!==a.dir||townHidden(b)||!occupied(b,lane))continue;
+      if(b===a||!b.active||b.dir!==a.dir||routeHidden(b)||!occupied(b,lane))continue;
       const delta=(b.z-a.z)*a.dir*metric, bodies=(b.length+a.length)*0.5;
       if(delta>=0){const g=delta-bodies;if(g<front){front=g;frontV=b.v;}}
       else {const g=-delta-bodies;if(g<rear){rear=g;rearV=b.v;}}
@@ -399,6 +404,53 @@ export class Traffic {
     const turn=a.route==='approach'||a.z>BRANCH_Z_START-25?1:a.z<TOWN_HOLD_Z+15?-1:0;
     a.signalClock+=dt;a.signalSide=turn;a.signalOn=turn!==0&&(a.signalClock%.72)<.36;
   }
+  _assignStonegate(wet) {
+    if(this.actors.some(a=>a.active&&a.route))return;
+    for(let i=0;i<this._count;i++){
+      const a=this.actors[i];
+      if(stonegateEligible(a,wet)){a.stonegate=true;a.route='approach';a.signalClock=0;return;}
+    }
+  }
+  _stonegateMergeSafe(a,p,poff) {
+    const others=[];
+    for(let i=0;i<this._count;i++){
+      const b=this.actors[i];
+      if(b!==a&&b.active&&b.dir===a.dir&&occupied(b,STONEGATE_LANE))others.push({z:b.z,v:b.v,vMax:Math.max(b.v,b.desired*1.07),length:b.length});
+    }
+    const lane=LANES[STONEGATE_LANE];
+    if(lane>min(poff,p.predOffset)-p.laneMargin&&lane<max(poff,p.predOffset)+p.laneMargin)
+      others.push({z:p.z,v:p.roadSpeed,vMax:max(0,p.roadSpeed),length:4.55});
+    return stonegateMergeClear(a,others,this._wetness);
+  }
+  _driveStonegate(a,p,poff,enabled,dt) {
+    const wet=this._wetness,cruise=stonegateCruise(wet);
+    if(a.route==='approach'){
+      if(!enabled||a.z<=STONEGATE_Z_START&&a.v>cruise+3){this._finishStonegate(a);return;}
+      if(a.z<=STONEGATE_Z_START)a.route='on';
+    }
+    let drive,brake=false;
+    if(a.route==='approach'){
+      const slow=stonegateSlowTo(a.v,cruise,(a.z-STONEGATE_Z_START)*roadMetric(a.z)-4,wet);
+      drive=min(this._sense(a,STONEGATE_LANE,p,poff),slow.accel);brake=slow.brake;
+    }else{
+      drive=cap((cruise-a.v)*1.2,-3.5,min(a.maxAccel,1.8));
+      if(!a.commit){
+        const room=(a.z-STONEGATE_HOLD_Z)*stonegateMetric(a.z);
+        if(room<8&&this._stonegateMergeSafe(a,p,poff))a.commit=true;
+        else{const stop=stonegateSlowTo(a.v,0,max(0,room-.45),wet);drive=min(drive,stop.accel);brake=stop.brake;}
+      }
+      if(!routeHidden(a))drive=min(drive,this._sense(a,STONEGATE_LANE,p,poff));
+      const side=stonegatePlayerLateral(p.x,p.z),gap=(a.z-p.z)*stonegateMetric(a.z);
+      if(side!==null&&abs(side)<a.width*.5+p.sideHalf+.4&&gap>0)
+        drive=min(drive,accel(a.v,cruise,gap-a.length*.5-p.longHalf,p.roadSpeed,a.headway*(1+.42*wet),a.maxAccel,wet));
+    }
+    a.drive=drive;if(brake)a.acc=min(a.acc,drive);
+    const turn=a.route==='approach'||a.z>STONEGATE_Z_START-40?1:a.commit?-1:0;
+    a.signalClock+=dt;a.signalSide=turn;a.signalOn=turn!==0&&(a.signalClock%.72)<.36;
+  }
+  _finishStonegate(a) {
+    delete a.stonegate;this._finishTown(a);
+  }
   _finishTown(a) {
     a.route=null;a.commit=false;a.signalSide=0;a.signalOn=false;a.signalClock=0;a.relax=5;
   }
@@ -422,7 +474,7 @@ export class Traffic {
     const slope=roadSlope(a.z), y=roadY(a.z);
     a.x=roadX(a.z)+a.lateral;a.y=y;
     // On the street the tangent is analytic, so a stopped car keeps its heading.
-    const incline=slope+(a.route==='on'?townSlope(a.z):a.roadV>.10?cap(a.latV/(a.dir*a.roadV),-.45,.45):0);
+    const incline=slope+(a.route==='on'?(a.stonegate===true?stonegateSlope(a.z):townSlope(a.z)):a.roadV>.10?cap(a.latV/(a.dir*a.roadV),-.45,.45):0);
     const desiredYaw=Math.atan(incline)+(a.dir>0?Math.PI:0)+(a.hit?a.hit.yaw:0);
     a.model.position.set(a.x,y+.01,a.z);
     // Match the real road/offset tangent, with bounded angular rate. In
@@ -487,6 +539,8 @@ export class Traffic {
     p.predOffset=abs(poff)<=6.62?cap(projected,-6.62,6.62):projected;
     const townOn=townTrafficEnabled(player);
     if(townOn)this._assignTown(this._wetness);
+    const stonegateOn=stonegateTrafficEnabled(player);
+    if(stonegateOn&&dt>0)this._assignStonegate(this._wetness);
     for(let i=0;i<this._count;i++){
       const a=this.actors[i];
       if(!a.active){this._place(a,p.z,0,0);if(!a.active)continue;}
@@ -495,7 +549,8 @@ export class Traffic {
         this._place(a,p.z,0,dz < -FAR && a.dir*facing<0);if(!a.active)continue;
       }
       a.brain-=dt;a.relax-=dt;
-      if(a.route)this._driveTown(a,p,poff,townOn,dt);
+      if(a.route&&a.stonegate===true&&dt===0){if(abs(a.z-p.z)<65)out.nearby++;continue;}
+      if(a.route){if(a.stonegate===true)this._driveStonegate(a,p,poff,stonegateOn,dt);else this._driveTown(a,p,poff,townOn,dt);}
       // Not an else: an aborted approach returns to ordinary AI at once.
       if(!a.route){
         if(a.brain<=0){this._think(a,p,poff);a.brain=this._range(.12,.20);}
@@ -511,13 +566,13 @@ export class Traffic {
       // A rear-ended car may exceed its cruise ceiling until it has slowed.
       if(a.overSpeed&&a.v<=a.desired*1.07)a.overSpeed=false;
       const oldV=a.v;a.v=cap(a.v+a.acc*dt,0,a.overSpeed?oldV:a.desired*1.07);
-      const onTown=a.route==='on',metric=onTown?townMetric(a.z):roadMetric(a.z);
+      const onTown=a.route==='on',onStonegate=onTown&&a.stonegate===true,metric=onTown?(onStonegate?stonegateMetric(a.z):townMetric(a.z)):roadMetric(a.z);
       let travel=(a.v+oldV)*.5*dt,zLimit=Infinity;
       // Last-resort bumper guard preserves longitudinal clearance even when a
       // leader's position has changed or braking suddenly becomes necessary.
-      for(let j=0;j<this._count&&!townHidden(a);j++){
+      for(let j=0;j<this._count&&!routeHidden(a);j++){
         const b=this.actors[j];
-        if(b===a||!b.active||b.dir!==a.dir||townHidden(b)||!occupied(b,a.target)&&
+        if(b===a||!b.active||b.dir!==a.dir||routeHidden(b)||!occupied(b,a.target)&&
           !(occupied(b,a.lane)&&abs(a.lateral-LANES[a.lane])<(a.width+b.width)*.5+.15))continue;
         const d=(b.z-a.z)*a.dir;if(d<=0||d>16)continue;
         const gap=d-(a.length+b.length)*.5;
@@ -544,13 +599,13 @@ export class Traffic {
         lat=LANES[a.lane]+(LANES[a.target]-LANES[a.lane])*mix+wander;
       }
       // Fade the lane wander out so the street mouth is met exactly on +5.25.
-      if(a.route==='approach')lat=LANES[a.lane]+wander*cap((oldZ-BRANCH_Z_START)/60,0,1);
+      if(a.route==='approach')lat=LANES[a.lane]+wander*cap((oldZ-(a.stonegate===true?STONEGATE_Z_START:BRANCH_Z_START))/60,0,1);
       let nextLat;
       if(onTown){
-        let step=townAdvance(oldZ,travel);
-        const hold=a.commit?Infinity:max(0,oldZ-TOWN_HOLD_Z);
+        let step=onStonegate?stonegateAdvance(oldZ,travel):townAdvance(oldZ,travel);
+        const hold=a.commit?Infinity:max(0,oldZ-(onStonegate?STONEGATE_HOLD_Z:TOWN_HOLD_Z));
         if(step>hold){step=hold;a.v=0;}
-        a.z=oldZ-min(step,zLimit);nextLat=townLateral(a.z);
+        a.z=oldZ-min(step,zLimit);nextLat=onStonegate?stonegateLateral(a.z):townLateral(a.z);
       } else {
         nextLat=oldLat+cap(lat-oldLat,-travel*.65,travel*.65);
         // The shove does not spend the forward travel budget.
@@ -562,7 +617,7 @@ export class Traffic {
       if(a.target!==a.lane&&a.laneTime>=a.laneDuration&&abs(lat-nextLat)<.035){
         a.lane=a.target;a.signalLead=0;a.signalClock=0;a.signalSide=0;a.signalOn=false;
       }
-      if(a.route==='on'&&a.z<=BRANCH_Z_END)this._finishTown(a);
+      if(a.route==='on'){if(a.stonegate===true){if(a.z<=STONEGATE_Z_END)this._finishStonegate(a);}else if(a.z<=BRANCH_Z_END)this._finishTown(a);}
       if(a.hit){
         if(!a.route){
           a.lateral=shovedLateral(nextLat,a.hit,LANES[a.lane],LANES[a.target],a.width,a.length);
@@ -576,7 +631,7 @@ export class Traffic {
       // 3-D road frame. Swept collision extents remain real vehicle metres.
       // A street car turns that frame by its own branch angle (zero at both
       // mouths), so its angled path does not inflate the swept box.
-      const routed=a.route==='on',fs=routed?slope+townSlope(a.z):slope;
+      const routed=a.route==='on',fs=routed?(a.stonegate===true?roadSlope(a.z)+stonegateSlope(a.z):slope+townSlope(a.z)):slope;
       const fn=routed?1/Math.hypot(1,fs,grade):norm;
       const side=((1+grade*grade)*dx-grade*fs*dy-fs*zc)*fn*upNorm;
       const along=(zc+fs*dx+grade*dy)*fn;

@@ -2,6 +2,8 @@
 // Run from repository root: node qa-v150-stonegate-physics-wrapper.mjs
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {roadX,roadSlope} from './docs/road.js';
 import * as R from './docs/stonegate-route.js';
 import {stonegateChunkMesh} from './docs/stonegate-render.js';
@@ -87,9 +89,20 @@ function step(car,pose,dist,turn){
  return {pose:{x:next.x,z:next.z,heading:next.heading},contact,held};
 }
 
-test('runtime activation is gated; world and traffic do not import physics',()=>{
+test('runtime activation is gated; world has no physics import and NPC uses only the read-only lateral query',()=>{
  const read=f=>readFileSync(new URL('./docs/'+f,import.meta.url),'utf8');
- for(const f of ['world.js','traffic.js'])assert.ok(!read(f).includes('stonegate-physics'),f);
+ const historical=execFileSync('git',['show','6e7ba24ccde4a45f84ff8609387e7bb435a5adfd:docs/traffic.js']);
+ assert.equal(createHash('sha256').update(historical).digest('hex'),'96bfe9348f2b5e3829ca10b32486ef643b524a3442113fd37de9051859540004');
+ assert.ok(!historical.toString('utf8').includes('stonegate-physics'),'historical V160 NPC had no player physics import');
+ assert.ok(!read('world.js').includes('stonegate-physics'),'world.js still independent');
+ const traffic=read('traffic.js');
+ const query="import {stonegateLateral as stonegatePlayerLateral} from './stonegate-physics.js';";
+ assert.equal(traffic.split(query).length,2,'exact one read-only query import');
+ assert.ok(!traffic.replace(query,'').includes('stonegate-physics'),'no other direct player physics imports');
+ assert.ok(!read('stonegate-traffic.js').includes('stonegate-physics'),'NPC route math independent of player resolver');
+ assert.match(traffic,/const side=stonegatePlayerLateral\(p\.x,p\.z\),gap=/);
+ assert.equal((traffic.match(/\bstonegatePlayerLateral\b/g)||[]).length,2,'alias used only for NPC sensing');
+ assert.match(read('stonegate-physics.js'),/export function stonegateLateral\(px,pz\)\{return stonegateSolver\.lateral\(px,pz\);\}/);
  assert.match(read('driving.js'),/sim\.stonegateEnabled===true&&inStonegateWindow\(z\)/);
  assert.match(read('main.js'),/if\(!fallback\)world\.stonegatePreview=sim\.stonegateEnabled;/);
 });

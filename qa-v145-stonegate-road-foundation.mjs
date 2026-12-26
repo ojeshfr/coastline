@@ -2,6 +2,9 @@
 // Run with: node qa-v145-stonegate-road-foundation.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { stonegateTrafficEnabled } from './docs/stonegate-traffic.js';
 import { roadX, roadY, roadSlope, roadGrade } from './docs/road.js';
 import * as R from './docs/stonegate-route.js';
 import * as G from './docs/stonegate-render.js';
@@ -23,11 +26,24 @@ const world = read('./docs/world.js');
 // A149 can import private rendering, but only exact true enables preview.
 assert.match(world, /const sg=w\.stonegatePreview===true,bypass=sg&&isStonegateChunk\(id\);/, 'world preview must be explicit opt-in');
 assert.doesNotMatch(world, /\b(?:this|w)\.stonegatePreview\s*=(?!=)/, 'world must not enable its own preview');
-assert.doesNotMatch(read('./docs/traffic.js'), /stonegate/i, 'Stonegate AI remains disabled');
+// V166 adds only an explicitly enabled, northbound existing-actor pilot.
+const priorTraffic = execFileSync('git', ['show', '6e7ba24ccde4a45f84ff8609387e7bb435a5adfd:docs/traffic.js']);
+assert.equal(createHash('sha256').update(priorTraffic).digest('hex'), '96bfe9348f2b5e3829ca10b32486ef643b524a3442113fd37de9051859540004');
+assert.doesNotMatch(priorTraffic.toString('utf8'), /stonegate/i, 'historical V160 had no Stonegate AI');
+const traffic = read('./docs/traffic.js');
+assert.match(traffic, /const stonegateOn=stonegateTrafficEnabled\(player\);\s*if\(stonegateOn&&dt>0\)this\._assignStonegate\(this\._wetness\);/);
+assert.equal((traffic.match(/\b_assignStonegate\s*\(/g)||[]).length, 2, 'only guarded call plus definition');
+for (const stonegateEnabled of [undefined,null,false,0,1,'true',true]) {
+  for (const freeRoam of [undefined,null,false,0,1,'true',true]) {
+    assert.equal(stonegateTrafficEnabled({stonegateEnabled,freeRoam}), stonegateEnabled===true&&freeRoam===true);
+  }
+}
+assert.equal(stonegateTrafficEnabled(undefined),false);
+assert.match(read('./docs/main.js'), /traffic\.update\(sim,dt,driveSurface,true\)/);
 assert.match(read('./docs/driving.js'), /const stonegate=!town&&!ridge&&sim\.stonegateEnabled===true&&inStonegateWindow\(z\)/, 'physics requires exact true and isolated window');
 assert.match(read('./docs/main.js'), /sim\.stonegateEnabled=!fallback;/, 'WebGL host gate');
 assert.match(read('./docs/main.js'), /if\(!fallback\)world\.stonegatePreview=sim\.stonegateEnabled;/, 'geometry follows the same gate');
-for (const name of ['stonegate-route.js', 'stonegate-render.js', 'stonegate-terrain.js', 'stonegate-physics.js']) {
+for (const name of ['stonegate-route.js', 'stonegate-render.js', 'stonegate-terrain.js', 'stonegate-physics.js', 'stonegate-traffic.js']) {
   assert.doesNotMatch(read('./docs/' + name), /\b(?:fetch|XMLHttpRequest|loadAsync)\s*\(/, name + ' must not request assets');
 }
 assert.ok(world.includes('this.i.push(a,b,d,b,c,d)'), 'Batch.q diagonal changed');
