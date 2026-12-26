@@ -42,11 +42,20 @@ def mesh_category(name,mat,ancestor):
 # Positions, normals, and UV charts form the clustering key; preserve hard
 # normal/UV boundaries and collapse only within an individual source primitive.
 def compact(pos,normal,uv,faces,cell):
- feat=np.column_stack((np.rint(pos/cell),np.rint(normal/.95),np.rint(uv/.12))).astype(np.int32)
+ # Preserve uninterrupted exterior skins; cross-surface clustering can expose
+ # jagged inner trim through the visible body.
+ if cell<=0:return pos,normal,uv,faces.astype(np.uint32)
+ pkey=np.rint(pos/cell).astype(np.int32)
+ feat=np.column_stack((pkey,np.rint(normal/.95),np.rint(uv/.12))).astype(np.int32)
  _,inv=np.unique(feat,axis=0,return_inverse=True)
  n=int(inv.max())+1; cnt=np.bincount(inv,minlength=n)
  def avg(array):return np.column_stack([np.bincount(inv,weights=array[:,j],minlength=n)/cnt for j in range(array.shape[1])]).astype(np.float32)
  p,norm,u=avg(pos),avg(normal),avg(uv)
+ # UV/normal chart vertices in one spatial cluster must share the same
+ # position, otherwise chart boundaries crack during reduction.
+ _,pinv=np.unique(pkey,axis=0,return_inverse=True)
+ pcnt=np.bincount(pinv); pc=np.column_stack([np.bincount(pinv,weights=pos[:,j])/pcnt for j in range(3)])
+ _,first=np.unique(inv,return_index=True);p=pc[pinv[first]].astype(np.float32)
  norm/=np.maximum(1e-8,np.linalg.norm(norm,axis=1,keepdims=True))
  f=inv[faces]; ok=(f[:,0]!=f[:,1])&(f[:,1]!=f[:,2])&(f[:,0]!=f[:,2]); f=f[ok]
  # Remove duplicated triangles with matching winding-independent vertices and unused vertices.
@@ -70,7 +79,7 @@ for i,node in enumerate(src['nodes']):
   mat=src['materials'][pr['material']]['name']; role=mesh_category(node['name'],mat,group)
   if role is None:continue
   p=accessor(pr['attributes']['POSITION'])+offset;n=accessor(pr['attributes']['NORMAL']);uv=accessor(pr['attributes']['TEXCOORD_0']) if 'TEXCOORD_0' in pr['attributes'] else np.zeros((len(p),2),dtype=np.float32);f=accessor(pr['indices']).reshape((-1,3))
-  cell={'plate':.012,'paint':.072,'glass':.060,'trim':.108,'metal':.075,'tail':.027,'headlight':.038,'lampCover':.048,'amber':.033,'tyre':.070,'wheelMetal':.084,'wheelDark':.085}[role]
+  cell={'plate':.012,'paint':0,'glass':0,'trim':.085,'metal':.060,'tail':.027,'headlight':.038,'lampCover':.048,'amber':.033,'tyre':.045,'wheelMetal':.060,'wheelDark':.085}[role]
   parts[group,role].append(compact(p,n,uv,f,cell))
 
 out={'asset':{'version':'2.0','generator':'Coastline compact derivative generator'},'scene':0,'scenes':[{'nodes':[0]}], 'nodes':[{'name':'PorscheCompact','children':[]}], 'meshes':[], 'materials':[], 'accessors':[], 'bufferViews':[], 'buffers':[], 'images':[], 'textures':[], 'samplers':[{'magFilter':9729,'minFilter':9987,'wrapS':10497,'wrapT':10497}]}
@@ -82,7 +91,8 @@ def view(data,target=None):
  blob.extend(data);out['bufferViews'].append(bv);return len(out['bufferViews'])-1
 
 def attr(data,kind):
- data=np.asarray(data,dtype='<f4' if kind!='SCALAR' else '<u4'); typ=5126 if kind!='SCALAR' else 5125
+ typ=5126 if kind!='SCALAR' else (5123 if int(np.max(data))<=65535 else 5125)
+ data=np.asarray(data,dtype={5126:'<f4',5123:'<u2',5125:'<u4'}[typ])
  a={'bufferView':view(data.tobytes(),34962 if typ==5126 else 34963),'byteOffset':0,'componentType':typ,'count':len(data),'type':kind}
  if kind=='VEC3':a['min']=data.min(axis=0).tolist();a['max']=data.max(axis=0).tolist()
  if kind=='SCALAR':a['min']=[int(data.min())];a['max']=[int(data.max())]

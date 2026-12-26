@@ -5,7 +5,7 @@
 import * as THREE from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {PORSCHE_PREVIEW_ASSET,disposeRejectedPorscheScene} from './porsche-preview.js';
-export const PORSCHE_COMPACT_ASSET=Object.freeze({key:'porsche-911-compact',file:'porsche-992-compact.glb',bytes:2004300,hash:'bf4ab8fcca2c2fa024370cc217329178b2ede1194756e9b24a1fac34fa8ec271',triangles:40157,meshes:21,images:2,materials:12});
+export const PORSCHE_COMPACT_ASSET=Object.freeze({key:'porsche-911-compact',file:'porsche-992-compact.glb',bytes:2787144,hash:'dc31c9e37fbc63c2543f69ccc2f53609a9c8ed5086d0d31b313da06586e26cc1',triangles:74059,meshes:21,images:2,materials:12});
 const wheelNames=PORSCHE_PREVIEW_ASSET.wheelNames,loader=new GLTFLoader();
 let cached=null,failed=false;
 const fail=()=>{throw new Error('Compact 911 asset validation failed');};
