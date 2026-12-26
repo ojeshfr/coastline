@@ -806,7 +806,8 @@ function addCratesProp(b, x, y, z, angle, box, tint) {
 }
 
 // Ground-level cafe bistro table, two chairs & optional striped sun umbrella.
-function addCafeSetProp(b, x, y, z, angle, withUmbrella, colA, colB, box, tint, mult) {
+function addCafeSetProp(b, x, y, z, angle, withUmbrella, colA, colB, box, tint, mult, onFurnitureRange = null) {
+  const furnitureStart = b.i.length;
   const iron = tint(0x363d3b);
   const topCol = tint(0xe6decb);
   const wood = tint(0x7f5b3f);
@@ -824,6 +825,7 @@ function addCafeSetProp(b, x, y, z, angle, withUmbrella, colA, colB, box, tint, 
     const [bx, bz] = p(0, sgn * 0.78);
     box(b, bx, y + 0.68, bz, 0.42, 0.40, 0.06, mult(wood, 0.88), angle);
   }
+  if (onFurnitureRange) onFurnitureRange(furnitureStart, b.i.length - furnitureStart);
   if (withUmbrella) {
     box(b, x, y + 1.56, z, 0.07, 1.62, 0.07, iron, angle);
     const apex = [x, y + 2.50, z];
@@ -856,7 +858,7 @@ function addBollardProp(b, x, y, z, angle, box, tint) {
   box(b, x, y + 0.71, z, 0.26, 0.08, 0.26, cap, angle);
 }
 
-function addBranchFurniture(tile, furniture, {box,tint,mult}) {
+function addBranchFurniture(tile, furniture, {box,tint,mult}, townPropHook = null) {
   const b=tile.prop, metal=tint(0x3d4743), wood=tint(0x80654b);
   const stone=tint(0xada792), terracotta=tint(0x947053), lens=tint(0xe7d6ad);
   for (const f of furniture) {
@@ -878,7 +880,13 @@ function addBranchFurniture(tile, furniture, {box,tint,mult}) {
       for(let k=0;k<3;k++)box(b,x+nx*(k-1)*.14,y+.49,z+nz*(k-1)*.14,.13,.065,1.62,wood,angle);
       for(let k=0;k<3;k++)box(b,x+side*nx*.22,y+.65+k*.12,z+side*nz*.22,.07,.10,1.62,mult(wood,.86),angle);
     } else if(f.kind==='planter') {
-      addPlanterProp(b,x,y,z,angle,box,tint,true);
+      if (townPropHook?.wantBranchPlanter()) {
+        const start = b.i.length;
+        addPlanterProp(b,x,y,z,angle,box,tint,true);
+        townPropHook.record('plant', 'branch', start, b.i.length - start, x, y, z, angle);
+      } else {
+        addPlanterProp(b,x,y,z,angle,box,tint,true);
+      }
     } else if(f.kind==='crates') {
       addCratesProp(b,x,y,z,angle,box,tint);
     } else {
@@ -1035,16 +1043,25 @@ export function planTownStreetLife(id, plan, branchFurniture = [], { roadX, road
   return items;
 }
 
-function addTownStreetLife(b, items, { box, tint, mult }) {
+function addTownStreetLife(b, items, { box, tint, mult }, townPropHook = null) {
   const metal = tint(0x3a4240);
   const wood = tint(0x826347);
   for (const it of items) {
     const { x, y, z, angle } = it;
     if (it.kind === 'cafe-set') {
       const bottom=it.foundationMin-.08;box(b,x,(bottom+y)/2,z,.96,y-bottom,1.82,tint(0xb0a48e),angle,true);
-      addCafeSetProp(b, x, y, z, angle, it.withUmbrella, tint(it.colA), tint(it.colB), box, tint, mult);
+      const onRange = townPropHook?.wantLifeCafe()
+        ? (start, count) => townPropHook.record('cafe', 'life', start, count, x, y, z, angle)
+        : null;
+      addCafeSetProp(b, x, y, z, angle, it.withUmbrella, tint(it.colA), tint(it.colB), box, tint, mult, onRange);
     } else if (it.kind === 'planter') {
-      addPlanterProp(b, x, y, z, angle, box, tint, it.hasBlossom);
+      if (townPropHook?.wantLifePlanter()) {
+        const start = b.i.length;
+        addPlanterProp(b, x, y, z, angle, box, tint, it.hasBlossom);
+        townPropHook.record('plant', 'life', start, b.i.length - start, x, y, z, angle);
+      } else {
+        addPlanterProp(b, x, y, z, angle, box, tint, it.hasBlossom);
+      }
     } else if (it.kind === 'crates') {
       addCratesProp(b, x, y, z, angle, box, tint);
     } else if (it.kind === 'menu') {
@@ -1103,8 +1120,37 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     }
   }
 
-  if (!mobile) addBranchFurniture(tile, branchFurniture, { box, tint, mult });
-  if (!mobile) addTownStreetLife(b, streetLife, { box, tint, mult });
+  const townPropRanges = [];
+  const townPropPlacements = [];
+  let branchPlanterCount = 0;
+  let lifePlanterCount = 0;
+  let cafePropCount = 0;
+  const townPropHook = mobile ? null : {
+    wantBranchPlanter: () => id === TOWN_BRANCH_CHUNK_ID && branchPlanterCount < 1,
+    wantLifePlanter: () => (branchPlanterCount + lifePlanterCount) < 2,
+    wantLifeCafe: () => cafePropCount < 2,
+    record: (kind, source, start, count, x, y, z, angle) => {
+      if (count <= 0 || start < 0 || start % 3 !== 0 || count % 3 !== 0) return;
+      if (kind === 'plant') {
+        const idx = branchPlanterCount + lifePlanterCount;
+        const scale = 0.70 + 0.04 * h2(id, idx, 7101);
+        if (source === 'branch') branchPlanterCount++;
+        else lifePlanterCount++;
+        townPropRanges.push({ start, count });
+        townPropPlacements.push({ kind: 'plant', source, x, y, z, angle, scale });
+      } else if (kind === 'cafe') {
+        const scale = 0.90 + 0.05 * h2(id, cafePropCount, 7201);
+        cafePropCount++;
+        townPropRanges.push({ start, count });
+        townPropPlacements.push({ kind: 'cafe', source, x, y, z, angle, scale });
+      }
+    }
+  };
+  if (!mobile) addBranchFurniture(tile, branchFurniture, { box, tint, mult }, townPropHook);
+  if (!mobile) addTownStreetLife(b, streetLife, { box, tint, mult }, townPropHook);
+  if (!mobile && townPropPlacements.length) {
+    tile.townPropCandidate = { id, ranges: townPropRanges, placements: townPropPlacements };
+  }
   const doorstepAccess = mobile ? [] : planTownDoorstepAccess(id, plan, branchFurniture, streetLife, { roadX, roadSlope, surface, h2 });
   if (!mobile) addDoorstepAccess(b, doorstepAccess, { box, tint, mult });
   const streetLifeCounts = {};
@@ -1124,6 +1170,8 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     branchFurniture,
     streetLife,
     streetLifeCounts,
+    photorealPropCount: townPropPlacements.length,
+    photorealPlacements: townPropPlacements,
     doorstepAccess,
     doorstepAccessCount: doorstepAccess.length,
     doorstepAccessCounts,

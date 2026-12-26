@@ -1,0 +1,386 @@
+[
+  {
+    "slug": "potted_plant_01",
+    "license": "CC0",
+    "license_url": "https://polyhaven.com/license",
+    "authors": {
+      "Rico Cilliers": "All"
+    },
+    "files": [
+      {
+        "path": "potted_plant_01_1k.gltf",
+        "bytes": 7969,
+        "md5": "199e9e3d68f5447142db4066d60ae3f0",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/potted_plant_01/potted_plant_01_1k.gltf"
+      },
+      {
+        "path": "textures/potted_plant_01_pot_rough_1k.jpg",
+        "bytes": 173192,
+        "md5": "8f2e400f94843a9239229bfe99d16688",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_01/potted_plant_01_pot_rough_1k.jpg"
+      },
+      {
+        "path": "textures/potted_plant_01_leaves_nor_gl_1k.jpg",
+        "bytes": 177105,
+        "md5": "0a7ea996bb2a4e9e19a5299a5b654406",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_01/potted_plant_01_leaves_nor_gl_1k.jpg"
+      },
+      {
+        "path": "textures/potted_plant_01_pot_diff_1k.jpg",
+        "bytes": 204900,
+        "md5": "67114dcd68232a6da88c627e144e65c4",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_01/potted_plant_01_pot_diff_1k.jpg"
+      },
+      {
+        "path": "potted_plant_01.bin",
+        "bytes": 5345188,
+        "md5": "18377bd8d99b20a8d5fc5cf03cbf94b2",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/potted_plant_01/potted_plant_01.bin"
+      },
+      {
+        "path": "textures/potted_plant_01_leaves_rough_1k.jpg",
+        "bytes": 91706,
+        "md5": "6251bfd59ced0360c16d9c286adbb131",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_01/potted_plant_01_leaves_rough_1k.jpg"
+      },
+      {
+        "path": "textures/potted_plant_01_pot_nor_gl_1k.jpg",
+        "bytes": 200349,
+        "md5": "7388c8cba421175fd70969df077988a1",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_01/potted_plant_01_pot_nor_gl_1k.jpg"
+      },
+      {
+        "path": "textures/potted_plant_01_leaves_diff_1k.jpg",
+        "bytes": 124730,
+        "md5": "8cbaaa24c18c61be4201c473773dbffc",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_01/potted_plant_01_leaves_diff_1k.jpg"
+      }
+    ],
+    "metrics": {
+      "source_triangles": 176226,
+      "source_meshes": {
+        "potted_plant_01_stem": 7008,
+        "potted_plant_01_pebbles": 56878,
+        "potted_plant_01_pot": 5440,
+        "potted_plant_01_leaves": 106900
+      },
+      "optimized_triangles": 4155,
+      "optimized_meshes": {
+        "potted_plant_01_stem": 349,
+        "potted_plant_01_pebbles": 506,
+        "potted_plant_01_pot": 500,
+        "potted_plant_01_leaves": 2800
+      },
+      "xyz_blender_source_bounds": [
+        [
+          -0.29369357228279114,
+          -0.3167824149131775,
+          1.3441336932373815e-10
+        ],
+        [
+          0.29369357228279114,
+          0.3167824149131775,
+          1.3501639366149902
+        ]
+      ],
+      "xyz_blender_optimized_bounds": [
+        [
+          -0.29369357228279114,
+          -0.3167824149131775,
+          0.013976065441966057
+        ],
+        [
+          0.2936936020851135,
+          0.3167824149131775,
+          1.3501639366149902
+        ]
+      ],
+      "dimensions_m": [
+        0.5873871743679047,
+        0.633564829826355,
+        1.3361878711730242
+      ],
+      "glb_bytes": 630396,
+      "materials": [
+        "potted_plant_01_leaves",
+        "potted_plant_01_pot"
+      ],
+      "textures": [
+        {
+          "name": "potted_plant_01_pot_nor_gl_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 93257
+        },
+        {
+          "name": "potted_plant_01_pot_diff_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 83597
+        },
+        {
+          "name": "potted_plant_01_pot_rough_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 63871
+        },
+        {
+          "name": "potted_plant_01_leaves_nor_gl_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 92313
+        },
+        {
+          "name": "potted_plant_01_leaves_diff_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 64365
+        },
+        {
+          "name": "potted_plant_01_leaves_rough_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 38408
+        }
+      ],
+      "final_grounding_scale": [
+        0.999999949262899,
+        1.0104596558680654,
+        1.0
+      ],
+      "final_grounding_translation": [
+        -1.4901160416691539e-08,
+        -0.014122250276878584,
+        0.0
+      ],
+      "final_bounds_blender_xyz": [
+        [
+          -0.29369354248046875,
+          -0.3167824149131775,
+          8.731149137020111e-11
+        ],
+        [
+          0.29369357228279114,
+          0.3167824149131775,
+          1.3501638174057007
+        ]
+      ],
+      "final_dimensions_blender_xyz": [
+        0.5873871147632599,
+        0.633564829826355,
+        1.3501638173183892
+      ],
+      "final_triangles": 4155
+    },
+    "optimized_sha256": "6102ea3c654509393766f6eac155212775963651d317c637d1888104aebe59a5"
+  },
+  {
+    "slug": "outdoor_table_chair_set_01",
+    "license": "CC0",
+    "license_url": "https://polyhaven.com/license",
+    "authors": {
+      "James Ray Cock": "All"
+    },
+    "files": [
+      {
+        "path": "outdoor_table_chair_set_01_1k.gltf",
+        "bytes": 6826,
+        "md5": "e5f81fc86b52135f5a5897a51b859b07",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf"
+      },
+      {
+        "path": "textures/outdoor_table_chair_set_01_table_nor_gl_1k.jpg",
+        "bytes": 43095,
+        "md5": "d284647b39e4ecda93b3ea85f40dc2d7",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/outdoor_table_chair_set_01/outdoor_table_chair_set_01_table_nor_gl_1k.jpg"
+      },
+      {
+        "path": "textures/outdoor_table_chair_set_01_chair_arm_1k.jpg",
+        "bytes": 179920,
+        "md5": "52352847c3ce824803a9d500eec5614d",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/outdoor_table_chair_set_01/outdoor_table_chair_set_01_chair_arm_1k.jpg"
+      },
+      {
+        "path": "textures/outdoor_table_chair_set_01_table_arm_1k.jpg",
+        "bytes": 201642,
+        "md5": "cf5aa95ce8b83991eaf5048eacea0611",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/outdoor_table_chair_set_01/outdoor_table_chair_set_01_table_arm_1k.jpg"
+      },
+      {
+        "path": "textures/outdoor_table_chair_set_01_table_diff_1k.jpg",
+        "bytes": 151897,
+        "md5": "afd8871dffcad88170a27b5fce6e3c7d",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/outdoor_table_chair_set_01/outdoor_table_chair_set_01_table_diff_1k.jpg"
+      },
+      {
+        "path": "outdoor_table_chair_set_01.bin",
+        "bytes": 456856,
+        "md5": "8596ca40855bc417ac5248a54bd85990",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/outdoor_table_chair_set_01/outdoor_table_chair_set_01.bin"
+      },
+      {
+        "path": "textures/outdoor_table_chair_set_01_chair_nor_gl_1k.jpg",
+        "bytes": 46772,
+        "md5": "ac08f5c3335c94e1dca986383265c23a",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/outdoor_table_chair_set_01/outdoor_table_chair_set_01_chair_nor_gl_1k.jpg"
+      },
+      {
+        "path": "textures/outdoor_table_chair_set_01_chair_diff_1k.jpg",
+        "bytes": 155372,
+        "md5": "cb6d4004ad957a6b89aabe4c8dddd6fd",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/outdoor_table_chair_set_01/outdoor_table_chair_set_01_chair_diff_1k.jpg"
+      }
+    ],
+    "metrics": {
+      "source_triangles": 9828,
+      "source_meshes": {
+        "outdoor_table_chair_set_01_chair_01": 3752,
+        "outdoor_table_chair_set_01_table": 2324,
+        "outdoor_table_chair_set_01_chair_02": 3752
+      },
+      "optimized_triangles": 4900,
+      "optimized_meshes": {
+        "outdoor_table_chair_set_01_chair_01": 1800,
+        "outdoor_table_chair_set_01_table": 1300,
+        "outdoor_table_chair_set_01_chair_02": 1800
+      },
+      "xyz_blender_source_bounds": [
+        [
+          -0.38800230622291565,
+          -0.9155236482620239,
+          0.0
+        ],
+        [
+          0.38800233602523804,
+          0.9155236482620239,
+          0.8585816025733948
+        ]
+      ],
+      "xyz_blender_optimized_bounds": [
+        [
+          -0.3879847824573517,
+          -0.9155293703079224,
+          0.0
+        ],
+        [
+          0.38799747824668884,
+          0.9155367612838745,
+          0.8585816025733948
+        ]
+      ],
+      "dimensions_m": [
+        0.7759822607040405,
+        1.8310661315917969,
+        0.8585816025733948
+      ],
+      "glb_bytes": 675832,
+      "materials": [
+        "outdoor_table_chair_set_01_chair",
+        "outdoor_table_chair_set_01_table"
+      ],
+      "textures": [
+        {
+          "name": "outdoor_table_chair_set_01_chair_nor_gl_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 19113
+        },
+        {
+          "name": "outdoor_table_chair_set_01_chair_diff_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 73232
+        },
+        {
+          "name": "outdoor_table_chair_set_01_chair_arm_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 99879
+        },
+        {
+          "name": "outdoor_table_chair_set_01_table_nor_gl_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 18609
+        },
+        {
+          "name": "outdoor_table_chair_set_01_table_diff_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 67632
+        },
+        {
+          "name": "outdoor_table_chair_set_01_table_arm_1k",
+          "size": [
+            512,
+            512
+          ],
+          "mime": "image/jpeg",
+          "bytes": 105164
+        }
+      ],
+      "final_grounding_scale": [
+        1.0000288428553674,
+        1.0,
+        0.9999897136059567
+      ],
+      "final_grounding_translation": [
+        -6.333176598816159e-06,
+        0.0,
+        3.695449962926034e-06
+      ],
+      "final_bounds_blender_xyz": [
+        [
+          -0.38800227642059326,
+          -0.9155236482620239,
+          0.0
+        ],
+        [
+          0.38800233602523804,
+          0.9155235886573792,
+          0.8585816025733948
+        ]
+      ],
+      "final_dimensions_blender_xyz": [
+        0.7760046124458313,
+        1.831047236919403,
+        0.8585816025733948
+      ],
+      "final_triangles": 4900
+    },
+    "optimized_sha256": "b06b7cc600ad9b2b34bf9a6b49ce4ee3b5da560c293f63a25642dfee6b4a2de8"
+  }
+]
