@@ -95,7 +95,8 @@ for (const jn of [SPUR_SOUTH_JUNCTION, SPUR_NORTH_JUNCTION]) {
   assert.equal(jn.aiEnabled, false);
 }
 for (let id = -50; id <= 10; id++) assert.equal(isSpurChunk(id), id === -24);
-assert.ok(SPUR_HIGH_SEGMENTS <= 42 && SPUR_LOW_SEGMENTS <= 14, 'segment caps respected');
+assert.equal(SPUR_HIGH_SEGMENTS,60,'2m sections for road/physics agreement');
+assert.equal(SPUR_LOW_SEGMENTS,SPUR_HIGH_SEGMENTS,'same physical roadway in both tiers');
 
 // 2. Analytic endpoint, tangent, normal, grade, metric & derivative accuracy.
 for (const epZ of [SPUR_Z_START, SPUR_Z_END]) {

@@ -45,9 +45,9 @@ export const SPUR_UV_U0 = 0.08;
 export const SPUR_UV_U1 = 0.22;
 
 // Length-proportional sampling counts over the 120 m span (4 m High / 12 m Low),
-// matching first-branch density while staying strictly below 42 / 14 upper caps.
-export const SPUR_HIGH_SEGMENTS = 30; // 4 m per segment (<= 42)
-export const SPUR_LOW_SEGMENTS = 10;  // 12 m per segment (<= 14)
+// Same 2 m tessellation in both tiers: identical pavement for swept-body physics.
+export const SPUR_HIGH_SEGMENTS = 60; // 2 m per segment
+export const SPUR_LOW_SEGMENTS = 60;  // same exact drivable surface; Low omits curb geometry
 
 const CURB_CLEARANCE_OFFSET = C1_HALF_WIDTH + 0.65; // 8.15 m
 const CURB_WIDTH = 0.28;
@@ -179,6 +179,38 @@ function clipEdgeToC1(lx, lz, rx, rz, roadXFn) {
   }
   const t = hi;
   return { x: mix(lx, rx, t), z: mix(lz, rz, t), t, clipped: true };
+}
+
+// The exact same projected triangle stations used by the rendered asphalt.
+// Cache only the 120 small triangles; the analytic solver can reject a small
+// clipping wedge near a merge instead of allowing a tyre onto bare terrain.
+const SPUR_PAVED_TRIANGLES = (() => {
+  const rows=[];
+  for(let j=0;j<=SPUR_HIGH_SEGMENTS;j++){
+    const s=sampleSpurAtZ(SPUR_Z_END+SPUR_SPAN_Z*j/SPUR_HIGH_SEGMENTS);
+    const h=s.asphaltHalfWidth,lx=s.x-s.normalX*h,lz=s.z-s.normalZ*h,rx=s.x+s.normalX*h,rz=s.z+s.normalZ*h;
+    const l=clipEdgeToC1(lx,lz,rx,rz,roadX);
+    rows.push([[l.x,l.z],[rx,rz]]);
+  }
+  const result=[];
+  for(let j=1;j<rows.length;j++){
+    const [a,d]=rows[j-1], [b,c]=rows[j];
+    for(const [u,v,w] of [[a,b,c],[a,c,d]])result.push({u,v,w,minZ:Math.min(u[1],v[1],w[1]),maxZ:Math.max(u[1],v[1],w[1])});
+  }
+  return result;
+})();
+export function renderedSpurPavementContains(x,z){
+  // The tiny C1 trim seam is not a collision barrier at the connected merge.
+  if(Math.abs(x-roadX(z))<=C1_HALF_WIDTH+0.025)return true;
+  for(const {u:a,v:b,w:c,minZ,maxZ} of SPUR_PAVED_TRIANGLES){
+    if(z<minZ-0.001||z>maxZ+0.001)continue;
+    const d=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);
+    if(Math.abs(d)<1e-10)continue;
+    const s=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(z-c[1]))/d;
+    const t=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(z-c[1]))/d;
+    if(s>=-0.0001&&t>=-0.0001&&s+t<=1.0001)return true;
+  }
+  return false;
 }
 
 // Append spur asphalt to existing tile.road (zero new draw calls/textures) and

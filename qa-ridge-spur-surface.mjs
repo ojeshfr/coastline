@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from './docs/vendor/three.module.js';
 import { roadX, roadY } from './docs/road.js';
+import {renderedSpurPavementContains} from './docs/ridge-spur-render.js';
 import { sampleSpurAtZ, SPUR_Z_START, SPUR_Z_END, SPUR_SPAN_Z } from './docs/ridge-spur-route.js';
 
 const url = new URL('./docs/world.js', import.meta.url);
@@ -66,6 +67,44 @@ for (const quality of ['high', 'low']) {
   assert.ok(maxOver <= 0.03, `${quality}: rendered ground ${maxOver.toFixed(3)} m over road`);
   assert.ok(maxGap <= 0.15, `${quality}: gap under road ${maxGap.toFixed(3)} m`);
 
+  // The collision predicate is checked against retained Float32 triangles,
+  // not the analytic centre line. A 4 cm tolerance covers the tiny C1 seam
+  // and normal Float32 snap; outside that the point must be in real asphalt.
+  const allTriangles=[];
+  for(let i=0;i<idx.count;i+=3){
+    const j=idx.getX(i),k=idx.getX(i+1),l=idx.getX(i+2);
+    allTriangles.push([pos.getX(j),pos.getZ(j),pos.getX(k),pos.getZ(k),pos.getX(l),pos.getZ(l)]);
+  }
+  function meshDistance(x,z){
+    let closest=Infinity;
+    for(const [ax,az,bx,bz,cx,cz] of allTriangles){
+      if(z<Math.min(az,bz,cz)-1||z>Math.max(az,bz,cz)+1)continue;
+      const d=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz);
+      if(Math.abs(d)>1e-10){
+        const u=((bz-cz)*(x-cx)+(cx-bx)*(z-cz))/d,v=((cz-az)*(x-cx)+(ax-cx)*(z-cz))/d;
+        if(u>=-1e-4&&v>=-1e-4&&u+v<=1.0001)return 0;
+      }
+      for(const [u,v,w,t] of [[ax,az,bx,bz],[bx,bz,cx,cz],[cx,cz,ax,az]]){
+        const n=(w-u)**2+(t-v)**2;
+        const k=n>0?Math.max(0,Math.min(1,((x-u)*(w-u)+(z-v)*(t-v))/n)):0;
+        closest=Math.min(closest,Math.hypot(x-u-k*(w-u),z-v-k*(t-v)));
+      }
+    }
+    return closest;
+  }
+  let pavementChecks=0, maxEdgeError=0;
+  for(let z=SPUR_Z_END;z<=SPUR_Z_START;z+=.25){
+    const sec=sampleSpurAtZ(z);
+    for(let k=-16;k<=16;k++){
+      const d=k/16*(sec.asphaltHalfWidth-.12),x=sec.x+sec.normalX*d,zz=sec.z+sec.normalZ*d;
+      if(k===0)assert.ok(renderedSpurPavementContains(x,zz),'centreline connects continuously');
+      if(x-roadX(zz)<=7.46||!renderedSpurPavementContains(x,zz))continue;
+      maxEdgeError=Math.max(maxEdgeError,meshDistance(x,zz));pavementChecks++;
+    }
+  }
+  assert.ok(pavementChecks>12500,'dense outside-C1 coverage');
+  assert.ok(maxEdgeError<.04,`${quality}: physics permits ${maxEdgeError.toFixed(4)} m beyond actual asphalt`);
+
   // C. Rows stay strictly ordered; seam rows are the original stations/heights.
   const p = probe.ground.p, stride = tile.terrainStride, rows = tile.terrainCount + 1;
   for (let j = 0; j < rows; j++) for (let n = 1; n < stride; n++) {
@@ -100,7 +139,7 @@ for (const quality of ['high', 'low']) {
   }
 
   assert.equal(tile.ridgeMarket.buildingCount, results.high?.buildings ?? tile.ridgeMarket.buildingCount, 'building parity');
-  results[quality] = { maxOver, maxGap, samples, buildings: tile.ridgeMarket.buildingCount };
+  results[quality] = { maxOver, maxGap, samples, pavementChecks, maxEdgeError, buildings: tile.ridgeMarket.buildingCount };
   tile.group.traverse(o => o.geometry?.dispose());
   for (const k of mats) host[k].dispose();
 }

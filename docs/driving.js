@@ -7,8 +7,9 @@ import {
  sampleFreeRoamSurface,sampleSurfaceHeightAtOffset,sampleGroundHeight,
  sampleGroundNormalAndSlope,checkOverlookObstacles,queryDrivability
 } from './offroad-surface.js';
-import {inTownWindow,onTownBranch,townMoveApplies,resolveTownMove,updateTownRoute,townNavRoute,townRouteTangent} from './town-branch-physics.js';
-export {townNavRoute};
+import {inTownWindow,onTownBranch,townMoveApplies,resolveTownMove,updateTownRoute,townNavRoute as baseTownNavRoute,townRouteTangent} from './town-branch-physics.js';
+import {inRidgeSpurWindow,onRidgeSpur,ridgeSpurMoveApplies,resolveRidgeSpurMove,updateRidgeSpurRoute,ridgeSpurNavActive,ridgeSpurRouteTangent,RIDGE_SPUR_DISPLAY} from './ridge-spur-physics.js';
+export function townNavRoute(sim){return ridgeSpurNavActive(sim)?RIDGE_SPUR_DISPLAY:baseTownNavRoute(sim);}
 export {FIRST_OVERLOOK_ZONE,OVERLOOK_OBSTACLES,OFFROAD_LIMITS,queryDrivability,sampleGroundHeight};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,k)=>a+(b-a)*k;
@@ -220,6 +221,7 @@ function recordSurface(sim,wetness,wet,scale,gravity,sideGravity,frontLoad,later
  * rightward velocity relative to the body, and rightward yaw respectively. */
 export function resetDriftState(sim){
  if(sim.freeRoam)clearFreeRoam(sim);
+ else if(sim.ridgeSpurRoute)delete sim.ridgeSpurRoute;
  sim.driftActive=false;sim.drifting=false;sim.spinRecovery=false;
  sim.velocityHeading=finite(sim.heading,Math.atan(roadSlope(finite(sim.z))));
  sim.slipAngle=0;sim.driftYawRate=0;sim.frontSlip=0;sim.rearSlip=0;
@@ -465,11 +467,13 @@ const FREE_LOCK=.54,RAIL_HALF=7.43,REVERSE_MAX=6,REVERSE_ACCEL=2.4,REVERSE_HOLD=
 /** Travel sense along the route: +1 = original direction (z falls), -1 = back.
  * The dead band around broadside prevents flicker during a turn. */
 export function routeDirection(sim,previous=1){
- const rel=Math.cos(finite(sim?.heading)-(sim?.townBranchRoute?townRouteTangent(sim):Math.atan(roadSlope(finite(sim?.z)))));
+ const tangent=ridgeSpurNavActive(sim)?ridgeSpurRouteTangent(sim):sim?.townBranchRoute?townRouteTangent(sim):Math.atan(roadSlope(finite(sim?.z)));
+ const rel=Math.cos(finite(sim?.heading)-tangent);
  return rel>.3?1:rel<-.3?-1:previous<0?-1:1;
 }
 function clearFreeRoam(sim){
  delete sim.townBranchRoute;
+ delete sim.ridgeSpurRoute;
  sim.freeRoam=false;sim.reversing=false;sim.reverseHold=0;sim.railContact=false;
  sim.offroad=false;sim.offroadZone=null;sim.surfaceType='asphalt';sim.terrainSlope=0;
  sim.surfaceGripFactor=1;sim.surfaceDragFactor=1;sim.obstacleContact=null;sim.offroadRejection=null;
@@ -513,9 +517,10 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  const ns=offroadSample&&off<-OFFROAD_LIMITS.roadEdge?sampleGroundNormalAndSlope(x,z):null;
  const localGrade=ns?ns.gz:grade,normal=ns?ns.ny:1/Math.hypot(1,grade);
  const wet=physical?wetGripFactor(speed,wetness):1;
- // Private, explicit opt-in only: the town street is ordinary asphalt.
+ // Private, explicit opt-in only: the town street and Ridge Market spur are ordinary asphalt.
  const town=sim.townBranchEnabled===true&&inTownWindow(z);
- const shoulder=offroadSample?offroadSample.grip:town&&onTownBranch(x,z)?1:1-.28*smooth((Math.abs(off)-5.9)/.72);
+ const ridge=!town&&sim.ridgeSpurEnabled===true&&inRidgeSpurWindow(z);
+ const shoulder=offroadSample?offroadSample.grip:(town&&onTownBranch(x,z))||(ridge&&onRidgeSpur(x,z))?1:1-.28*smooth((Math.abs(off)-5.9)/.72);
  const dragScale=offroadSample?offroadSample.rollingDrag:1;
  const scale=normal*shoulder;
  const travelHeading=heading+(dir<0?Math.PI:0),gravityOn=physical&&surface.gradeGravity===true;
@@ -533,16 +538,16 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  }else nextSpeed=speedCore(car,speed,gas,brake,h,wetness,scale*left,gravity,dragScale);
  const travel=(speed+nextSpeed)*.5*h,slide=.6*travel;
  let turn=-dir*yawRate*h,nextHeading=heading+turn,contact=false,railHit=false,obsHit=null,rejectReason=null;
- if(town){
+ if(town||ridge){
   const mid=heading+turn*.5,run=manualRun(z,dir*Math.cos(mid),travel);
   const move={x,z,heading,dx:-dir*Math.sin(mid)*run,dz:-dir*Math.cos(mid)*run,turn,halfW:profile.halfW,halfL:profile.halfL};
-  if(townMoveApplies(move)){
-   const r=resolveTownMove(move,travel,1.6*h*unit(nextSpeed/1.2));
+  if(town?townMoveApplies(move):ridgeSpurMoveApplies(move)){
+   const r=town?resolveTownMove(move,travel,1.6*h*unit(nextSpeed/1.2)):resolveRidgeSpurMove(move,travel,1.6*h*unit(nextSpeed/1.2));
    if(r.contact){
     const outward=speed*r.outward;
     nextSpeed=Math.max(0,nextSpeed-(.3+7*outward)*h);
     sim.shake=Math.max(sim.shake,.05+.10*smooth(outward/6));
-    sim.railContact=true;sim.offroadRejection='town-edge';
+    sim.railContact=true;sim.offroadRejection=town?'town-edge':'ridge-spur-edge';
    }
    sim.z=r.z;sim.x=r.x;sim.offset=r.x-roadX(r.z);sim.heading=wrap(r.heading);sim.speed=nextSpeed;
    sim.velocityHeading=wrap(sim.heading+(dir<0?Math.PI:0));
@@ -707,7 +712,7 @@ function stepFreeRoam(sim,car,input,dt,surface){
   sim.z=safeZ;sim.offset=safeOff;sim.x=roadX(safeZ)+safeOff;sim.heading=Math.atan(roadSlope(safeZ));
   sim.speed=0;sim.lateralSpeed=0;clearFreeRoam(sim);sim.freeRoam=true;sim.offroadRejection='recovery';
  }else sim.lateralSpeed=(sim.offset-old)/dt;
- updateTownRoute(sim);syncRoadPose(sim);
+ updateTownRoute(sim);updateRidgeSpurRoute(sim);syncRoadPose(sim);
 }
 
 /** Existing five arguments unchanged. Pass the existing weather state via
@@ -718,6 +723,7 @@ export function stepSteering(sim,car,input,dt,mode='assisted',surface){
  dt=clamp(finite(dt),0,MAX_STEP);if(dt===0){syncRoadPose(sim);return;}
  if(mode==='freeroam'){stepFreeRoam(sim,car,input,dt,surface);return;}
  if(sim.freeRoam)clearFreeRoam(sim);
+ else if(sim.ridgeSpurRoute)delete sim.ridgeSpurRoute;
  if(mode==='drift'||mode==='sport'){stepSport(sim,car,input,dt,surface);return;}
  if(sim.driftActive)resetDriftState(sim);
  const limit=maxFor(car),profile=profileFor(car),handling=clamp(finite(car?.handling,1),.5,1.5);
