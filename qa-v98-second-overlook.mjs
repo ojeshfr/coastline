@@ -95,7 +95,7 @@ test('zone metadata, tile kind and lookup', () => {
   });
   assert.equal(scenicKind(-15), 'overlook');
   assert.equal((SECOND_OVERLOOK_ZONE.tileId + .5) * 192, ZC);
-  assert.equal(OVERLOOK_ZONES.length, 2);
+  assert.equal(OVERLOOK_ZONES.length, 3);
   ok(Object.isFrozen(OVERLOOK_ZONES) && Object.isFrozen(SECOND_OVERLOOK_ZONE));
   assert.equal(overlookZoneAt(-96), FIRST_OVERLOOK_ZONE);
   for (const z of [-2840, ZC, -2728]) assert.equal(overlookZoneAt(z), SECOND_OVERLOOK_ZONE);
@@ -317,7 +317,7 @@ test('first pull-off values are unchanged', () => {
 });
 
 test('other periodic overlook repeats stay closed', () => {
-  for (const id of [-33, -19, 3, 17]) {
+  for (const id of [-33, -37, 3, 17]) {
     assert.equal(scenicKind(id), 'overlook', 'tile ' + id);
     const zc = (id + .5) * 192;
     for (const dz of [-40, 0, 40]) {

@@ -105,12 +105,31 @@ export const SECOND_OVERLOOK_ZONE = Object.freeze({
   side: 'seaward',
 });
 
-export const OVERLOOK_ZONES = Object.freeze([FIRST_OVERLOOK_ZONE, SECOND_OVERLOOK_ZONE]);
+// Third fixed pull-off (tile -19, ahead of coastal town -20), rendered by the
+// same world.js overlook(). Only these three tiles are open; other periodic
+// repeats of the scenic layout stay closed.
+export const THIRD_OVERLOOK_ZONE = Object.freeze({
+  id: 'overlook-3',
+  tileId: -19,
+  centerZ: -3552,
+  minZ: -3608,
+  maxZ: -3496,
+  fullWidthMinZ: -3574,
+  fullWidthMaxZ: -3530,
+  paveMinZ: -3606,
+  paveMaxZ: -3498,
+  roadEdge: 7.50,
+  apronInnerOffset: -8.05,
+  side: 'seaward',
+});
+
+export const OVERLOOK_ZONES = Object.freeze([FIRST_OVERLOOK_ZONE, SECOND_OVERLOOK_ZONE, THIRD_OVERLOOK_ZONE]);
 
 /** The open pull-off whose longitudinal span contains z, or null. No allocation. */
 export function overlookZoneAt(z) {
   if (z >= FIRST_OVERLOOK_ZONE.minZ && z <= FIRST_OVERLOOK_ZONE.maxZ) return FIRST_OVERLOOK_ZONE;
   if (z >= SECOND_OVERLOOK_ZONE.minZ && z <= SECOND_OVERLOOK_ZONE.maxZ) return SECOND_OVERLOOK_ZONE;
+  if (z >= THIRD_OVERLOOK_ZONE.minZ && z <= THIRD_OVERLOOK_ZONE.maxZ) return THIRD_OVERLOOK_ZONE;
   return null;
 }
 
@@ -153,11 +172,11 @@ export const OVERLOOK_OBSTACLES = Object.freeze([
 
 // world.js places each structure at a fixed world x, taken from roadX at its own
 // anchor z, so its road-relative o drifts along its length on a bend.
-// SECOND_OVERLOOK_OBSTACLES are the envelopes of that drift; collision itself
-// uses the exact world-x footprints in SECOND_OVERLOOK_PARTS. Anchors are relative
-// to the zone centre: pavilion 0, benches -17/+17, vista furniture +24.
-function secondZoneObstacle(base, anchor, baseMinO = base.minO, baseMaxO = base.maxO) {
-  const centre = SECOND_OVERLOOK_ZONE.centerZ, anchorX = roadX(centre + anchor);
+// SECOND_OVERLOOK_OBSTACLES / THIRD_OVERLOOK_OBSTACLES are the envelopes of that
+// drift; collision itself uses the exact world-x footprints in *_OVERLOOK_PARTS.
+// Anchors are relative to the zone centre: pavilion 0, benches -17/+17, vista +24.
+function fixedWorldZoneObstacle(zone, base, anchor, baseMinO = base.minO, baseMaxO = base.maxO) {
+  const centre = zone.centerZ, anchorX = roadX(centre + anchor);
   const minZ = centre + (base.minZ - ZC), maxZ = centre + (base.maxZ - ZC);
   let low = Infinity, high = -Infinity;
   for (let i = 0; i <= 16; i++) {
@@ -166,24 +185,29 @@ function secondZoneObstacle(base, anchor, baseMinO = base.minO, baseMaxO = base.
   }
   return Object.freeze({id: base.id, minO: baseMinO - high, maxO: baseMaxO - low, minZ, maxZ});
 }
-const SECOND_ANCHORS = [0, 0, -17, 17, 24, 24, 24];
-// The second step starts at -15.78. The actual telescope barrel extends
-// from -17.60005 to -16.84745; include a conservative centimetre-scale skin.
-const SECOND_MIN_O = OVERLOOK_OBSTACLES.map((b, i) => i === 1 ? -15.78 : i === 6 ? -17.61 : b.minO);
-const SECOND_MAX_O = OVERLOOK_OBSTACLES.map((b, i) => i === 6 ? -16.84 : b.maxO);
-export const SECOND_OVERLOOK_OBSTACLES = Object.freeze(OVERLOOK_OBSTACLES.map(
-  (b, i) => secondZoneObstacle(b, SECOND_ANCHORS[i], SECOND_MIN_O[i], SECOND_MAX_O[i])));
-
-function secondZonePart(id, anchor, minA, maxA, c0, c1) {
-  const centre = SECOND_OVERLOOK_ZONE.centerZ, x = roadX(centre + anchor);
+function fixedWorldZonePart(zone, id, anchor, minA, maxA, c0, c1) {
+  const centre = zone.centerZ, x = roadX(centre + anchor);
   return Object.freeze({id, x0: x + minA, x1: x + maxA, minZ: centre + c0, maxZ: centre + c1});
 }
-const SECOND_OVERLOOK_PARTS = Object.freeze([
-  ...OVERLOOK_OBSTACLES.map((b, i) => secondZonePart(
-    b.id, SECOND_ANCHORS[i], SECOND_MIN_O[i], SECOND_MAX_O[i], b.minZ - ZC, b.maxZ - ZC)),
-  // The middle woodBench (zc + 1) has its own anchor under the pavilion.
-  secondZonePart('pavilion', 1, -18.58, -18.10, -.03, 2.03),
-]);
+const FIXED_ANCHORS = [0, 0, -17, 17, 24, 24, 24];
+// The pavilion step starts at -15.78. The actual telescope barrel extends
+// from -17.60005 to -16.84745; include a conservative centimetre-scale skin.
+const FIXED_MIN_O = OVERLOOK_OBSTACLES.map((b, i) => i === 1 ? -15.78 : i === 6 ? -17.61 : b.minO);
+const FIXED_MAX_O = OVERLOOK_OBSTACLES.map((b, i) => i === 6 ? -16.84 : b.maxO);
+function buildFixedZoneParts(zone) {
+  return Object.freeze([
+    ...OVERLOOK_OBSTACLES.map((b, i) => fixedWorldZonePart(
+      zone, b.id, FIXED_ANCHORS[i], FIXED_MIN_O[i], FIXED_MAX_O[i], b.minZ - ZC, b.maxZ - ZC)),
+    // The middle woodBench (zc + 1) has its own anchor under the pavilion.
+    fixedWorldZonePart(zone, 'pavilion', 1, -18.58, -18.10, -.03, 2.03),
+  ]);
+}
+export const SECOND_OVERLOOK_OBSTACLES = Object.freeze(OVERLOOK_OBSTACLES.map(
+  (b, i) => fixedWorldZoneObstacle(SECOND_OVERLOOK_ZONE, b, FIXED_ANCHORS[i], FIXED_MIN_O[i], FIXED_MAX_O[i])));
+const SECOND_OVERLOOK_PARTS = buildFixedZoneParts(SECOND_OVERLOOK_ZONE);
+export const THIRD_OVERLOOK_OBSTACLES = Object.freeze(OVERLOOK_OBSTACLES.map(
+  (b, i) => fixedWorldZoneObstacle(THIRD_OVERLOOK_ZONE, b, FIXED_ANCHORS[i], FIXED_MIN_O[i], FIXED_MAX_O[i])));
+const THIRD_OVERLOOK_PARTS = buildFixedZoneParts(THIRD_OVERLOOK_ZONE);
 
 // roadX range over [z0, z1], returned through two scalars to avoid allocation.
 let spanLow = 0, spanHigh = 0;
@@ -282,6 +306,13 @@ export function checkOverlookObstacles(minO, maxO, minZ, maxZ) {
   } else if (maxZ >= SECOND_OVERLOOK_ZONE.minZ && minZ <= SECOND_OVERLOOK_ZONE.maxZ) {
     for (let i = 0; i < SECOND_OVERLOOK_PARTS.length; i++) {
       const obs = SECOND_OVERLOOK_PARTS[i];
+      if (!(maxZ > obs.minZ && minZ < obs.maxZ)) continue;
+      roadSpan(Math.max(minZ, obs.minZ), Math.min(maxZ, obs.maxZ));
+      if (maxO > obs.x0 - spanHigh && minO < obs.x1 - spanLow) return obs;
+    }
+  } else if (maxZ >= THIRD_OVERLOOK_ZONE.minZ && minZ <= THIRD_OVERLOOK_ZONE.maxZ) {
+    for (let i = 0; i < THIRD_OVERLOOK_PARTS.length; i++) {
+      const obs = THIRD_OVERLOOK_PARTS[i];
       if (!(maxZ > obs.minZ && minZ < obs.maxZ)) continue;
       roadSpan(Math.max(minZ, obs.minZ), Math.min(maxZ, obs.maxZ));
       if (maxO > obs.x0 - spanHigh && minO < obs.x1 - spanLow) return obs;

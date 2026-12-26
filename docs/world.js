@@ -368,9 +368,10 @@ float legacyPurity=max(1.-smoothstep(.06,.32,floorBlend),smoothstep(.68,.94,floo
 // Preserve the old continuous two-surface blend at a substantial
 // mineral/litter boundary instead of adding a discontinuous third lookup.
 float overlapGate=mix(1.,legacyPurity,smoothstep(.004,.035,legacyFloorStrength));
-float swardLand=clamp(vCoastSward.x,0.,1.)*smoothstep(.48,.84,au.y)*uCoastSwardMix*overlapGate*(1.-step(.5,vSeaward));
+float swardSide=mix(1.,(1.-smoothstep(.002,.045,vCoastCliff.x))*(1.-smoothstep(.01,.035,floorG)),step(.5,vSeaward));
+float swardLand=clamp(vCoastSward.x,0.,1.)*smoothstep(.48,.84,au.y)*uCoastSwardMix*overlapGate*swardSide;
 // Coarse, biome-level variation remains legible beyond microtexture range.
-// Left coast, bridge-deck tags, road and cut faces have zero swardLand.
+// Bridge-deck tags, road, overlook apron, shoulder, shore and cliff faces have zero swardLand.
 if(swardLand>.001){
  vec3 inlandPalette=mix(vec3(.96,.96,.81),vec3(.78,1.09,.78),swardClimate);
  diffuseColor.rgb*=mix(vec3(1.0),inlandPalette,swardLand*(.24+.51*smoothstep(45.,165.,distCoast))*(1.-smoothstep(230.,420.,distCoast)));
@@ -1152,7 +1153,11 @@ function drawTerrain(tile,z0,mobile=false){
     const gravel=safe*(1-sm(9.25+1.05*coarse,11.35+1.65*coarse,k))*(.58+.42*patch)*(.72+.28*c.exposure);
     const forest=o>0?Math.max(row.wood,row.corridor)*sm(9.65,14.4,o)*(1-sm(58,105,o))*(.72+.28*patch):0;
     land.floor.push(clamp(forest,0,1),clamp(gravel,0,1));
-    land.sward.push(...swardTag(o,vy,WATER,c,bridge,row.village,tag[0],coarse,patch));
+    let seaward=null;
+    if(o<0&&k>10.2&&k<=row.edge+.5&&vy>WATER+1.65&&bridge<=.14&&tag[0]<=.045){
+     seaward={base:landColor(o,z,vy,true,row),edge:row.edge,look:row.look,apronOuter:-8.06-10.1*row.look};
+    }
+    land.sward.push(...swardTag(o,vy,WATER,c,bridge,row.village,tag[0],coarse,patch,seaward));
    }
    if(j&&n&&!(os[n-1]<0&&o>0))land.q(i-os.length-1,i-1,i,i-os.length);
   }

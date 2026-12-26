@@ -23,7 +23,7 @@ assert.equal(material.customProgramCacheKey(),'coast-terrain-strata-10-sward-bed
 assert(shader.vertexShader.includes('attribute vec3 coastSwardTag'));assert(shader.vertexShader.includes('vCoastSward=coastSwardTag'));
 for(const s of ['swardGrade(vec4 texel','swardStrength','uCoastSwardColor','uCoastSwardNormal','swardNormalStrength','#include <normal_fragment_maps>'])assert(shader.fragmentShader.includes(s));
 assert(shader.vertexShader.includes('varying float vSeaward;'));assert(shader.vertexShader.includes('vSeaward=step(vCoastP.x,25.*sin(seaZ/158.)'));
-for(const phrase of ['float seaFace=vSeaward*step(.001,vCoastCliff.x)','rockUV=vec2(p.z*.126+p.y*.034','cliffUV=vec2(p.z*.218+p.y*.019','if(seaFace>.5)diffuseColor.rgb=mix(diffuseColor.rgb,bedrock*slate,.39*cliffStrength)','overlapGate*(1.-step(.5,vSeaward))'])assert(shader.fragmentShader.includes(phrase),phrase);
+for(const phrase of ['float seaFace=vSeaward*step(.001,vCoastCliff.x)','rockUV=vec2(p.z*.126+p.y*.034','cliffUV=vec2(p.z*.218+p.y*.019','if(seaFace>.5)diffuseColor.rgb=mix(diffuseColor.rgb,bedrock*slate,.39*cliffStrength)','float swardSide=mix(1.,(1.-smoothstep(.002,.045,vCoastCliff.x))*(1.-smoothstep(.01,.035,floorG)),step(.5,vSeaward));','overlapGate*swardSide'])assert(shader.fragmentShader.includes(phrase),phrase);
 const again={uniforms:{},vertexShader:T.ShaderLib.lambert.vertexShader,fragmentShader:T.ShaderLib.lambert.fragmentShader};material.onBeforeCompile(again);assert.equal(again.vertexShader,shader.vertexShader);assert.equal(again.fragmentShader,shader.fragmentShader);
 assert.equal(shader.fragmentShader.match(/texture2DGradEXT\(uCoastSwardColor/g).length,1);assert.equal(shader.fragmentShader.match(/texture2DGradEXT\(uCoastSwardNormal/g).length,1);material.dispose();
 // Actual High batch material field, left and crag masks zero. Low keeps
@@ -34,7 +34,7 @@ for(const id of [-11,-10,-4,-3,-1,0])for(const mobile of [true,false]){
  const g=t.ground.geo(),rd=t.road.geo();assert(!rd.getAttribute('coastSwardTag'));
  const sw=g.getAttribute('coastSwardTag');if(mobile)assert(!sw);else{
   assert.equal(sw.count,g.getAttribute('position').count);assert.equal(sw.itemSize,3);const p=g.getAttribute('position'),cliff=g.getAttribute('coastCliffTag');
-  for(let i=0;i<sw.count;i++){const w=sw.getX(i),climate=sw.getY(i),o=p.getX(i)-m.roadX(p.getZ(i));assert(w>=0&&w<=1&&climate>=0&&climate<=1);assert.equal(sw.getZ(i),0);if(o<=10.1999||cliff.getX(i)>.04501)assert.equal(w,0);tagged+=w>.01?1:0;vertices++;}
+  for(let i=0;i<sw.count;i++){const w=sw.getX(i),climate=sw.getY(i),o=p.getX(i)-m.roadX(p.getZ(i)),y=p.getY(i);assert(w>=0&&w<=1&&climate>=0&&climate<=1);assert.equal(sw.getZ(i),0);if(Math.abs(o)<=10.1999||cliff.getX(i)>.04501||(o<0&&y<=-9.95))assert.equal(w,0);tagged+=w>.01?1:0;vertices++;}
  }
  g.dispose();rd.dispose();
 }

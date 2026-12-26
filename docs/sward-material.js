@@ -13,7 +13,30 @@ export function swardClusterField(x,z){
  const tuft=clamp(.5+.28*Math.sin(wx*1.13+wz*.87+.5)+.22*Math.cos(wx*.94-wz*1.29-1.1));
  return {macro,meso,tuft};
 }
-export function swardTag(o,y,water,region,bridge,village,cliff,coarse,patch){
+export function swardTag(o,y,water,region,bridge,village,cliff,coarse,patch,seaward=null){
+ if(o<0){
+  if(!seaward)return [0,0];
+  const k=-o,look=seaward.look||0;
+  const apronOuter=Number.isFinite(seaward.apronOuter)?seaward.apronOuter:-8.06-10.1*look;
+  if(k<=10.2||y<=water+1.65||bridge>.14||cliff>.045)return [0,0];
+  if(look>0&&o>=apronOuter-.35)return [0,0];
+  if(Number.isFinite(seaward.edge)&&k>seaward.edge+.5)return [0,0];
+  let grassLike=1;
+  if(seaward.base){
+   const b=seaward.base,gDiff=(b[1]-b[2])/(b[1]+.001),rExcess=(b[0]-b[1])/(b[1]+.001);
+   grassLike=sm(.36,.50,gDiff)*(1-sm(.20,.30,rExcess));
+   if(grassLike<=.001)return [0,0];
+  }
+  const climate=clamp(.12+.93*region.moisture-.23*region.exposure);
+  const aboveShore=sm(water+1.65,water+3.25,y);
+  const apronClear=look>0?sm(apronOuter-.35,apronOuter-2.35,o):1;
+  const edge=sm(10.2,14.5+1.2*patch,k)*apronClear*aboveShore*(Number.isFinite(seaward.edge)?1-sm(seaward.edge-.2,seaward.edge+.5,k):1);
+  const protectedLand=(1-sm(.01,.14,bridge))*(1-sm(.05,.45,village))*(1-sm(.50,.82,region.cultivation))*(1-sm(.002,.045,cliff));
+  const leafIsland=sm(.18,.79,.54*coarse+.46*patch);
+  const habitat=.72+.28*climate;
+  const amount=clamp(edge*protectedLand*grassLike*habitat*(.22+.78*leafIsland)*.68);
+  return [amount,amount>0?climate:0];
+ }
  if(o<=10.2||o>=245||y<=water+.35||bridge>.14||cliff>.045)return [0,0];
  const climate=clamp(.12+.93*region.moisture-.23*region.exposure);
  const edge=sm(10.2,15.9,o)*(1-sm(145,245,o));
