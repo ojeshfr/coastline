@@ -1,3 +1,4 @@
+import {reverseV181StreetDetail,townModuleURL} from './qa-support/v181-street-detail-pin.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -5,9 +6,10 @@ import * as T from './docs/vendor/three.module.js';
 import {reverseV174Balcony} from './qa-support/v174-balcony-pin.mjs';
 const url = new URL('./docs/world.js', import.meta.url);
 const src = readFileSync(url, 'utf8').replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g, (_, a, p, b) => a+new URL(p,url).href+b).replaceAll('import.meta.url', JSON.stringify(url.href));
-const {makeTile,roadX,roadY}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {makeTile,roadX,roadY};').toString('base64'));
 const townURL=new URL('./docs/coastal-town.js',import.meta.url);
-const oldTown=reverseV174Balcony(readFileSync(townURL,'utf8')).replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g,(_,a,p,b)=>a+new URL(p,townURL).href+b);
+const priorTown=reverseV181StreetDetail(readFileSync(townURL,'utf8'));
+const {makeTile,roadX,roadY}=await import('data:text/javascript;base64,'+Buffer.from(src.replace(townURL.href,townModuleURL(priorTown,townURL))+'\nexport {makeTile,roadX,roadY};').toString('base64'));
+const oldTown=reverseV174Balcony(priorTown).replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g,(_,a,p,b)=>a+new URL(p,townURL).href+b);
 const oldURL='data:text/javascript;base64,'+Buffer.from(oldTown).toString('base64');
 const before=await import('data:text/javascript;base64,'+Buffer.from(src.replace(townURL.href,oldURL)+'\nexport {makeTile};').toString('base64'));
 const materials=['foamMat','landMat','landMatLow','roadMat','propMat','propMatHigh','signMat','signMatHigh'];

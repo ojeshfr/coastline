@@ -549,7 +549,13 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  const gravity=gravityOn?(ns?G*(ns.gx*Math.sin(travelHeading)+ns.gz*Math.cos(travelHeading))*ns.ny:gradeAlongAcceleration(localGrade,travelHeading)):0;
  const sideGravity=gravityOn?gradeSideAcceleration(localGrade,travelHeading):0;
  // Full mechanical lock when manoeuvring; less rack at speed, then tyre grip.
- const wheelbase=profile.a+profile.b,delta=sim.steer*FREE_LOCK/(1+(speed/16)**2);sim.wheelSteer=delta;
+ // Progressive rack: never more lock than asks 1.5x the dry, unbraked tyre yaw
+ // cap, so stick travel is not spent far past saturation. Wet, shoulder and
+ // brake do not move it. Every real cap stays below dryYawCap, so full lock
+ // corners as before; below about 9 m/s the mechanical rack still governs.
+ const wheelbase=profile.a+profile.b,dryYawCap=.94*G*profile.mu*Math.max(1,scale)/Math.max(1,speed);
+ const rackShape=1+(speed/16)**2,rackCap=Math.atan2(1.5*dryYawCap*wheelbase,speed); // atan2: safe at rest
+ const delta=rackCap<FREE_LOCK/rackShape?sim.steer*rackCap:sim.steer*FREE_LOCK/rackShape;sim.wheelSteer=delta;
  const grip=G*profile.mu*scale*wet,yawCap=.94*grip/Math.max(1,speed)*brakeYawScale(brake,speed,sim.reversing);
  const yawTarget=clamp(speed*Math.tan(delta)/wheelbase,-yawCap,yawCap);
  // First-order yaw lag, zero up to 6 m/s; inertia is relative class tuning.

@@ -1,3 +1,4 @@
+import {reverseV181StreetDetail,townModuleURL} from './qa-support/v181-street-detail-pin.mjs';
 import {reverseV180Road} from './qa-support/v180-world-pin.mjs';
 import {reverseV178World} from './qa-support/v178-world-pin.mjs';
 import {reverseV174Balcony} from './qa-support/v174-balcony-pin.mjs';
@@ -22,7 +23,7 @@ const noExternal=JSON.parse(buf.subarray(20,20+buf.readUInt32LE(12)));assert.equ
 const worldURL=new URL('./docs/world.js',import.meta.url),townURL=new URL('./docs/coastal-town.js',import.meta.url);
 const lf=s=>s.replaceAll('\r\n','\n');
 const remove=(s,a,b='')=>{assert.equal(s.split(a).length,2,'missing or repeated exact owned source hunk');return s.replace(a,b);};
-const world=lf(readFileSync(worldURL,'utf8')),town=reverseV174Balcony(readFileSync(townURL,'utf8'));
+const world=lf(readFileSync(worldURL,'utf8')),priorTown=reverseV181StreetDetail(readFileSync(townURL,'utf8')),town=reverseV174Balcony(priorTown);
 let oldTown=remove(town,"\nimport {planScanLamp} from './town-scan-lamps.js';");
 oldTown=remove(oldTown,'      const lampStartVertex=b.p.length/3;\n      const lampSite=planScanLamp(b,peopleWalkRange,lp,id,{roadX,roadSlope,streetTrees:plan.streetTrees,streetLife,branchFurniture});\n');
 oldTown=remove(oldTown,'\n      if(lampSite){(tile.townScanLampSites??=[]).push({...lampSite,vertexStart:lampStartVertex,vertexCount:b.p.length/3-lampStartVertex});}');
@@ -34,6 +35,7 @@ assert.equal(sha(exactV156.replaceAll('\n','\r\n')),'12c350353722ab2c448fb440622
 const data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 const rewrite=(s,u,townOverride=null)=>s.replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g,(_,a,p,b)=>a+(townOverride&&p==='./coastal-town.js'?townOverride:new URL(p,u).href)+b).replaceAll('import.meta.url',JSON.stringify(u.href));
 const current=await import(data(rewrite(world,worldURL)+'\nexport {makeTile,roadX};'));
+const priorV180=await import(data(rewrite(world,worldURL,townModuleURL(priorTown,townURL))+'\nexport {makeTile,roadX};'));
 // Historical town hash above excludes V174. Restore just its three known
 // hooks to the lamp-off geometry comparator, preserving actual live rays.
 let oldWithBalcony=remove(oldTown,"import { planTownPeople } from './town-people-layout.js';","import { planTownPeople } from './town-people-layout.js';\nimport {appendTownBalconyLife} from './town-balcony-life.js';");
@@ -48,8 +50,8 @@ const meshHashes=t=>t.group.children.map(o=>[geomHash(o.geometry),o.geometry.dra
 const indexHash=g=>sha(Buffer.from(g.index.array.buffer));
 const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0),0,2);
 for(const id of [-20,-21,-22]){
- const t=current.makeTile(a,id),old=before.makeTile(a,id),low=current.makeTile(b,id),oldLow=before.makeTile(b,id);
- assert.deepEqual(meshHashes(t),meshHashes(old),'High unchanged before lamp attachment');assert.deepEqual(meshHashes(low),meshHashes(oldLow),'Low exact parity');assert.equal(low.townScanLampSites,undefined);
+ const t=current.makeTile(a,id),prior=priorV180.makeTile(a,id),old=before.makeTile(a,id),low=current.makeTile(b,id),oldLow=before.makeTile(b,id);
+ assert.deepEqual(meshHashes(prior),meshHashes(old),'High unchanged before lamp attachment');assert.deepEqual(meshHashes(low),meshHashes(oldLow),'Low exact parity');assert.equal(low.townScanLampSites,undefined);
  tiles.set(id,t);const prop=t.group.children.find(o=>o.material===a.propMatHigh),g=prop.geometry;const ordinary=indexHash(g);snapshots.set(g,ordinary);prop.updateMatrixWorld(true);
  for(const s of t.townScanLampSites||[]){
   assert.ok(s.fallback&&s.vertexCount===60&&s.fallback.starts.length===30);assert.ok(s.foundationMax-s.foundationMin<=.080001);sites.push(s);
@@ -79,7 +81,7 @@ for(const id of [-20,-21,-22]){
   }
   g.setDrawRange(range.start,range.count);
  }
- for(const other of [old,low,oldLow])other.group.traverse(o=>o.geometry?.dispose());
+ for(const other of [prior,old,low,oldLow])other.group.traverse(o=>o.geometry?.dispose());
 }
 assert.ok(sites.length>=4,'too few verified original sidewalk poles');
 let center=null;for(let z=-4224;z<=-3648;z+=2){const c=chooseScanLamps(tiles,z);assert.ok(c.length<=LAMP_MAX_INSTANCES);if(c.length===4&&center===null)center=z;}

@@ -1287,42 +1287,192 @@ function addPlanterProp(b, x, y, z, angle, box, tint, hasBlossom = false) {
     for(let k=0;k<5;k++){const u=a+k*PI*2/5,v=u+PI*2/5;b.tri(center,[cx+Math.cos(v)*.065,h-.018,cz+Math.sin(v)*.065],[cx+Math.cos(u)*.065,h-.018,cz+Math.sin(u)*.065],c);}
   }
 }
+/* V181 High-only street-level detail. A prop that receives detail keeps its
+   original box calls (same vertex and index counts, so every recorded range
+   stays put), with those boxes reshaped to sit inside the new silhouette. The
+   extra faces are queued here and appended after all historical town geometry.
+   Nothing extends past the original prop envelope. */
+export const TOWN_STREET_DETAIL_LIMITS = Object.freeze({
+  // Keep the existing strict <25,000 total town triangle gate in every chunk.
+  // Exact V180 town totals: -20 22862, -21 23585, -22 19849.
+  maxIncrementalTrianglesTotal: 8551,
+  maxIncrementalTrianglesPerChunk: 5000,
+  maxChunkTriangles: 24999,
+  chunkHeadroom: Object.freeze({ '-20': 2137, '-21': 1414, '-22': 5000 })
+});
+// Exact appended triangles per prop.
+const DETAIL_TRIS = Object.freeze({ crates: 368, cafe: 204, bollard: 184 });
+
+function createStreetDetail(limit) {
+  const jobs = [];
+  const counts = { bollard: 0, crates: 0, cafe: 0 };
+  let reserved = 0;
+  return {
+    counts,
+    get reservedTriangles() { return reserved; },
+    // False leaves the caller's original geometry exactly as it was.
+    reserve(kind, triangles, emit, b, x, y, z, angle) {
+      if (reserved + triangles > limit) return null;
+      reserved += triangles;
+      counts[kind]++;
+      const job = { kind, triangles, emit, x, y, z, angle,
+        coreVertexStart: b.p.length / 3, coreIndexStart: b.i.length };
+      jobs.push(job);
+      return job;
+    },
+    close(job, b) {
+      if (!job) return;
+      job.coreVertexCount = b.p.length / 3 - job.coreVertexStart;
+      job.coreIndexCount = b.i.length - job.coreIndexStart;
+    },
+    flush(b) {
+      const assemblies = [];
+      for (const job of jobs) {
+        const { emit, ...record } = job;
+        record.vertexStart = b.p.length / 3;
+        record.indexStart = b.i.length;
+        emit();
+        record.vertexCount = b.p.length / 3 - record.vertexStart;
+        record.indexCount = b.i.length - record.indexStart;
+        assemblies.push(record);
+      }
+      return assemblies;
+    }
+  };
+}
+
+const localFrame = (x, y, z, angle) => {
+  const co = Math.cos(angle), si = Math.sin(angle);
+  return (dx, dy, dz) => [x + dx * co + dz * si, y + dy, z - dx * si + dz * co];
+};
+
+// Outward-wound faceted surface of revolution. profile: [radius, height] pairs
+// running up the outside (and optionally inward across the top).
+function addLathe(b, p, sides, profile, col, masonry = false) {
+  for (let k = 0; k < sides; k++) {
+    const a0 = k / sides * PI * 2, a1 = (k + 1) / sides * PI * 2;
+    for (let j = 0; j < profile.length - 1; j++) {
+      const [r0, y0] = profile[j], [r1, y1] = profile[j + 1];
+      const A = p(Math.cos(a0) * r0, y0, Math.sin(a0) * r0);
+      const B = p(Math.cos(a0) * r1, y1, Math.sin(a0) * r1);
+      const C = p(Math.cos(a1) * r1, y1, Math.sin(a1) * r1);
+      const D = p(Math.cos(a1) * r0, y0, Math.sin(a1) * r0);
+      const plane = !masonry ? null : y0 === y1 ? 'xz' : Math.abs(D[0] - A[0]) > Math.abs(D[2] - A[2]) ? 'xy' : 'zy';
+      b.face(A, B, C, D, col, plane);
+    }
+  }
+}
+
+function addDisc(b, p, sides, radius, height, col, masonry = false) {
+  for (let k = 0; k < sides; k++) {
+    const a0 = k / sides * PI * 2, a1 = (k + 1) / sides * PI * 2;
+    b.tri(p(0, height, 0), p(Math.cos(a1) * radius, height, Math.sin(a1) * radius),
+      p(Math.cos(a0) * radius, height, Math.sin(a0) * radius), col, masonry ? 'xz' : null);
+  }
+}
+
+// Slatted crate skin on the original box envelope: stiles, rails, a diagonal
+// brace on each side and three top planks. None of the faces overlap.
+function addCrateTrim(b, p, hx, hz, y0, y1, frameCol, braceCol) {
+  const stile = 0.05, rail = 0.065, brace = 0.05;
+  for (const [nx, nz, depth, half] of [[1, 0, hx, hz], [0, 1, hz, hx], [-1, 0, hx, hz], [0, -1, hz, hx]]) {
+    const at = (u, v, inset = 0) => p(nx * (depth - inset) + nz * u, v, nz * (depth - inset) - nx * u);
+    const quad = (u0, u1, v0, v1) => b.face(at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1), frameCol);
+    const inner = half - stile;
+    quad(-half, -inner, y0, y1);
+    quad(inner, half, y0, y1);
+    quad(-inner, inner, y0, y0 + rail);
+    quad(-inner, inner, y1 - rail, y1);
+    b.face(at(-inner, y0 + rail, 0.005), at(-inner + brace, y0 + rail, 0.005),
+      at(inner, y1 - rail, 0.005), at(inner - brace, y1 - rail, 0.005), braceCol);
+  }
+  const gap = 0.012, plank = (hz * 2 - gap * 2) / 3;
+  for (let k = 0; k < 3; k++) {
+    const z0 = -hz + k * (plank + gap), z1 = z0 + plank;
+    b.face(p(-hx, y1, z0), p(-hx, y1, z1), p(hx, y1, z1), p(hx, y1, z0), frameCol);
+  }
+}
+
 // Coastal village wooden crate stack & banded barrel/amphora (zero logos/text).
-function addCratesProp(b, x, y, z, angle, box, tint) {
+function addCratesProp(b, x, y, z, angle, box, tint, detail = null) {
   const pine = tint(0x9a7b56);
   const pineDark = tint(0x7c6041);
   const hoop = tint(0x3a3f3d);
   const co = Math.cos(angle), si = Math.sin(angle);
   const p = (dx, dz) => [x + dx * co + dz * si, z - dx * si + dz * co];
   const [cx, cz] = p(-0.18, -0.14);
-  box(b, cx, y + 0.24, cz, 0.54, 0.48, 0.54, pine, angle);
   const [ux, uz] = p(-0.14, -0.10);
-  box(b, ux, y + 0.68, uz, 0.42, 0.38, 0.44, pineDark, angle + 0.18);
   const [bx, bz] = p(0.32, 0.22);
+  const shade = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+  const fine = detail?.reserve('crates', DETAIL_TRIS.crates, () => {
+    addCrateTrim(b, localFrame(cx, y, cz, angle), 0.27, 0.27, 0, 0.48, pine, pineDark);
+    addCrateTrim(b, localFrame(ux, y, uz, angle + 0.18), 0.21, 0.22, 0.49, 0.87, shade(pine, 0.92), pineDark);
+    const barrel = localFrame(bx, y, bz, angle);
+    addLathe(b, barrel, 12, [[0.19, 0], [0.222, 0.20], [0.222, 0.48], [0.19, 0.68], [0.165, 0.68], [0.165, 0.665]], pineDark);
+    addDisc(b, barrel, 12, 0.165, 0.665, shade(pineDark, 0.88));
+    addLathe(b, barrel, 12, [[0.198, 0.09], [0.216, 0.10], [0.216, 0.13], [0.205, 0.14]], hoop);
+    addLathe(b, barrel, 12, [[0.212, 0.51], [0.24, 0.52], [0.24, 0.56], [0.203, 0.57]], hoop);
+  }, b, x, y, z, angle);
+  if (fine) {
+    // Recessed cores behind the slats, and hidden inside the barrel staves.
+    box(b, cx, y + 0.234, cz, 0.516, 0.468, 0.516, shade(pine, 0.72), angle);
+    box(b, ux, y + 0.674, uz, 0.396, 0.368, 0.416, shade(pineDark, 0.78), angle + 0.18);
+    box(b, bx, y + 0.33, bz, 0.24, 0.66, 0.24, pineDark, angle);
+    box(b, bx, y + 0.54, bz, 0.20, 0.06, 0.20, hoop, angle);
+    detail.close(fine, b);
+    return;
+  }
+  box(b, cx, y + 0.24, cz, 0.54, 0.48, 0.54, pine, angle);
+  box(b, ux, y + 0.68, uz, 0.42, 0.38, 0.44, pineDark, angle + 0.18);
   box(b, bx, y + 0.34, bz, 0.44, 0.68, 0.44, pineDark, angle);
   box(b, bx, y + 0.54, bz, 0.48, 0.06, 0.48, hoop, angle);
 }
 
 // Ground-level cafe bistro table, two chairs & optional striped sun umbrella.
-function addCafeSetProp(b, x, y, z, angle, withUmbrella, colA, colB, box, tint, mult, onFurnitureRange = null) {
+function addCafeSetProp(b, x, y, z, angle, withUmbrella, colA, colB, box, tint, mult, onFurnitureRange = null, detail = null) {
   const furnitureStart = b.i.length;
   const iron = tint(0x363d3b);
   const topCol = tint(0xe6decb);
   const wood = tint(0x7f5b3f);
   const co = Math.cos(angle), si = Math.sin(angle);
   const p = (dx, dz) => [x + dx * co + dz * si, z - dx * si + dz * co];
+  // A range that the photoreal pass may hide gets no appended detail: it would
+  // stay visible on top of the replacement model.
+  const fine = !onFurnitureRange && detail?.reserve('cafe', DETAIL_TRIS.cafe, () => {
+    const q = localFrame(x, y, z, angle);
+    addLathe(b, q, 12, [[0.375, 0.71], [0.39, 0.722], [0.39, 0.762], [0.378, 0.77]], mult(topCol, 0.92));
+    addDisc(b, q, 12, 0.378, 0.77, topCol);
+    const part = (dx, cy, dz, w, h, d, col) => {
+      const c = q(dx, cy, dz);
+      box(b, c[0], c[1], c[2], w, h, d, col, angle);
+    };
+    for (const sgn of [-1, 1]) {
+      // The fourth leg is the reshaped original post.
+      for (const [lx, lz] of [[0.185, -0.185], [-0.185, 0.185], [0.185, 0.185]]) {
+        part(lx, 0.21, sgn * (0.60 + lz), 0.04, 0.42, 0.04, iron);
+      }
+      for (const lx of [-0.1925, 0.1925]) part(lx, 0.635, sgn * 0.78, 0.035, 0.31, 0.04, iron);
+      part(0, 0.64, sgn * 0.78, 0.35, 0.06, 0.03, wood);
+    }
+  }, b, x, y, z, angle);
   // Table pedestal + base + round-feeling square tabletop
   box(b, x, y + 0.04, z, 0.46, 0.08, 0.46, iron, angle);
   box(b, x, y + 0.39, z, 0.08, 0.66, 0.08, iron, angle);
-  box(b, x, y + 0.74, z, 0.78, 0.06, 0.78, topCol, angle);
+  if (fine) box(b, x, y + 0.739, z, 0.50, 0.048, 0.50, topCol, angle);
+  else box(b, x, y + 0.74, z, 0.78, 0.06, 0.78, topCol, angle);
   // Two compact chairs positioned opposite each other along the street axis.
   for (const sgn of [-1, 1]) {
     const [cx, cz] = p(0, sgn * 0.60);
-    box(b, cx, y + 0.22, cz, 0.08, 0.44, 0.08, iron, angle);
+    if (fine) {
+      const [lx, lz] = p(-0.185, sgn * (0.60 - 0.185));
+      box(b, lx, y + 0.21, lz, 0.04, 0.42, 0.04, iron, angle);
+    } else box(b, cx, y + 0.22, cz, 0.08, 0.44, 0.08, iron, angle);
     box(b, cx, y + 0.45, cz, 0.42, 0.06, 0.42, wood, angle);
     const [bx, bz] = p(0, sgn * 0.78);
-    box(b, bx, y + 0.68, bz, 0.42, 0.40, 0.06, mult(wood, 0.88), angle);
+    if (fine) box(b, bx, y + 0.835, bz, 0.42, 0.09, 0.06, mult(wood, 0.88), angle);
+    else box(b, bx, y + 0.68, bz, 0.42, 0.40, 0.06, mult(wood, 0.88), angle);
   }
+  if (fine) detail.close(fine, b);
   if (onFurnitureRange) onFurnitureRange(furnitureStart, b.i.length - furnitureStart);
   if (withUmbrella) {
     box(b, x, y + 1.56, z, 0.07, 1.62, 0.07, iron, angle);
@@ -1349,14 +1499,26 @@ function addMenuBoardProp(b, x, y, z, angle, box, tint) {
 }
 
 // Low coastal stone/iron pedestrian plaza bollard.
-function addBollardProp(b, x, y, z, angle, box, tint) {
+function addBollardProp(b, x, y, z, angle, box, tint, detail = null) {
   const stone = tint(0x9a9284);
   const cap = tint(0x3f4745);
+  const fine = detail?.reserve('bollard', DETAIL_TRIS.bollard, () => {
+    const p = localFrame(x, y, z, angle);
+    addLathe(b, p, 8, [[0.11, 0], [0.11, 0.06], [0.092, 0.09], [0.088, 0.58], [0.102, 0.60], [0.102, 0.63], [0.088, 0.65], [0.088, 0.67]], stone, true);
+    addLathe(b, p, 8, [[0.088, 0.67], [0.13, 0.68], [0.13, 0.72], [0.09, 0.745], [0.05, 0.75]], cap);
+    addDisc(b, p, 8, 0.05, 0.75, cap);
+  }, b, x, y, z, angle);
+  if (fine) {
+    box(b, x, y + 0.33, z, 0.10, 0.66, 0.10, stone, angle, true);
+    box(b, x, y + 0.705, z, 0.10, 0.05, 0.10, cap, angle);
+    detail.close(fine, b);
+    return;
+  }
   box(b, x, y + 0.34, z, 0.22, 0.68, 0.22, stone, angle, true);
   box(b, x, y + 0.71, z, 0.26, 0.08, 0.26, cap, angle);
 }
 
-function addBranchFurniture(tile, furniture, {box,tint,mult}, townPropHook = null) {
+function addBranchFurniture(tile, furniture, {box,tint,mult}, townPropHook = null, detail = null) {
   const b=tile.prop, metal=tint(0x3d4743), wood=tint(0x80654b);
   const stone=tint(0xada792), terracotta=tint(0x947053), lens=tint(0xe7d6ad);
   for (const f of furniture) {
@@ -1386,7 +1548,7 @@ function addBranchFurniture(tile, furniture, {box,tint,mult}, townPropHook = nul
         addPlanterProp(b,x,y,z,angle,box,tint,true);
       }
     } else if(f.kind==='crates') {
-      addCratesProp(b,x,y,z,angle,box,tint);
+      addCratesProp(b,x,y,z,angle,box,tint,detail);
     } else {
       // Existing foliage atlas, no new draw/material; low stone planting bed.
       box(b,x,y+.06,z,1.46,.25,1.46,stone,angle,true);
@@ -1541,7 +1703,7 @@ export function planTownStreetLife(id, plan, branchFurniture = [], { roadX, road
   return items;
 }
 
-function addTownStreetLife(b, items, { box, tint, mult }, townPropHook = null) {
+function addTownStreetLife(b, items, { box, tint, mult }, townPropHook = null, detail = null) {
   const metal = tint(0x3a4240);
   const wood = tint(0x826347);
   for (const it of items) {
@@ -1551,7 +1713,7 @@ function addTownStreetLife(b, items, { box, tint, mult }, townPropHook = null) {
       const onRange = townPropHook?.wantLifeCafe()
         ? (start, count) => townPropHook.record('cafe', 'life', start, count, x, y, z, angle)
         : null;
-      addCafeSetProp(b, x, y, z, angle, it.withUmbrella, tint(it.colA), tint(it.colB), box, tint, mult, onRange);
+      addCafeSetProp(b, x, y, z, angle, it.withUmbrella, tint(it.colA), tint(it.colB), box, tint, mult, onRange, detail);
     } else if (it.kind === 'planter') {
       if (townPropHook?.wantLifePlanter()) {
         const start = b.i.length;
@@ -1561,11 +1723,11 @@ function addTownStreetLife(b, items, { box, tint, mult }, townPropHook = null) {
         addPlanterProp(b, x, y, z, angle, box, tint, it.hasBlossom);
       }
     } else if (it.kind === 'crates') {
-      addCratesProp(b, x, y, z, angle, box, tint);
+      addCratesProp(b, x, y, z, angle, box, tint, detail);
     } else if (it.kind === 'menu') {
       addMenuBoardProp(b, x, y, z, angle, box, tint);
     } else if (it.kind === 'bollard') {
-      addBollardProp(b, x, y, z, angle, box, tint);
+      addBollardProp(b, x, y, z, angle, box, tint, detail);
     } else if (it.kind === 'bench') {
       const co = Math.cos(angle), si = Math.sin(angle);
       for (const dz of [-0.60, 0.60]) {
@@ -1806,6 +1968,8 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     else addHighBuilding(b, s, { box, tint, mult, h2 }, facadeDepth,tile.sign,shopSignage);
   }
 
+  const detail = mobile ? null : createStreetDetail(TOWN_STREET_DETAIL_LIMITS.chunkHeadroom[id]);
+
   // Minor urban street lamps & stone tree-pit curbs (High only to stay ultra-light on Low).
   if (!mobile) {
     const poleCol = tint(0x3f4644);
@@ -1861,8 +2025,8 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
       }
     }
   };
-  if (!mobile) addBranchFurniture(tile, branchFurniture, { box, tint, mult }, townPropHook);
-  if (!mobile) addTownStreetLife(b, streetLife, { box, tint, mult }, townPropHook);
+  if (!mobile) addBranchFurniture(tile, branchFurniture, { box, tint, mult }, townPropHook, detail);
+  if (!mobile) addTownStreetLife(b, streetLife, { box, tint, mult }, townPropHook, detail);
   if (!mobile && townPropPlacements.length) {
     tile.townPropCandidate = { id, ranges: townPropRanges, placements: townPropPlacements };
   }
@@ -1883,6 +2047,19 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
   }
   // High only, after all historical town ranges and placement planning.
   const balconyLife=mobile?[]:appendTownBalconyLife(b,plan.buildings,{tint,mult});
+  // Street detail is the final tail, outside every range recorded above.
+  let streetDetail = null;
+  if (detail) {
+    const vertexStart = b.p.length / 3, indexStart = b.i.length;
+    const assemblies = detail.flush(b);
+    streetDetail = {
+      vertexStart, vertexCount: b.p.length / 3 - vertexStart,
+      indexStart, indexCount: b.i.length - indexStart,
+      triangles: (b.i.length - indexStart) / 3,
+      reservedTriangles: detail.reservedTriangles,
+      counts: { ...detail.counts }, assemblies
+    };
+  }
   const streetLifeCounts = {};
   for (const it of streetLife) streetLifeCounts[it.kind] = (streetLifeCounts[it.kind] || 0) + 1;
   const doorstepAccessCounts = {};
@@ -1909,6 +2086,7 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     doorstepAccessCounts,
     facadeDepth,
     balconyLife,
+    ...(streetDetail ? { streetDetail } : {}),
     shopSignage,
     sidewalkSegments: Math.max(0, plan.sidewalk.length - 1),
     buildings: plan.buildings.map(s => ({

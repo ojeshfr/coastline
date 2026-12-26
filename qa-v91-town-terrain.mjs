@@ -1,10 +1,12 @@
+import {reverseV181StreetDetail,townModuleURL} from './qa-support/v181-street-detail-pin.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import * as T from './docs/vendor/three.module.js';
 const url=new URL('./docs/world.js',import.meta.url);
 const source=readFileSync(url,'utf8').replace(/(from\s*['"])(\.\/[\w./-]+)(['"])/g,(_,a,p,b)=>a+new URL(p,url).href+b).replaceAll('import.meta.url',JSON.stringify(url.href));
-const {terrainHeight:h,makeTile}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {terrainHeight,makeTile};').toString('base64'));
+const townURL=new URL('./docs/coastal-town.js',import.meta.url),priorTown=reverseV181StreetDetail(readFileSync(townURL,'utf8'));
+const {terrainHeight:h,makeTile}=await import('data:text/javascript;base64,'+Buffer.from(source.replace(townURL.href,townModuleURL(priorTown,townURL))+'\nexport {terrainHeight,makeTile};').toString('base64'));
 const digest=a=>createHash('sha256').update(JSON.stringify(a)).digest('hex');
 let near=[],low=[],outside=[],far=[],cross=[],steep=[];
 for(let z=-4224;z<=-3648;z+=4){for(let o=-50;o<=46;o+=.5)near.push(h(o,z,false));for(let o=-60;o<=170;o+=2)low.push(h(o,z,true));for(let o=132;o<=180;o+=1)far.push(h(o,z,false));}
