@@ -222,6 +222,7 @@ function recordSurface(sim,wetness,wet,scale,gravity,sideGravity,frontLoad,later
  * velocity direction. Positive slipAngle and positive driftYawRate signify
  * rightward velocity relative to the body, and rightward yaw respectively. */
 export function resetDriftState(sim){
+ clearImpactMotion(sim);
  if(sim.freeRoam)clearFreeRoam(sim);
  else if(sim.ridgeSpurRoute)delete sim.ridgeSpurRoute;
  sim.driftActive=false;sim.drifting=false;sim.spinRecovery=false;
@@ -473,7 +474,17 @@ export function routeDirection(sim,previous=1){
  const rel=Math.cos(finite(sim?.heading)-tangent);
  return rel>.3?1:rel<-.3?-1:previous<0?-1:1;
 }
+// Transient free-roam yaw state and traffic-contact motion. The contact fields
+// are written by collision-response.js; only this solver applies/decays them.
+const IMPACT_YAW_MAX=.9,IMPACT_SLIP_MAX=.22;
+function clearImpactMotion(sim){delete sim.impactYawRate;delete sim.impactSlip;delete sim._freeYaw;delete sim._freeCar;}
+function decayImpactMotion(sim,key,limit,tau,h){
+ if(!(key in sim))return;
+ const v=clamp(finite(sim[key]),-limit,limit)*Math.exp(-h/tau);
+ if(Math.abs(v)<.001)delete sim[key];else sim[key]=v;
+}
 function clearFreeRoam(sim){
+ clearImpactMotion(sim);
  delete sim.townBranchRoute;
  delete sim.ridgeSpurRoute;
  sim.freeRoam=false;sim.reversing=false;sim.reverseHold=0;sim.railContact=false;
@@ -531,7 +542,23 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  // Full mechanical lock when manoeuvring; less rack at speed, then tyre grip.
  const wheelbase=profile.a+profile.b,delta=sim.steer*FREE_LOCK/(1+(speed/16)**2);sim.wheelSteer=delta;
  const grip=G*profile.mu*scale*wet,yawCap=.94*grip/Math.max(1,speed);
- const yawRate=clamp(speed*Math.tan(delta)/wheelbase,-yawCap,yawCap);
+ const yawTarget=clamp(speed*Math.tan(delta)/wheelbase,-yawCap,yawCap);
+ // First-order yaw lag, zero up to 6 m/s; inertia is relative class tuning.
+ const tau=.075*profile.inertia*smooth((speed-6)/20),priorYaw=finite(sim._freeYaw,yawTarget);
+ const yawRate=tau>1e-4?clamp(yawTarget+(priorYaw-yawTarget)*Math.exp(-h/tau),-yawCap,yawCap):yawTarget;
+ // Contact motion redirects this tick's own travel; it adds no distance or
+ // speed, fades out at rest, and stays subject to every constraint below.
+ const fade=smooth(speed/4),impYaw=clamp(finite(sim.impactYawRate),-IMPACT_YAW_MAX,IMPACT_YAW_MAX)*fade;
+ const impSlip=clamp(finite(sim.impactSlip),-IMPACT_SLIP_MAX,IMPACT_SLIP_MAX)*fade;
+ const settleMotion=(hit,endSpeed)=>{
+  if(hit||endSpeed===0)delete sim._freeYaw;else sim._freeYaw=yawRate;
+  if(endSpeed===0){delete sim.impactYawRate;delete sim.impactSlip;return;}
+  decayImpactMotion(sim,'impactYawRate',IMPACT_YAW_MAX,hit?.1:.35,h);
+  decayImpactMotion(sim,'impactSlip',IMPACT_SLIP_MAX,hit?.1:.30,h);
+ };
+ // After a constrained tick report the direction actually travelled.
+ const travelDirection=hit=>wrap(impSlip!==0&&hit&&Math.hypot(sim.x-x,sim.z-z)>1e-9?
+  Math.atan2(x-sim.x,z-sim.z):sim.heading+(dir<0?Math.PI:0)+impSlip);
  const lateralUse=Math.min(.94,Math.abs(yawRate)*speed/Math.max(.01,grip)),left=Math.sqrt(1-lateralUse*lateralUse);
  let nextSpeed;
  if(sim.reversing){
@@ -539,9 +566,9 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
   nextSpeed=speed===0&&push===0?0:clamp(speed+(push-stop-(speed>0?.5*dragScale+.12*speed:0)+gravity)*h,0,REVERSE_MAX);
  }else nextSpeed=speedCore(car,speed,gas,brake,h,wetness,scale*left,gravity,dragScale);
  const travel=(speed+nextSpeed)*.5*h,slide=.6*travel;
- let turn=-dir*yawRate*h,nextHeading=heading+turn,contact=false,railHit=false,obsHit=null,rejectReason=null;
+ let turn=-dir*yawRate*h-impYaw*h,nextHeading=heading+turn,contact=false,railHit=false,obsHit=null,rejectReason=null;
  if(town||ridge){
-  const mid=heading+turn*.5,run=manualRun(z,dir*Math.cos(mid),travel);
+  const mid=heading+turn*.5+impSlip,run=manualRun(z,dir*Math.cos(mid),travel);
   const move={x,z,heading,dx:-dir*Math.sin(mid)*run,dz:-dir*Math.cos(mid)*run,turn,halfW:profile.halfW,halfL:profile.halfL};
   if(town?townMoveApplies(move):ridgeSpurMoveApplies(move)){
    const r=town?resolveTownMove(move,travel,1.6*h*unit(nextSpeed/1.2)):resolveRidgeSpurMove(move,travel,1.6*h*unit(nextSpeed/1.2));
@@ -552,7 +579,7 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
     sim.railContact=true;sim.offroadRejection=town?'town-edge':'ridge-spur-edge';
    }
    sim.z=r.z;sim.x=r.x;sim.offset=r.x-roadX(r.z);sim.heading=wrap(r.heading);sim.speed=nextSpeed;
-   sim.velocityHeading=wrap(sim.heading+(dir<0?Math.PI:0));
+   sim.velocityHeading=travelDirection(r.contact);settleMotion(r.contact,nextSpeed);
    sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(r.x-x,roadY(r.z)-roadY(z),r.z-z);
    if(physical){
     const a=clamp((nextSpeed-speed)/h-gravity,-grip,grip),load=clamp(profile.b/wheelbase-dir*a/(G*normal)*profile.cg/wheelbase,.34,.72);
@@ -578,7 +605,7 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
    turn*=lo;nextHeading=heading+turn;contact=true;obsHit=nextObs.id;rejectReason='obstacle:'+nextObs.id;
   }
  }
- const mid=heading+turn*.5,cos=dir*Math.cos(mid),sin=dir*Math.sin(mid),run=manualRun(z,cos,travel);
+ const mid=heading+turn*.5+impSlip,cos=dir*Math.cos(mid),sin=dir*Math.sin(mid),run=manualRun(z,cos,travel);
  const dx=-sin*run,dz=-cos*run;let nextZ=z+dz,nextOff=x+dx-roadX(nextZ);
  const bounds=freeBounds(profile,nextZ,nextHeading);
  const overLeft=nextOff<bounds.left,overRight=nextOff>bounds.right;
@@ -685,7 +712,7 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface){
  }
 
  sim.z=nextZ;sim.x=roadX(nextZ)+nextOff;sim.offset=nextOff;sim.heading=wrap(nextHeading);sim.speed=nextSpeed;
- sim.velocityHeading=wrap(sim.heading+(dir<0?Math.PI:0));
+ sim.velocityHeading=travelDirection(contact);settleMotion(contact,nextSpeed);
  sim.railContact=sim.railContact||railHit;
  if(obsHit)sim.obstacleContact=obsHit;
  if(rejectReason)sim.offroadRejection=rejectReason;
@@ -699,6 +726,7 @@ function stepFreeRoam(sim,car,input,dt,surface){
  const profile=SPORT[car?.id]||SPORT.sedan;
  if(sim.driftActive)resetDriftState(sim);
  if(!sim.freeRoam){clearFreeRoam(sim);sim.freeRoam=true;}
+ if(sim._freeCar!==car?.id){delete sim._freeYaw;sim._freeCar=car?.id;}
  if(!Number.isFinite(sim.x)||!Number.isFinite(sim.z)||!Number.isFinite(sim.offset)){
   const safeZ=0,safeOff=5.25;
   sim.z=safeZ;sim.offset=safeOff;sim.x=roadX(safeZ)+safeOff;sim.heading=Math.atan(roadSlope(safeZ));

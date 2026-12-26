@@ -1,4 +1,4 @@
-// Optional, forward-only traffic contact feedback. A conservative player
+// Optional traffic contact feedback. A conservative player
 // impulse approximation, NOT a rigid-body collision solver: AI is scripted,
 // no damage/deformation, no rebound/teleport, no full momentum conservation.
 import {roadSlope} from './road.js';
@@ -40,6 +40,34 @@ export function describeSweptImpact(x0,y0,x1,y1,w,h,dt,playerSpeed,actorSpeed,ac
     actorType:Object.hasOwn(MASS,actorType)?actorType:'sedan',actorDirection:actorDir<0?-1:1});
 }
 
+// Free roam only. A bounded approximation, not a rigid-body solver: it writes
+// two transient fields which the driving solver consumes and decays.
+// Frame: (side, along) = (route right, route +z). The normal n points from the
+// player to the actor, so the push on the player is -impulse*n. Heading is
+// positive LEFT; player forward is -z at zero heading.
+// impactYawRate (rad/s, positive RIGHT): the yaw moment r x (-n) is
+// r.along*n.side - r.side*n.along. Only the lever across the normal matters,
+// so centred hits give none. It does not depend on facing or travel sense.
+// impactSlip (rad, heading sign, positive LEFT): turn of the travel direction,
+// measured from heading, or heading+PI when reversing.
+function freeRoamKick(sim,event,speed,closing,impulse,bodyRel){
+  // Fade to nothing near rest and for barely-closing contacts.
+  const gate=smooth(clamp((speed-.5)/4.5,0,1))*smooth(clamp((closing-.15)/1.85,0,1));
+  if(!(gate>0))return;
+  const nx=event.normalSide,ny=event.normalAlong;
+  const lever=clamp(clamp(finite(event.offsetAlong),-1,1)*nx-clamp(finite(event.offsetSide),-1,1)*ny,-1,1);
+  // Nominal half width on front/rear faces, half length on side faces (m).
+  const arm=lever*(.92*abs(ny)+2.24*abs(nx));
+  sim.impactYawRate=clamp(finite(sim.impactYawRate)+.15*impulse*arm*gate,-.9,.9);
+  const slip=clamp(finite(sim.impactSlip),-.22,.22);
+  const travel=bodyRel+(sim.reversing?Math.PI:0)+slip;
+  // Velocity after the push, resolved ahead of and left of current travel.
+  const ahead=speed+impulse*(nx*Math.sin(travel)+ny*Math.cos(travel));
+  const left=impulse*(nx*Math.cos(travel)-ny*Math.sin(travel));
+  // The floor on `ahead` stops a hard stop from reading as a turn-around.
+  sim.impactSlip=clamp(slip+Math.atan2(left,Math.max(3,ahead))*gate,-.22,.22);
+}
+
 export function applyTrafficImpact(sim,car,event){
   if(!sim)return null;
   if(!event||![event.normalSide,event.normalAlong,event.closing,event.tangent].every(Number.isFinite)||
@@ -75,6 +103,10 @@ export function applyTrafficImpact(sim,car,event){
   sim.impactKickSide=clamp(finite(sim.impactKickSide)-bodySide*pulse,-1,1);
   sim.impactKickFront=clamp(finite(sim.impactKickFront)+bodyFront*pulse,-1,1);
   sim.lateralSpeed=finite(sim.lateralSpeed)*(1-.65*severity);
+  if(sim.freeRoam===true&&!sim.driftActive){
+    if(sim.speed>0)freeRoamKick(sim,event,before,closing,impulse,bodyRel);
+    else{delete sim.impactYawRate;delete sim.impactSlip;}
+  }
   if(sim.driftActive&&sim.speed>1.5&&closing>.04){
     // Bounded change to ACTUAL travel direction and yaw rate, not body pose
     // or steering input. Steering and V11 wet tyre recovery stay in charge.
@@ -105,5 +137,5 @@ export function decayImpactFeedback(sim,dt){
   }
 }
 export function resetImpactFeedback(sim){
-  for(const name of ['impactKickSide','impactKickFront'])if(Object.hasOwn(sim,name))delete sim[name];
+  for(const name of ['impactKickSide','impactKickFront','impactYawRate','impactSlip'])if(Object.hasOwn(sim,name))delete sim[name];
 }
