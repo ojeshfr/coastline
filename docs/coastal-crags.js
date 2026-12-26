@@ -79,6 +79,114 @@ function hostNormalAt(t,p,n,x,z){
  }
  return null;
 }
+// Exact seaward height query on terrain columns 0..10 using the same
+// A-B-D / B-C-D triangulation as world.js tileSurface() and groundAt().
+export function headlandGroundAt(t,p,x,z){
+ const s=t.terrainStride,step=t.terrainStep,z0=t.id*192;
+ if(z<z0||z>z0+192)return -Infinity;
+ const j=clamp(Math.floor((z-z0)/step),0,t.terrainCount-1),f=clamp((z-z0)/step-j,0,1),r=j*s*3,n=r+s*3;
+ const last=Math.min(10,s-2);
+ for(let i=0;i<=last;i++){const a=r+i*3,b=n+i*3,d=a+3,c=b+3,lo=mix(p[a],p[b],f),hi=mix(p[d],p[c],f);if(x<lo-1e-7||x>hi+1e-7)continue;
+  const diag=mix(p[d],p[b],f),yD=mix(p[d+1],p[b+1],f);if(x<=diag)return mix(mix(p[a+1],p[b+1],f),yD,clamp((x-lo)/Math.max(1e-7,diag-lo),0,1));
+  return mix(yD,mix(p[d+1],p[c+1],f),clamp((x-diag)/Math.max(1e-7,hi-diag),0,1));}return -Infinity;
+}
+// Deterministic weathered stone lookout-ruin site on the first accessible
+// headland (overlook-1, tile -1), strictly seaward of the guardrail (-19.28 m)
+// and clear of the pavilion, benches, and telescope sightlines.
+export function planHeadlandRuin(t,host,roadX){
+ if(!t||t.mobile||t.id!==-1||t.feature!=='overlook'||!host)return null;
+ const centerZ=-105,halfLen=2.5,width=2.6,railOuter=-19.28,minRailGap=1.0;
+ const zMin=centerZ-halfLen,zMax=centerZ+halfLen,cx=roadX(centerZ);
+ // Check road drift along the full fixed-world-X footprint so no corner on a
+ // curved headland ever grazes the guardrail at roadX(z) + railOuter.
+ let maxRoadDrift=-Infinity;
+ for(let iz=0;iz<=8;iz++)maxRoadDrift=Math.max(maxRoadDrift,roadX(mix(zMin,zMax,iz/8))-cx);
+ let best=null;
+ for(const maxO of [-20.3,-20.8,-21.4,-22.0,-22.8]){
+  const minO=maxO-width;
+  // Worst-case road-relative offset at any z in [zMin, zMax] is cx + maxO - roadX(z).
+  let minRailClear=Infinity;
+  for(let iz=0;iz<=8;iz++)minRailClear=Math.min(minRailClear,(roadX(mix(zMin,zMax,iz/8))+railOuter)-(cx+maxO));
+  if(minRailClear<minRailGap)continue;
+  let minY=Infinity,maxY=-Infinity,ok=true,samples=0;
+  for(let iz=0;iz<=4&&ok;iz++){
+   const z=mix(zMin,zMax,iz/4);
+   for(let io=0;io<=2;io++){
+    const wx=cx+mix(minO,maxO,io/2),y=headlandGroundAt(t,host,wx,z);
+    if(!Number.isFinite(y)||y<-10.1){ok=false;break;}
+    minY=Math.min(minY,y);maxY=Math.max(maxY,y);samples++;
+   }
+  }
+  if(!ok||samples!==15)continue;
+  const spread=maxY-minY;
+  // Require a believable plateau/brow without hanging over a vertical drop.
+  if(spread>2.2)continue;
+  // Also ensure a modest outer brow margin seaward of minO doesn't collapse abruptly.
+  const browY=headlandGroundAt(t,host,cx+minO-.55,centerZ);
+  if(!Number.isFinite(browY)||minY-browY>1.55)continue;
+  best={id:t.id,centerZ,zMin,zMax,minO,maxO,width,length:halfLen*2,minY,maxY,spread,
+   railClearance:minRailClear,maxRoadDrift,ground:(x,z)=>headlandGroundAt(t,host,x,z),roadX};
+ }
+ return best;
+}
+function ruinUV(a,b){
+ const tri=v=>{const f=Math.abs(v*.26)%2;return mix(.12,.88,f<=1?f:2-f);};
+ return [tri(a),tri(b)];
+}
+// Appends outward-wound non-shared masonry faces into CoastalCrags' single
+// BufferGeometry so the ruin adds zero draw calls, zero materials, zero
+// shadow casters, and crisp normals (coastEmbed = 1 suppresses host blend).
+function appendHeadlandRuin(plan,pos,uv,weight,blend,inds){
+ const {centerZ,minO,maxO,minY,maxY,ground,roadX}=plan;
+ const cx=roadX(centerZ),datum=maxY,footBase=minY-.48,vertexStart=pos.length/3;
+ let blocks=0,quads=0;
+ const emitQuad=(p0,p1,p2,p3,u0,v0,u1,v1,u2,v2,u3,v3)=>{
+  const base=pos.length/3;
+  pos.push(...p0,...p1,...p2,...p3);
+  uv.push(u0,v0,u1,v1,u2,v2,u3,v3);
+  weight.push(1,1,1,1);blend.push(1,1,1,1);
+  inds.push(base,base+1,base+2,base,base+2,base+3);quads++;
+ };
+ const addBlock=(o0,o1,y0,y1,z0,z1)=>{
+  const x0=cx+o0,x1=cx+o1;
+  // Top (+Y)
+  emitQuad([x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0],...ruinUV(x0,z1),...ruinUV(x1,z1),...ruinUV(x1,z0),...ruinUV(x0,z0));
+  // East / roadward (+X)
+  emitQuad([x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],...ruinUV(z1,y0),...ruinUV(z0,y0),...ruinUV(z0,y1),...ruinUV(z1,y1));
+  // West / seaward (-X)
+  emitQuad([x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0],...ruinUV(z0,y0),...ruinUV(z1,y0),...ruinUV(z1,y1),...ruinUV(z0,y1));
+  // South (+Z)
+  emitQuad([x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],...ruinUV(x0,y0),...ruinUV(x1,y0),...ruinUV(x1,y1),...ruinUV(x0,y1));
+  // North (-Z)
+  emitQuad([x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],...ruinUV(x1,y0),...ruinUV(x0,y0),...ruinUV(x0,y1),...ruinUV(x1,y1));
+  blocks++;
+ };
+ // Stepped dry-stone foundation plinth extending well below lowest sampled corner.
+ addBlock(minO,maxO,footBase,datum+.22,centerZ-2.50,centerZ+2.50);
+ // North bastion corner pier (weathered watch-post silhouette) and cap.
+ addBlock(minO+.04,minO+1.16,datum+.20,datum+1.82,centerZ-2.42,centerZ-1.26);
+ addBlock(minO-.04,minO+1.24,datum+1.82,datum+2.00,centerZ-2.48,centerZ-1.20);
+ // Stepped broken north flank wall tapering back toward the roadward brow.
+ addBlock(minO+1.14,maxO-.16,datum+.20,datum+1.06,centerZ-2.36,centerZ-1.72);
+ addBlock(maxO-.62,maxO-.10,datum+1.06,datum+1.30,centerZ-2.34,centerZ-1.74);
+ // Low seaward parapet segments framing an open central embrasure toward the sea stack.
+ addBlock(minO+.06,minO+.68,datum+.20,datum+.88,centerZ-1.28,centerZ-.34);
+ addBlock(minO+.06,minO+.68,datum+.20,datum+.74,centerZ+.44,centerZ+1.34);
+ // South lower broken corner pier and weathered cap block.
+ addBlock(minO+.06,minO+1.08,datum+.20,datum+1.46,centerZ+1.32,centerZ+2.38);
+ addBlock(minO+.12,minO+.96,datum+1.46,datum+1.64,centerZ+1.38,centerZ+2.18);
+ // Short stepped south flank return.
+ addBlock(minO+1.06,maxO-.48,datum+.20,datum+.86,centerZ+1.78,centerZ+2.32);
+ // One grounded fallen ashlar block resting on the inner step beside the north pier.
+ addBlock(minO+1.22,minO+1.94,datum+.20,datum+.54,centerZ-1.14,centerZ-.58);
+ // Verify foundation burial against every plinth corner on the real terrain grid.
+ let minFootBurial=Infinity;
+ for(const o of [minO,maxO])for(const z of [centerZ-2.50,centerZ+2.50]){
+  const gy=ground(cx+o,z);
+  if(Number.isFinite(gy))minFootBurial=Math.min(minFootBurial,gy-footBase);
+ }
+ return {id:plan.id,centerZ,minO,maxO,baseY:footBase,maxY:datum+2.00,minFootBurial,railClearance:plan.railClearance,blocks,quads,triangles:quads*2,vertexStart,vertexCount:pos.length/3-vertexStart};
+}
 export class CoastalCrags{
  constructor(world,env){this.w=world;this.env=env;this.loaded=false;this.done=false;this.requested=false;this.tiles=new Map();this.maps=[];this.zone=Infinity;this.job=null;this.cancelJob=null;this.ctl=null;this.samples=null;this.mat=null;}
  _load(){
@@ -144,6 +252,8 @@ export class CoastalCrags{
    for(let i=0;i<src.ix.length;i+=3){const ia=base+src.ix[i],ib=base+src.ix[i+1],ic=base+src.ix[i+2];if(reversed)inds.push(ia,ic,ib);else inds.push(ia,ib,ic);}
    stats.push({sel,center,width,minClear,maxVisible,edgeBurial,below,total:src.nv,minSpan});
   }
+  const ruinPlan=planHeadlandRuin(t,host,roadX);
+  const ruinStats=ruinPlan?appendHeadlandRuin(ruinPlan,pos,uv,weight,blend,inds):null;
   if(!inds.length)return null;
   // A long outer triangle could span a recess even when both its vertices
   // are buried. Sink just that outer ridge below every sampled intervening
@@ -168,7 +278,7 @@ export class CoastalCrags{
    const len=Math.hypot(normals[k],normals[k+1],normals[k+2]);if(len>1e-7)for(let c=0;c<3;c++)normals[k+c]/=len;
   }
   g.computeBoundingSphere();
-  const m=new THREE.Mesh(g,this.mat);m.name='Photogrammetry · coastal quarry beds';m.castShadow=false;m.receiveShadow=true;m.userData.cragSites=stats;m.matrixAutoUpdate=false;m.updateMatrix();this.w.root.add(m);return m;
+  const m=new THREE.Mesh(g,this.mat);m.name='Photogrammetry · coastal quarry beds';m.castShadow=false;m.receiveShadow=true;m.userData.cragSites=stats;if(ruinStats)m.userData.headlandRuin=ruinStats;m.matrixAutoUpdate=false;m.updateMatrix();this.w.root.add(m);return m;
  }
  _clearJob(){if(this.job!==null){this.cancelJob?.(this.job);this.job=null;this.cancelJob=null;}}
  _stream(){

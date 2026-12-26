@@ -6,6 +6,7 @@ import {GLTFLoader} from './docs/vendor/loaders/GLTFLoader.js';
 import {TownPeople,PERSON_SPECS,choosePeople,PEOPLE_MAX_VISIBLE,PEOPLE_MAX_TRIANGLES} from './docs/town-people.js';
 import {validTownPropGLB} from './docs/town-photoreal-props.js';
 import {isInTownBranchReservedEnvelope} from './docs/town-route-graph.js';
+import {PEOPLE_MAX_PER_TILE} from './docs/town-people-layout.js';
 const ab=buf=>buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength);
 const receipt=JSON.parse(readFileSync(new URL('./docs/licenses/hsrd100-town-person-receipts.json',import.meta.url),'utf8'));
 const source=readFileSync(new URL('./docs/licenses/HSRD-100-CC-BY-4.0.txt',import.meta.url),'utf8');
@@ -29,7 +30,7 @@ const high=host('high'),low=host('low'),tiles=new Map();
 let total=0; const sites=[];
 for(const id of [-20,-21,-22]){
   const t=w.makeTile(high,id),lt=w.makeTile(low,id),p=t.coastalTown.people;
-  assert.ok(p.length>=2&&p.length<=4,JSON.stringify({id,people:p}));
+  assert.ok(p.length>=2&&p.length<=PEOPLE_MAX_PER_TILE,JSON.stringify({id,people:p}));
   total+=p.length;sites.push(...p.map(v=>({tile:id,...v})));assert.deepEqual(lt.coastalTown.people,[]);
   const t2=w.makeTile(high,id);assert.deepEqual(t2.coastalTown.people,p);
   const props=t.group.children.find(o=>o.material===high.propMatHigh);assert.ok(props);

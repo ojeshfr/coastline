@@ -1,8 +1,9 @@
 import { isInTownBranchReservedEnvelope } from './town-route-graph.js';
 
 export const PEOPLE_RADIUS = 0.55;
-export const PEOPLE_MAX_PER_TILE = 4;
+export const PEOPLE_MAX_PER_TILE = 6;
 export const PEOPLE_SUPPORT_TOLERANCE = 0.065;
+export const PEOPLE_ANCHORS = Object.freeze([26, 54, 82, 110, 138, 166]);
 
 // Exact projected triangle interpolation of the existing six-strip sidewalk geometry.
 export function sampleWalkwayTop(batch, range, x, z) {
@@ -56,7 +57,7 @@ export function planTownPeople(id,plan,streetLife,branchFurniture,doorstepAccess
     if(tile.rocks.some(([px,,pz,w,,len])=>Math.hypot(x-px,z-pz)<r+Math.max(w,len)*.65))return true;
     return selected.some(q=>Math.hypot(x-q.x,z-q.z)<9);
   };
-  const anchors=[32,76,115,159];
+  const anchors=PEOPLE_ANCHORS;
   for(let n=0;n<anchors.length;n++){
     let found=null;
     for(const dz of [0,-3,3,-6,6,-9,9,-12,12]){
