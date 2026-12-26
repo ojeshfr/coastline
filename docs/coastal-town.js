@@ -752,22 +752,43 @@ export function planBranchFurniture(id, buildings, { roadX, surface }) {
 
 // Compact procedural terracotta planter with multi-tuft greenery & optional blossoms.
 function addPlanterProp(b, x, y, z, angle, box, tint, hasBlossom = false) {
-  const terra = tint(0xad6a4b);
-  const rim = tint(0xc17c5b);
-  const soil = tint(0x4b3f33);
-  const leafA = tint(0x486b42);
-  const leafB = tint(0x5b7f4d);
-  const blossom = tint(0xcf6a60);
-  box(b, x, y + 0.24, z, 0.62, 0.50, 0.62, terra, angle);
-  box(b, x, y + 0.52, z, 0.72, 0.09, 0.72, rim, angle);
-  box(b, x, y + 0.56, z, 0.58, 0.03, 0.58, soil, angle);
-  box(b, x - 0.08, y + 0.80, z - 0.06, 0.42, 0.46, 0.40, leafA, angle + 0.25);
-  box(b, x + 0.12, y + 0.74, z + 0.10, 0.38, 0.36, 0.36, leafB, angle - 0.35);
-  if (hasBlossom) {
-    box(b, x + 0.02, y + 1.00, z - 0.04, 0.22, 0.16, 0.22, blossom, angle + 0.15);
+  const terra=tint(0xa96144), rim=tint(0xc68a66), soil=tint(0x4b3a2e);
+  const leafColors=[0x3e623c,0x63834a,0x4c763f,0x73904d].map(tint);
+  const petals=[0xc85857,0xda7973,0xe7b2a5].map(tint);
+  const N=12;
+  const p=(r,h,a)=>[x+Math.cos(a)*r,y+h,z+Math.sin(a)*r];
+  // Tapered terracotta bowl, rounded lip, recessed soil. Maximum radius .36m.
+  for(let j=0;j<N;j++){
+    const a=angle+j/N*PI*2,c=angle+(j+1)/N*PI*2;
+    b.face(p(.255,.02,a),p(.323,.48,a),p(.323,.48,c),p(.255,.02,c),terra);
+    b.face(p(.323,.45,a),p(.357,.48,a),p(.357,.48,c),p(.323,.45,c),rim);
+    b.face(p(.357,.48,a),p(.357,.55,a),p(.357,.55,c),p(.357,.48,c),rim);
+    b.face(p(.357,.55,a),p(.302,.55,a),p(.302,.55,c),p(.357,.55,c),rim);
+    b.face(p(.302,.55,a),p(.302,.51,a),p(.302,.51,c),p(.302,.55,c),terra);
+    b.tri([x,y+.515,z],p(.303,.515,c),p(.303,.515,a),soil);
+  }
+  // Twenty-four individually shaped leaves with an actual folded midrib, not
+  // a green mass of boxes. Deterministic spatial variation, max radial .46m.
+  for(let j=0;j<24;j++){
+    const a=angle+j*2.399963229728653+(Math.sin(x*.123+z*.087+j*13.71)*.13);
+    const tier=j%3, rad=.28+.06*tier, h=.68+.085*tier+Math.sin(j*4.4+x*.03)*.04;
+    const cx=x+Math.cos(a)*rad, cz=z+Math.sin(a)*rad;
+    const dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx;
+    const start=[x+dx*.065,y+.56,z+dz*.065], mid=[cx,y+h,cz], tip=[cx+dx*.085,y+h+.055,cz+dz*.085];
+    const w=.058+.014*(j%4);
+    const left=[cx+sx*w-dx*.028,y+h-.022,cz+sz*w-dz*.028],right=[cx-sx*w-dx*.028,y+h-.022,cz-sz*w-dz*.028];
+    const col=leafColors[j%4];
+    b.tri(start,left,mid,col); b.tri(start,mid,right,col);b.tri(mid,left,tip,col);b.tri(mid,tip,right,col);
+    // Same leaf underside with subtle darker tint ensures a natural silhouette.
+    b.tri(start,mid,left,leafColors[(j+1)%4]);b.tri(start,right,mid,leafColors[(j+1)%4]);
+    b.tri(mid,tip,left,leafColors[(j+1)%4]);b.tri(mid,right,tip,leafColors[(j+1)%4]);
+  }
+  if(hasBlossom)for(let j=0;j<5;j++){
+    const a=angle+j*2.3999632297, cx=x+Math.cos(a)*(.16+.025*(j%3)),cz=z+Math.sin(a)*(.16+.025*(j%3)),h=y+.90+.035*(j%2);
+    const center=[cx,h,cz],c=petals[j%3];
+    for(let k=0;k<5;k++){const u=a+k*PI*2/5,v=u+PI*2/5;b.tri(center,[cx+Math.cos(v)*.065,h-.018,cz+Math.sin(v)*.065],[cx+Math.cos(u)*.065,h-.018,cz+Math.sin(u)*.065],c);}
   }
 }
-
 // Coastal village wooden crate stack & banded barrel/amphora (zero logos/text).
 function addCratesProp(b, x, y, z, angle, box, tint) {
   const pine = tint(0x9a7b56);
