@@ -33,6 +33,9 @@ const CLASS = Object.freeze({
   gt:    Object.freeze([24.6,32.0,1.9,.62,1.18,1.70,1.95,2.70,.52,.70]),
   apex:  Object.freeze([27.0,33.5,2.0,.53,1.13,1.58,2.15,2.90,.36,.67])
 });
+// Match nearTrafficGeometry front bumper wrap in docs/cars.js so near-LOD
+// front indicators sit flush along the curved headlamp corner instead of floating.
+const FRONT_WRAP = Object.freeze({van:.085,suv:.135,sedan:.135,gt:.175,apex:.175});
 const WANDER_RATE=.54, BUMPER_GAP=2.5;
 const abs = Math.abs, min = Math.min, max = Math.max;
 const cap = (v,lo,hi) => max(lo,min(hi,v));
@@ -126,6 +129,7 @@ export class Traffic {
     this._shadowPos=this._shadows?new THREE.Vector3():null;
     this._indicators=indicators(scene);
     this._indicatorMatrix=this._indicators?new THREE.Matrix4():null;
+    this._indicatorTurn=this._indicators?new THREE.Matrix4():null;
     this._indicatorPoint=this._indicators?new THREE.Vector3():null;
     this.setQuality(quality);
     this.reset(0);
@@ -155,16 +159,25 @@ export class Traffic {
   }
   _syncIndicators() {
     const mesh=this._indicators;if(!mesh)return;
-    const m=this._indicatorMatrix,point=this._indicatorPoint;let n=0;
+    const m=this._indicatorMatrix,turn=this._indicatorTurn,point=this._indicatorPoint;let n=0;
     for(let i=0;i<this._count;i++){
       const a=this.actors[i];if(!a.active||!a.signalOn||!a.signalSide||abs(a.z-this._z)>145)continue;
-      const lx=a.signalSide*a.width*.335,quat=a.model.quaternion;
+      const lx=a.signalSide*a.width*.335,quat=a.model.quaternion,half=a.length*.5;
+      const wrap=FRONT_WRAP[a.type]||0;
       for(let end=-1;end<=1;end+=2){
-        const lz=end*(a.length*.5+.046),ly=end<0?a.profile[8]-.049:a.profile[9]-.062;
+        let lz=end*(half+.046),yaw=0;
+        const ly=end<0?a.profile[8]-.049:a.profile[9]-.062;
+        if(end<0&&!a.farLod&&wrap>0){
+          const ffw=a.width*.415,u=cap(abs(lx)/ffw,0,1);
+          lz=-half+wrap*u*u-.042;
+          yaw=-a.signalSide*Math.atan(2*wrap*abs(lx)/(ffw*ffw));
+        }
         // Fully local to the fascia, not a yaw-only billboard: lamps stay on
         // the model when it pitches uphill or rolls across the slope.
         point.set(lx,ly,lz).applyQuaternion(quat).add(a.model.position);
-        m.makeRotationFromQuaternion(quat);m.setPosition(point);
+        m.makeRotationFromQuaternion(quat);
+        if(yaw)m.multiply(turn.makeRotationY(yaw));
+        m.setPosition(point);
         mesh.setMatrixAt(n++,m);
       }
     }
@@ -185,10 +198,10 @@ export class Traffic {
     const color=PAINTS[(i*7+Math.floor(i/3))%PAINTS.length];
     let model=createCar(type,color,{traffic:true});
     const kind=String(def.category||'')+' '+type;
-    let a={i,model,mesh:model,profile:CLASS[type]||CLASS.sedan,active:false,dir:i%2===0?-1:1,lane:0,target:0,
+    let a={i,model,mesh:model,type,profile:CLASS[type]||CLASS.sedan,active:false,dir:i%2===0?-1:1,lane:0,target:0,
       z:0,x:0,y:0,v:0,desired:24,headway:1.3,maxAccel:2,acc:0,relax:3,
       laneTime:0,laneDuration:3.4,lateral:0,latV:0,roadV:0,yaw:0,pitch:0,roll:0,brain:0,drive:0,
-      signalLead:0,signalClock:0,signalSide:0,signalOn:false,
+      signalLead:0,signalClock:0,signalSide:0,signalOn:false,farLod:false,
       length:model.userData.length||(/truck|lorry|van|bus/i.test(kind)?5.6:4.55),
       width:model.userData.width||1.85,vis:{speed:0,steer:0,dt:0,brake:false},brakeState:null,touch:false,touched:false,
       counted:false,lastSide:0,lastLong:0,haveRelative:false,wheel:0,
@@ -388,7 +401,9 @@ export class Traffic {
     a.yaw=dt>0?a.yaw+cap(angle(desiredYaw-a.yaw)*(1-Math.exp(-12*dt)),-.90*dt,.90*dt):desiredYaw;
     a.pitch=roadPitch(a.z,a.yaw);a.roll=roadRoll(a.z,a.yaw);
     a.model.rotation.set(a.pitch,a.yaw,a.roll,'YXZ');
-    setTrafficVisualDistance(a.model,abs(a.z-this._z));
+    const dist=abs(a.z-this._z);
+    setTrafficVisualDistance(a.model,dist);
+    a.farLod=a.farLod?dist>95:dist>=125;
     const wheels=a.model.userData.wheels;
     if(wheels && dt>0 && abs(a.z-this._z)<88) {
       a.wheel=(a.wheel+a.v*dt/0.34)%TWO_PI;

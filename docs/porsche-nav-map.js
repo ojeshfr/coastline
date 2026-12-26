@@ -19,11 +19,13 @@ export const NAV_DEFAULTS = Object.freeze({
   step: 6,
   maxSamples: 64,
   roadWidthM: 14.86,
-  scalePxPerM: 0.56,
+  scalePxPerM: 0.62,
   scaleBarM: 100,
 });
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const TAU = Math.PI * 2;
+const HEADING_BINS = 256;
 const COMPASS_DIRS = Object.freeze(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']);
 
 /** Wrap any angle in radians into `[-π, π]`. */
@@ -45,9 +47,10 @@ export function navQuantizedKey({
   if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(heading)) {
     return 'invalid';
   }
-  const qx = Math.round(x * 4);
-  const qz = Math.round(z * 1.5);
-  const qh = Math.round(heading * 40);
+  const qx = Math.round(x * 2);
+  const qz = Math.round(z);
+  const wrapped = wrapAngle(heading);
+  const qh = ((Math.round((wrapped / TAU) * HEADING_BINS) % HEADING_BINS) + HEADING_BINS) % HEADING_BINS;
   const qfr = freeRoam === true ? 1 : 0;
   const qrev = reversing === true ? 1 : 0;
   return `1/${qx}/${qz}/${qh}/${qfr}/${qrev}`;
