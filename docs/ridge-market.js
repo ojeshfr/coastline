@@ -232,7 +232,7 @@ const LOT_SPECS = Object.freeze({
     { dz: 22,  o: 32.0, w: 7.2, d: 11.2, floors: 2, roof: 'flat',    arcade: false, tier: 1 },
     // Elevated upper ridge overlooking the reserved future spur corridor
     { dz: 64,  o: 39.8, w: 5.8, d: 10.4, floors: 3, roof: 'hipped',  arcade: false, tier: 2 },
-    { dz: 88,  o: 42.5, w: 5.2, d: 12.0, floors: 3, roof: 'pitched', arcade: false, tier: 2 },
+    { dz: 79,  o: 44.0, w: 4.0, d: 9.0, floors: 3, roof: 'pitched', arcade: false, tier: 2 },
     { dz: 116, o: 45.5, w: 5.2, d: 11.0, floors: 2, roof: 'flat',    arcade: false, tier: 2 },
     { dz: 136, o: 42.6, w: 7.6, d: 12.8, floors: 2, roof: 'pitched', arcade: false, tier: 2 },
     // Mid-terrace pocket safely seaward/inland of corridor curve at dz=50..145

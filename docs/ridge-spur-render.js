@@ -83,6 +83,84 @@ export function ridgeSpurShelfHeight(o, z, base, roadYVal) {
   return mix(base, target, w);
 }
 
+// ---- Rendered-mesh alignment (chunk -24 only) --------------------------------
+// The analytic shelf alone cannot keep the ground under the road: terrain
+// stations are 6-20 m apart, so triangles spanning the shelf edge ride over the
+// asphalt. Here two fixed station indices per tier are moved to either side of
+// the paved ribbon and every vertex between them is put on the road grade.
+export const SPUR_MESH_MARGIN = 1.25;          // covers curb + apron (1.03 m)
+const SPUR_MESH_INLAND_GUARD = 8.3;            // C1 verge station never moves
+const EDGE_SAMPLES = 480;
+const PAVED_EDGES = (() => {
+  const out = [];
+  for (let i = 0; i <= EDGE_SAMPLES; i++) {
+    const s = sampleSpurAtZ(SPUR_Z_END + SPUR_SPAN_Z * (i / EDGE_SAMPLES));
+    for (const side of [-1, 1]) {
+      const x = s.x + side * s.normalX * s.asphaltHalfWidth;
+      const z = s.z + side * s.normalZ * s.asphaltHalfWidth;
+      out.push({ z, side, o: x - roadX(z) });
+    }
+  }
+  return out;
+})();
+let bandZ = NaN, bandMobile = false, bandValue = null;
+
+// Flat interval [a, b] for one terrain row. The window spans both adjacent rows
+// (High 2 m, Low 12 m), so the chords joining a and b between neighbouring rows
+// stay outside the paved ribbon over the whole cell.
+export function ridgeSpurMeshBand(z, mobile) {
+  if (z === bandZ && mobile === bandMobile) return bandValue;
+  const reach = (mobile ? 12 : 2) + 0.5;
+  let lo = Infinity, hi = -Infinity;
+  if (z > SPUR_Z_END - reach - 4 && z < SPUR_Z_START + reach + 4) {
+    for (const e of PAVED_EDGES) {
+      if (Math.abs(e.z - z) > reach) continue;
+      // Both edges feed both bounds: a skewed end section may place only one
+      // of its two edge points inside the window.
+      lo = Math.min(lo, e.o);
+      hi = Math.max(hi, e.o);
+    }
+  }
+  let band = null;
+  if (lo !== Infinity) {
+    const toC1 = lo - SPUR_MESH_MARGIN < SPUR_MESH_INLAND_GUARD + 1;
+    const a = toC1 ? SPUR_MESH_INLAND_GUARD + 0.3 : lo - SPUR_MESH_MARGIN;
+    band = { a, b: Math.max(a + 2, hi + SPUR_MESH_MARGIN), toC1 };
+  }
+  bandZ = z; bandMobile = mobile; bandValue = band;
+  return band;
+}
+
+// Re-station one terrain row in place. Vertex count, the seaward half and the
+// C1 stations are untouched; indices are identical for every warped row.
+export function ridgeSpurStations(offsets, z, mobile) {
+  const band = ridgeSpurMeshBand(z, mobile);
+  if (!band) return offsets;
+  const { a, b } = band;
+  const p = offsets.findIndex(o => o > 0);
+  const guard = p + 1;                          // o = 8.3
+  const ia = p + (mobile ? 3 : 5);
+  const ib = p + (mobile ? 5 : 12);
+  const last = p + (mobile ? 6 : 18);           // next station out is 52 / 41
+  if (mobile) offsets[guard + 1] = Math.max(mix(SPUR_MESH_INLAND_GUARD, a, 0.5), a - 5);
+  else for (let k = guard + 1; k < ia; k++) offsets[k] = mix(SPUR_MESH_INLAND_GUARD, a, (k - guard) / (ia - guard));
+  for (let k = ia; k <= ib; k++) offsets[k] = mix(a, b, (k - ia) / (ib - ia));
+  for (let k = ib + 1; k <= last; k++) {
+    offsets[k] = Math.max(offsets[k], b + 2 + (mobile ? 2.5 : 0.25) * (k - ib - 1));
+  }
+  return offsets;
+}
+
+// Height of a rendered terrain vertex; `base` is the analytic terrain height.
+export function ridgeSpurMeshHeight(o, z, mobile, base, roadYVal) {
+  if (!(o > 0)) return base;
+  const band = ridgeSpurMeshBand(z, mobile);
+  if (!band) return base;
+  const target = roadYVal - SPUR_SHELF_DROP;
+  if (o >= band.a - 1e-9 && o <= band.b + 1e-9) return target;
+  return band.toC1 && o < band.a ? Math.min(base, target) : base;
+}
+
 // Monotonic bisection finding t in [0, 1] along cross-section [left -> right]
 // where x - roadX(z) equals C1_HALF_WIDTH (7.50 m), ensuring zero C1 overlap.
 function clipEdgeToC1(lx, lz, rx, rz, roadXFn) {

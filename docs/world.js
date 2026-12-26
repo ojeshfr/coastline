@@ -16,7 +16,7 @@ import { coastRegion, regionalTerraceHeight,regionalTerrainColor,regionalTree,te
 import { isTownChunk, townWeight, townShelfHeight, isTownReserved, buildCoastalTown } from './coastal-town.js';
 import { isRidgeMarketChunk, ridgeMarketWeight, ridgeMarketShelfHeight, isRidgeMarketReserved, buildRidgeMarket } from './ridge-market.js';
 import { branchShelfHeight, buildTownBranchGeometry } from './town-branch-render.js';
-import { ridgeSpurShelfHeight, buildRidgeSpurGeometry } from './ridge-spur-render.js';
+import { ridgeSpurShelfHeight, buildRidgeSpurGeometry, ridgeSpurStations, ridgeSpurMeshHeight } from './ridge-spur-render.js';
 import { woodlandPocket, woodlandCorridor, woodlandHeight, woodlandColor, woodlandStand, woodlandEnclosureCandidates } from './woodland-pocket.js';
 // Shared bounded directional woodland-valley GLSL (zero texture fetches, exits
 // immediately outside u in [8.90, 12.22]). High desktop materials only.
@@ -1069,14 +1069,18 @@ function districtSign(props,sign,id,z,mobile,site=null){
 }
 function terrainOffsets(z,mobile,cut=null,row=null){
  const edge=row?row.edge:cliffEdge(z),be=row?row.beach:beachWidth(z);
- if(mobile)return [-edge-36,-edge-9-be,-edge-5.6,-edge-4.4,-edge-3,-edge,-8.3,-7.25,7.25,8.3,10.3,13,16,22,32,52,83,130,220,380,650,1000,1620];
+ if(mobile)return ridgeSpurStations([-edge-36,-edge-9-be,-edge-5.6,-edge-4.4,-edge-3,-edge,-8.3,-7.25,7.25,8.3,10.3,13,16,22,32,52,83,130,220,380,650,1000,1620],z,true);
  const t=(cut||rightCut(z)).toe;
  // Extra cross-sections sit where the natural rock beds actually turn.
  // Inner 8cm overlap keeps a watertight shoulder against the 6m road grid.
  const stations=seawardBedContext(z,row).profile.stations;
- return [-edge-47,-edge-19-be,-edge-9-be,...stations.slice().reverse().map(t=>-edge-t),-(edge+8.3)/2,-8.3,-7.42,
+ return ridgeSpurStations([-edge-47,-edge-19-be,-edge-9-be,...stations.slice().reverse().map(t=>-edge-t),-(edge+8.3)/2,-8.3,-7.42,
   7.42,8.3,mix(8.3,t,.5),t-.30,t+.20,t+.62,t+1.05,t+1.55,t+2.05,t+2.58,t+3.16,t+3.76,t+4.46,t+5.25,t+6.6,t+8.8,t+11.8,t+15.8,t+21.8,
-  41,42.5,45.0,49,52.6,55.0,59.8,63.6,66.3,70,75.7,78.5,83,88,94,125,166,216,288,380,505,680,910,1250,1870];
+  41,42.5,45.0,49,52.6,55.0,59.8,63.6,66.3,70,75.7,78.5,83,88,94,125,166,216,288,380,505,680,910,1250,1870],z,false);
+}
+// Rendered terrain vertex height: analytic terrain plus the spur road bed.
+function meshHeight(o,z,mobile,cut=null,row=null){
+ return ridgeSpurMeshHeight(o,z,mobile,terrainHeight(o,z,mobile,cut,row),row?row.roadY:roadY(z));
 }
 // During High mesh construction only, reuse exact z-dependent fields
 // across the row's 55 vertices and their lateral derivative probes. No
@@ -1094,7 +1098,7 @@ function drawTerrain(tile,z0,mobile=false){
  for(let j=0;j<=count;j++){
   const z=z0+L*j/count,rx=roadX(z),cut=mobile?null:rightCut(z),row=mobile?null:terrainRow(z,rx),os=terrainOffsets(z,mobile,cut,row);
   for(let n=0;n<os.length;n++){
-   const o=os[n],vy=terrainHeight(o,z,mobile,cut,row),tag=mobile?[0,0]:cliffTag(o,z,cut,row);
+   const o=os[n],vy=meshHeight(o,z,mobile,cut,row),tag=mobile?[0,0]:cliffTag(o,z,cut,row);
    const i=land.v([rx+o,vy,z],terrainAppearance(o,z,vy,mobile,cut,tag,row));
    if(!mobile){land.cliff.push(...tag);
     // At the existing plateau/toe stations, UV feather and bed coverage
@@ -1131,8 +1135,8 @@ function joinTerrainNormals(geo,z0,mobile){
   const ca=mobile?null:rightCut(z-step),cb=mobile?null:rightCut(z),cc=mobile?null:rightCut(z+step);const a=terrainOffsets(z-step,mobile,ca),b=terrainOffsets(z,mobile,cb),c=terrainOffsets(z+step,mobile,cc);
   for(let i=0;i<b.length;i++){
    const lo=i>0&&Math.sign(b[i-1])===Math.sign(b[i])?i-1:i,hi=i+1<b.length&&Math.sign(b[i+1])===Math.sign(b[i])?i+1:i;
-   const dx=b[hi]-b[lo],dy=terrainHeight(b[hi],z,mobile,cb)-terrainHeight(b[lo],z,mobile,cb);
-   const tzx=roadX(z+step)+c[i]-roadX(z-step)-a[i],tzy=terrainHeight(c[i],z+step,mobile,cc)-terrainHeight(a[i],z-step,mobile,ca),tzz=2*step;
+   const dx=b[hi]-b[lo],dy=meshHeight(b[hi],z,mobile,cb)-meshHeight(b[lo],z,mobile,cb);
+   const tzx=roadX(z+step)+c[i]-roadX(z-step)-a[i],tzy=meshHeight(c[i],z+step,mobile,cc)-meshHeight(a[i],z-step,mobile,ca),tzz=2*step;
    const nx=-tzz*dy,ny=tzz*dx,nz=tzx*dy-tzy*dx,len=Math.hypot(nx,ny,nz)||1;
    n.setXYZ(row*b.length+i,nx/len,ny/len,nz/len);
   }
