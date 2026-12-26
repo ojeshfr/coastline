@@ -98,15 +98,20 @@ export function engineWeights(anchors,rpm){
   return out;
 }
 /** Read actual state only; never mutate physics or fabricate RPM from speed. */
-export function effectTargets({sim={},transmission={},input={},weather={},cameraMode='chase',driving=false}={}){
+export function effectTargets({sim={},transmission={},input={},weather={},cameraMode='chase',carId='default',driving=false}={}){
   if(!driving)return Object.freeze({rpm:0,engine:0,tyre:0,wind:0,rain:0,tyreRate:1,windRate:1,rainRate:1});
   const speed=cap(num(sim.speed),0,125),rpm=validRPM(transmission.rpm)?transmission.rpm:0;
-  const load=unit(input.gas)*(1-unit(input.brake)),shift=cap(num(transmission.shiftTorqueMultiplier,1),.65,1);
+  const load=unit(input.gas)*(1-unit(input.brake));
+  const isPorsche=carId==='porsche';
+  const shift=cap(num(transmission.shiftTorqueMultiplier,1),isPorsche&&transmission.shifting===true?.58:.65,1);
   const rev=rpm?unit((rpm-num(transmission.idleRpm,800))/Math.max(1,num(transmission.redline,7000)-num(transmission.idleRpm,800))):0;
   const cabin=cameraMode==='cockpit'?1:0;
   // No synthetic shift pop: RPM and actual torque reduction already shape the
   // recording. Throttle changes only gain, not an invented free-rev value.
-  const engine=rpm?FIRST_GAIN*(.28+.48*load+.24*Math.sqrt(rev))*shift*(cabin?.84:1):0;
+  // Porsche uses a slightly wider idle-to-load dynamic curve and crisper PDK
+  // torque-cut shift dip while staying bounded inside FIRST_GAIN.
+  const engineCurve=isPorsche?(.22+.54*load+.24*Math.sqrt(rev)):(.28+.48*load+.24*Math.sqrt(rev));
+  const engine=rpm?FIRST_GAIN*engineCurve*shift*(cabin?.84:1):0;
   const slip=Math.abs(num(sim.slipAngle)),rear=Math.abs(num(sim.rearSlip)),front=Math.abs(num(sim.frontSlip)),grip=unit(num(sim.rearGrip,1));
   const physicalSlip=sim.driftActive===true&&(sim.drifting===true||slip>.12||rear>.18||front>.21);
   // Handbrake alone, pedal pressure or ordinary steering never makes tyres
@@ -158,10 +163,10 @@ export class CarAudio {
     if(this.allowApproxSynth)return 'Original synthesized engines, approx 6-cyl SFX, and available licensed recordings';
     if(!this.bank.count)return 'No verified recordings packaged';
     if(this.bank.rain&&this.bank.count===1)return 'Rain recording only · heard while driving in rain';
-    if(this.bank.engines?.apex?.length){
+    if(this.bank.engines?.porsche?.length){
       return this.allowApproxSynth
-        ?'Vela R flat-six clips + approx 6-cyl high-RPM SFX, tyre & rain'
-        :'Vela R flat-six clips (low/mid RPM), tyre & rain';
+        ?'Porsche 911 flat-six clips + approx 6-cyl high-RPM SFX, tyre & rain'
+        :'Porsche 911 flat-six clips (low/mid RPM), tyre & rain';
     }
     return 'Enable recorded effects';
   }

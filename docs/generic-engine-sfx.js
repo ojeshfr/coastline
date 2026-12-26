@@ -15,6 +15,9 @@ const profile=(id,label,cylinders,idle,redline,rpms,runner,gains,body,edge,loss,
   edge,loss,grit,pulseDecay,
 });
 export const GENERIC_ENGINE_PROFILES=Object.freeze({
+  apex:profile('apex','Vela R: fictional high-revving mid-engine V10',10,900,8400,[960,1850,3550,6800],
+    [0,1,0,1,0,1,0,1,0,1],[1.06,.95,1.03,.97,1.05,.96,1.02,.98,1.04,.94],
+    [[148,.62],[296,-.46],[492,.38],[845,-.28],[1440,.22],[2380,-.12]],.76,.92,.22,210),
   gt:profile('gt','Marée GT: fictional cross-plane V8',8,780,7000,[850,1600,3000,5700],
     [0,1,0,0,1,0,1,1],[1.14,.91,1.05,.88,1.13,.97,.92,1.05],
     [[82,.80],[142,-.61],[272,.44],[537,-.24],[910,.17],[1710,.11]],.66,.85,.25,145),

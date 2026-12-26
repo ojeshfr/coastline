@@ -6,7 +6,7 @@ streams are played or fetched at runtime. User-selected local radio files stay
 on the user's device via temporary blob object URLs.
 
 ================================================================================
-1. VERIFIED RECORDED ENGINE LOOPS (VELA R / APEX SLOT ONLY)
+1. VERIFIED RECORDED ENGINE LOOPS (PORSCHE 911 / porsche SLOT ONLY)
 ================================================================================
 Source recording: Porsche 911 boxer rev sample (public HQ player preview)
 Author: jerry.berumen
@@ -16,9 +16,13 @@ License URL: https://creativecommons.org/licenses/by/4.0/
 
 Note: Derived clips were extracted from stable segments of the public HQ
 player preview (not a login-only original). Firing RPM anchors are estimated
-from flat-six acoustics (3 firing pulses per crankshaft revolution). Coastline
-does not claim these clips represent an exact Porsche 911 Turbo S variant.
-Other vehicles (default, gt, sedan, suv) remain silent on engine audio.
+from flat-six acoustics (3 firing pulses per crankshaft revolution). The source
+recording variant is not claimed to be an exact Porsche 911 (992) Carrera
+recording. These clips are assigned strictly to the Porsche 911 (`porsche`)
+slot. Vela R (`apex`), Marée GT (`gt`), Linea S (`sedan`), and Alta Trail (`suv`)
+do not share these recordings; they use unique original procedural engine
+profiles when `{allowApproxSynth: true}` is enabled (and remain silent on
+engine audio in recorded-only mode).
 
 Derived clip A: porsche-911-idle-1050.wav
 - Path: ./assets/audio/porsche-911-idle-1050.wav
@@ -111,10 +115,25 @@ SOFTWARE.
 Notice: High RPM audio above ~3019 RPM is absent from the verified Porsche 911
 recording. When explicitly opted in by the app ({allowApproxSynth: true}),
 Coastline blends pre-rendered approximate six-cylinder loops (3200, 5000, and
-7200 RPM) from the MIT-licensed Strada 6S acoustic model for the Vela R (apex)
-car only, with equal-power crossfade as the recorded mid-RPM clip fades out
-(~3019–4325 RPM). These fallback loops are strictly labeled recorded: false,
-approximate: true, and are not an authentic Porsche 911 Turbo S recording.
+7200 RPM) from the MIT-licensed Strada 6S acoustic model for the Porsche 911
+(`porsche`) slot only, tuned for 3.0L twin-turbo flat-six characteristics
+(3 firing pulses/rev, twin-turbo spool/boost response) with equal-power
+crossfade as the recorded mid-RPM clip fades out (~3019–4325 RPM). These
+fallback loops are strictly labeled recorded: false, approximate: true, and are
+not an exact Porsche 911 (992) Carrera recording. Vela R (`apex`) does not use
+this fallback or the recorded Porsche clips. No music or soundtrack is bundled.
+
+================================================================================
+5. ORIGINAL PROCEDURAL ENGINE SFX PROFILES (NON-RECORDED)
+================================================================================
+Module: ./docs/generic-engine-sfx.js (separately gated; NOT in AUDIO_BANK)
+Author: Coastline (original synthesis; no recordings or external samples)
+Profiles (all strictly labeled recorded: false, approximate: true):
+- apex (Vela R): fictional high-revving mid-engine V10 (960/1850/3550/6800 RPM)
+- gt (Marée GT): fictional cross-plane V8 (850/1600/3000/5700 RPM)
+- sedan (Linea S): fictional inline-six (820/1550/2900/5400 RPM)
+- suv (Alta Trail): fictional turbo inline-four (840/1500/2700/5100 RPM)
+
 No music or soundtrack is bundled.
 
 This project is independent, unendorsed, and not affiliated with Porsche,

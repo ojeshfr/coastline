@@ -29,10 +29,10 @@ function inspectLoop(loop){
     seam:Math.abs(x[0]-x[n-1]),seamRelative:Math.abs(x[0]-x[n-1])/Math.sqrt(deltaPower/n)};
 }
 
-eq(Object.keys(GENERIC_ENGINE_PROFILES),['gt','sedan','suv']);
-eq([GENERIC_ENGINE_PROFILES.gt.cylinders,GENERIC_ENGINE_PROFILES.sedan.cylinders,GENERIC_ENGINE_PROFILES.suv.cylinders],[8,6,4]);
+eq(Object.keys(GENERIC_ENGINE_PROFILES),['apex','gt','sedan','suv']);
+eq([GENERIC_ENGINE_PROFILES.apex.cylinders,GENERIC_ENGINE_PROFILES.gt.cylinders,GENERIC_ENGINE_PROFILES.sedan.cylinders,GENERIC_ENGINE_PROFILES.suv.cylinders],[10,8,6,4]);
 check(GENERIC_ENGINE_SFX_META.recorded===false&&GENERIC_ENGINE_SFX_META.approximate===true);
-for(const id of ['apex','porsche','constructor','__proto__',null,{}]){
+for(const id of ['porsche','constructor','__proto__',null,{}]){
   check(!hasGenericEngine(id));eq(genericEngineWeights(id,2500),[]);
 }
 for(const rpm of [NaN,Infinity,-1,100,16000])eq(genericEngineWeights('gt',rpm),[]);
@@ -87,9 +87,9 @@ for(const [id,p] of Object.entries(GENERIC_ENGINE_PROFILES)){
   eq(renderGenericEngineLoop(id,a).pcm,renderGenericEngineLoop(id,a).pcm,'deterministic stable loop');
 }
 // Different engine architectures have different actual pressure pulse rates at the same RPM.
-const loops=['gt','sedan','suv'].map(id=>renderGenericEngineLoop(id,GENERIC_ENGINE_PROFILES[id].anchors[1]));
+const loops=['apex','gt','sedan','suv'].map(id=>renderGenericEngineLoop(id,GENERIC_ENGINE_PROFILES[id].anchors[1]));
 const pressures=loops.map(l=>l.actualRpm*l.cylinders/120);
-check(pressures[0]>pressures[1]&&pressures[1]>pressures[2]);
+check(pressures[0]>pressures[1]&&pressures[1]>pressures[2]&&pressures[2]>pressures[3]);
 for(const sampleRate of [16000,22050,48000]){
   const l=renderGenericEngineLoop('gt',850,{sampleRate});
   eq(l.sampleRate,sampleRate);check(inspectLoop(l).rms>.07&&l.end===l.pcm.length/sampleRate);
@@ -102,12 +102,12 @@ const ctx={createBuffer(channels,length,sampleRate){
   created.push(buffer);return buffer;
 }};
 const start=performance.now(),built=buildGenericEngineBuffers(ctx),buildMs=performance.now()-start;
-eq(built.size,12);eq(created.length,12);
-let bytes=0;
+eq(built.size,16);eq(created.length,16);
+let bytes=0;const bytesByCar=new Map();
 for(const [id,{meta,buffer,start,end}] of built){
   eq(meta.id,id);check(meta.pcm===undefined,'no retained duplicate PCM');
   check(meta.approximate&&!meta.recorded&&start===0&&end===buffer.length/buffer.sampleRate);
-  check(buffer.getChannelData(0).some(v=>Math.abs(v)>.02),'actual waveform');bytes+=buffer.length*4;
+  check(buffer.getChannelData(0).some(v=>Math.abs(v)>.02),'actual waveform');bytes+=buffer.length*4;bytesByCar.set(meta.carId,(bytesByCar.get(meta.carId)||0)+buffer.length*4);
 }
-check(bytes<900000,'bounded all-car PCM budget');
-console.log(`PASS ${assertions} checks, ${rpmCases} engine RPM cases, 12 periodic buffers, ${bytes.toLocaleString()} B mono; build ${buildMs.toFixed(1)} ms; peak ${maxPeak.toFixed(4)}, min RMS ${minRms.toFixed(4)}, largest seam/normal step ${maxSeamRatio.toFixed(3)}, min firing-order/off-order ratio ${minFiringRatio.toFixed(1)}, max blend delta/RPM ${maxAnchorStep.toFixed(5)}. No playback or external assets.`);
+check(bytesByCar.size===4&&[...bytesByCar.values()].every(v=>v<300000),'bounded per-car PCM budget');check(bytes<1200000,'bounded all-car PCM budget for four cars');
+console.log(`PASS ${assertions} checks, ${rpmCases} engine RPM cases, 16 periodic buffers, ${bytes.toLocaleString()} B mono; build ${buildMs.toFixed(1)} ms; peak ${maxPeak.toFixed(4)}, min RMS ${minRms.toFixed(4)}, largest seam/normal step ${maxSeamRatio.toFixed(3)}, min firing-order/off-order ratio ${minFiringRatio.toFixed(1)}, max blend delta/RPM ${maxAnchorStep.toFixed(5)}. No playback or external assets.`);

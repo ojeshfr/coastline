@@ -162,14 +162,15 @@ function inspectWavHeader(bytes){
 const receipts=JSON.parse(readFileSync(new URL('./docs/assets/audio/derived-sfx-receipts.json',import.meta.url),'utf8'));
 const receiptByName=new Map(receipts.map(r=>[r.name,r]));
 const packaged=validateAudioBank(AUDIO_BANK);
-eq(packaged.count,4,'apex idle + apex mid + tyre + rain');
-eq(Object.keys(packaged.engines),['apex','porsche'],'two slots reference the same licensed flat-six clips');eq(packaged.engines.porsche,packaged.engines.apex,'no duplicate recording identity or altered metadata');
-check(packaged.engines.apex.length===2&&packaged.tyre&&!packaged.wind&&packaged.rain,'expected packaged manifest shape');
-for(const c of [...packaged.engines.apex,packaged.tyre,packaged.rain]){
+eq(packaged.count,4,'porsche idle + porsche mid + tyre + rain');
+eq(Object.keys(packaged.engines),['porsche'],'only porsche slot references the licensed flat-six clips');
+eq(packaged.engines.apex,undefined,'apex has no recorded clips');
+check(packaged.engines.porsche.length===2&&packaged.tyre&&!packaged.wind&&packaged.rain,'expected packaged manifest shape');
+for(const c of [...packaged.engines.porsche,packaged.tyre,packaged.rain]){
   check(c.recorded===true&&c.licenseUrl?.startsWith('https://creativecommons.org/'),'valid provenance & license link');
 }
 
-const allPackaged=[...AUDIO_BANK.engines.apex,AUDIO_BANK.tyre,AUDIO_BANK.rain];
+const allPackaged=[...AUDIO_BANK.engines.porsche,AUDIO_BANK.tyre,AUDIO_BANK.rain];
 const packagedBytes=new Map();
 const bySize=new Map();
 for(const entry of allPackaged){
@@ -216,30 +217,31 @@ const {channels,sampleRate,duration}=mp3;
 console.log('measured',{rainBytes:bytes.length,channels,sampleRate,bitrateKbps:mp3.bitrateKbps,duration,clips:allPackaged.length});
 eq(channels,raw.channels);eq(sampleRate,raw.sampleRate);check(Math.abs(duration-raw.duration)<.25,'measured CBR duration');
 
-// Engine weights and equal-power blend on real apex anchors (1050, 2040).
-const apexAnchors=packaged.engines.apex;
-eq(recordedEngineCoverage(apexAnchors,900),1);
-eq(recordedEngineCoverage(apexAnchors,1050),1);
-eq(recordedEngineCoverage(apexAnchors,2040),1);
-eq(recordedEngineCoverage(apexAnchors,3019),1);
+// Engine weights and equal-power blend on real porsche anchors (1050, 2040).
+const porscheAnchors=packaged.engines.porsche;
+eq(recordedEngineCoverage(porscheAnchors,900),1);
+eq(recordedEngineCoverage(porscheAnchors,1050),1);
+eq(recordedEngineCoverage(porscheAnchors,2040),1);
+eq(recordedEngineCoverage(porscheAnchors,3019),1);
 const midFadeRpm=2040*1.8;
-const midCov=recordedEngineCoverage(apexAnchors,midFadeRpm);
+const midCov=recordedEngineCoverage(porscheAnchors,midFadeRpm);
 check(Math.abs(midCov-.5)<1e-6,'mid fade coverage 0.5');
-const midRec=engineWeights(apexAnchors,midFadeRpm);
+const midRec=engineWeights(porscheAnchors,midFadeRpm);
 eq(midRec.length,1);eq(midRec[0].rate,1.48,'rate capped; no absurd pitch shift');
-eq(engineWeights(apexAnchors,4325),[],'recorded clip faded out above 2.12x');
-eq(engineWeights(apexAnchors,8400),[],'no extreme extrapolation at redline');
+eq(engineWeights(porscheAnchors,4325),[],'recorded clip faded out above 2.12x');
+eq(engineWeights(porscheAnchors,7600),[],'no extreme extrapolation at porsche redline');
+eq(engineWeights(porscheAnchors,8400),[],'no extreme extrapolation at high rpm');
 
 // Optional MIT Strada 6S approximate fallback metadata and equal-power blend.
 eq(SYNTH_FALLBACK_META.recorded,false);eq(SYNTH_FALLBACK_META.approximate,true);
-eq(SYNTH_FALLBACK_META.license,'MIT');eq(SYNTH_FALLBACK_META.allowedCars,['apex','porsche']);
-eq(approxSynthWeights(1050,SYNTH_ANCHORS,recordedEngineCoverage(apexAnchors,1050)),[],'zero synth inside recorded range');
-eq(approxSynthWeights(3019,SYNTH_ANCHORS,recordedEngineCoverage(apexAnchors,3019)),[],'zero synth through 3019 rpm');
+eq(SYNTH_FALLBACK_META.license,'MIT');eq(SYNTH_FALLBACK_META.allowedCars,['porsche']);
+eq(approxSynthWeights(1050,SYNTH_ANCHORS,recordedEngineCoverage(porscheAnchors,1050)),[],'zero synth inside recorded range');
+eq(approxSynthWeights(3019,SYNTH_ANCHORS,recordedEngineCoverage(porscheAnchors,3019)),[],'zero synth through 3019 rpm');
 const midSynth=approxSynthWeights(midFadeRpm,SYNTH_ANCHORS,midCov);
 const midSynthPower=midSynth.reduce((s,w)=>s+w.weight*w.weight,0);
 check(Math.abs(midCov*midCov+midSynthPower-1)<1e-3,'equal-power recorded/synth crossover');
-const highSynth=approxSynthWeights(8400,SYNTH_ANCHORS,0);
-check(highSynth.length===1&&highSynth[0].rate>=.64&&highSynth[0].rate<=1.48,'redline covered with mild rate');
+const highSynth=approxSynthWeights(7600,SYNTH_ANCHORS,0);
+check(highSynth.length===1&&highSynth[0].rate>=.64&&highSynth[0].rate<=1.48,'porsche redline covered with mild rate');
 
 // Render real approximate 6S PCM loop (no AudioContext) and check bounds/finite/seam.
 const synthSample=renderSixCylLoop(SYNTH_ANCHORS[1]);
@@ -281,7 +283,7 @@ const fullFetcher=async url=>{const b=packagedBytes.get(url);if(!b)return {ok:fa
 const recOnly=new CarAudio({...opts,bank:AUDIO_BANK,Context:FullMockContext,fetcher:fullFetcher});
 eq(recOnly.context,null,'no audio context before consent');
 eq(recOnly.status().approxSynthEnabled,false);
-check(recOnly.status().reason.includes('Vela R flat-six clips'));
+check(recOnly.status().reason.includes('Porsche 911 flat-six clips'));
 check(await recOnly.enable());eq(recOnly.status().loaded,4);eq(recOnly.status().approxSynthLoaded,0);
 for(const {pcm,before,entry} of pcmByPath.values()){
   const f=Math.round(entry.crossfade*sr);
@@ -292,7 +294,9 @@ recOnly.setDriving(true);
 recOnly.update({...steady,carId:'gt',weather:{rain:0}},.05);
 eq(recOnly.voices.size,0,'unapproved gt car stays silent');
 recOnly.update({...steady,carId:'apex',transmission:{rpm:1500,idleRpm:900,redline:8400},weather:{rain:0}},.05);
-eq(recOnly.voices.size,2,'apex plays both recorded anchors at 1500 rpm');
+eq(recOnly.voices.size,0,'apex has no recorded clips and stays silent when synth disabled');
+recOnly.update({...steady,carId:'porsche',transmission:{rpm:1500,idleRpm:850,redline:7600},weather:{rain:0}},.05);
+eq(recOnly.voices.size,2,'porsche plays both recorded anchors at 1500 rpm');
 recOnly.dispose();
 
 // Opt-in approx synth stays silent for unapproved cars, silent inside recorded RPM,
@@ -303,40 +307,41 @@ check(full.status().reason.includes('approx 6-cyl'));
 eq(full.context,null,'no autoplay context');
 check(await full.enable());
 eq(MockContext.created,ctxBefore+1,'single AudioContext created');
-eq(full.status().approxSynthLoaded,3);eq(full.status().genericEngineLoaded,12);
+eq(full.status().approxSynthLoaded,3);eq(full.status().genericEngineLoaded,16);
 full.setDriving(true);
 // Distinct original engines are audible at idle and load; no recording is implied.
 const genBuffers=full.synthBuffers.size;
-for(const id of ['gt','sedan','suv']){
- full.update({...steady,carId:id,transmission:{rpm:900,idleRpm:780,redline:7000},weather:{rain:0}},.05);
+for(const id of ['apex','gt','sedan','suv']){
+ const redline=id==='apex'?8400:7000,idle=id==='apex'?900:780;
+ full.update({...steady,carId:id,transmission:{rpm:idle,idleRpm:idle,redline},weather:{rain:0}},.05);
  eq(full.voices.size,0);check(full.status().genericEngineActive&&full.status().genericEngineVoiceCount>=1);
  check([...full.synthVoices.keys()].every(k=>k.startsWith('generic-'+id+'-')),'car switch leaked generic voice');
- full.update({...steady,carId:id,transmission:{rpm:5400,idleRpm:780,redline:7000},weather:{rain:0}},.05);
+ full.update({...steady,carId:id,transmission:{rpm:id==='apex'?6000:5400,idleRpm:idle,redline},weather:{rain:0}},.05);
  check(full.status().genericEngineVoiceCount>=1&&full.status().genericEngineVoiceCount<=2,'bounded generic active voices');
  eq(full.status().approxSynthActive,false);eq(full.synthBuffers.size,genBuffers,'no per-frame PCM allocation');
 }
 full.update({...steady,carId:'unknown',transmission:{rpm:1500},weather:{rain:0}},.05);
 eq(full.voices.size,0);eq(full.synthVoices.size,0);eq(full.status().genericEngineActive,false);
-// Apex at 1500 rpm: pure recorded, zero synth.
+// Apex uses its unique original synth profile with no recorded clips and no Strada 6S fallback.
 full.update({...steady,carId:'apex',transmission:{rpm:1500,idleRpm:900,redline:8400},weather:{rain:0}},.05);
-eq(full.voices.size,2);eq(full.synthVoices.size,0);eq(full.status().approxSynthActive,false);
-// Apex at 6000 rpm: synth active, covers gap seamlessly.
-full.update({...steady,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:0}},.05);
-check(full.synthVoices.size>=1&&full.status().approxSynthActive,'synth active at 6000 rpm');
-// Independent 911 uses the same verified flat-six recordings and labeled approximation.
-full.update({...steady,carId:'porsche',transmission:{rpm:1500,idleRpm:850,redline:7600},weather:{rain:0}},.05);eq(full.voices.size,2);eq(full.status().approxSynthActive,false);
-full.update({...steady,carId:'porsche',transmission:{rpm:6000,idleRpm:850,redline:7600},weather:{rain:0}},.05);check(full.status().approxSynthActive&&full.synthVoices.size>=1);
+eq(full.voices.size,0);check(full.status().genericEngineActive&&full.synthVoices.size>=1);eq(full.status().approxSynthActive,false);
+check([...full.synthVoices.keys()].every(k=>k.startsWith('generic-apex-')),'apex uses unique original synth voices');
+// Porsche 911 uses the verified flat-six recordings inside anchor range and labeled approximation above.
+full.update({...steady,carId:'porsche',transmission:{rpm:1500,idleRpm:850,redline:7600},weather:{rain:0}},.05);
+eq(full.voices.size,2);eq(full.synthVoices.size,0);eq(full.status().approxSynthActive,false);eq(full.status().genericEngineActive,false);
+full.update({...steady,carId:'porsche',transmission:{rpm:6000,idleRpm:850,redline:7600},weather:{rain:0}},.05);
+check(full.synthVoices.size>=1&&full.status().approxSynthActive,'synth active at 6000 rpm for porsche');eq(full.status().genericEngineActive,false);
 // Tire loop gating & click-free release tail.
-full.update({...slip,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:0}},.05);
+full.update({...slip,carId:'porsche',transmission:{rpm:6000,idleRpm:850,redline:7600},weather:{rain:0}},.05);
 const tyreV=full.voices.get(AUDIO_BANK.tyre.path);check(tyreV&&tyreV.source.loop,'tyre loop active on physical slip');
-full.update({...steady,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:0}},.05);
+full.update({...steady,carId:'porsche',transmission:{rpm:6000,idleRpm:850,redline:7600},weather:{rain:0}},.05);
 check(full.voices.has(AUDIO_BANK.tyre.path),'tyre kept through decay tail (click-free)');
 eq(tyreV.gain.gain.value,0,'tyre ramped toward zero');
-for(let i=0;i<10;i++){full.context.currentTime+=.05;full.update({...steady,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:0}},.05);}
+for(let i=0;i<10;i++){full.context.currentTime+=.05;full.update({...steady,carId:'porsche',transmission:{rpm:6000,idleRpm:850,redline:7600},weather:{rain:0}},.05);}
 check(!full.voices.has(AUDIO_BANK.tyre.path)&&tyreV.source.stopped,'tyre released after decay tail');
 // Pause/hide clear both recorded and synth voices; no extra AudioContext created.
 full.setDriving(false);eq(full.voices.size,0);eq(full.synthVoices.size,0);eq(full.status().approxSynthActive,false);
-full.setDriving(true);full.update({...steady,carId:'apex',transmission:{rpm:6000,idleRpm:900,redline:8400},weather:{rain:1}},.05);
+full.setDriving(true);full.update({...steady,carId:'porsche',transmission:{rpm:6000,idleRpm:850,redline:7600},weather:{rain:1}},.05);
 check(full.synthVoices.size>=1&&full.voices.has(AUDIO_BANK.rain.path),'rain preserved alongside engine');
 full.setHidden(true);eq(full.voices.size,0);eq(full.synthVoices.size,0);eq(full.context.state,'suspended');
 full.setHidden(false);check(full.status().needsGesture);
@@ -344,7 +349,7 @@ eq(MockContext.created,ctxBefore+1,'no extra AudioContext on pause/hide');
 full.dispose();
 // Original nonmusical effects remain available when every recording is missing.
 const synthOnly=new CarAudio({...opts,bank:{engines:{},tyre:null,rain:null},allowApproxSynth:true,Context:FullMockContext,fetcher:async()=>{throw Error('recording requests are not needed');}});
-check(synthOnly.status().available);eq(synthOnly.context,null);check(await synthOnly.enable());eq(synthOnly.status().loaded,0);eq(synthOnly.status().genericEngineLoaded,12);
+check(synthOnly.status().available);eq(synthOnly.context,null);check(await synthOnly.enable());eq(synthOnly.status().loaded,0);eq(synthOnly.status().genericEngineLoaded,16);
 synthOnly.setDriving(true);synthOnly.update({...steady,carId:'gt',transmission:{rpm:1000,idleRpm:780,redline:7000},weather:{rain:0}},.05);
 check(synthOnly.status().genericEngineVoiceCount>0);synthOnly.disable();eq(synthOnly.status().genericEngineVoiceCount,0);eq(synthOnly.status().genericEngineActive,false);synthOnly.dispose();
 // The first gesture may start the engine before packaged recordings finish loading.

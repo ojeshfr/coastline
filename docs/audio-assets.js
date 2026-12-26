@@ -6,10 +6,12 @@
  * played or fetched.
  *
  * Verified recordings packaged:
- * - Vela R and independent 911 garage slot: two derived Porsche 911 boxer rev loops
+ * - Porsche 911 (`porsche` slot only): two derived Porsche 911 boxer rev loops
  *   (CC BY 4.0, jerry.berumen, Freesound #772802 public HQ player preview).
  *   Estimated flat-six anchors only (1050 and 2040 rpm, 3 firing pulses/rev);
- *   no exact Turbo S variant claim. Other vehicles use separately labeled original procedural engine effects.
+ *   source recording variant is not an exact 992 Carrera claim.
+ *   Vela R (`apex`), Marée GT (`gt`), Linea S (`sedan`), and Alta Trail (`suv`)
+ *   use separately labeled original procedural engine effects in ./generic-engine-sfx.js.
  * - Tire squeal: derived loop from BigSoundBank s0500 (CC0-1.0, Joseph SARDIN).
  * - Rain: rain-on-windshield.mp3 from BigSoundBank s1297 (CC0-1.0).
  * Local user-selected radio is independent. Any optional high-RPM synthesis
@@ -25,7 +27,7 @@ const FLAT_SIX_RECORDINGS=Object.freeze([
         license:'CC-BY-4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/',
         recorded:true,
         rpm:1050,
-        rpmNote:'Estimated from flat-six 3 firing pulses/rev; not an exact Turbo S variant claim',
+        rpmNote:'Estimated from flat-six 3 firing pulses/rev; source recording variant is not an exact 992 Carrera claim',
         sourceStart:4.15,sourceEnd:8.75,
         bytes:441644,duration:4.6,sampleRate:48000,channels:1,peak:0.3800969730518924,
         crossfade:0.15,loopStart:0.15,loopEnd:null,trimGain:1,
@@ -39,14 +41,14 @@ const FLAT_SIX_RECORDINGS=Object.freeze([
         license:'CC-BY-4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/',
         recorded:true,
         rpm:2040,
-        rpmNote:'Estimated from flat-six 3 firing pulses/rev; not an exact Turbo S variant claim',
+        rpmNote:'Estimated from flat-six 3 firing pulses/rev; source recording variant is not an exact 992 Carrera claim',
         sourceStart:33.7,sourceEnd:34.32,
         bytes:59564,duration:0.62,sampleRate:48000,channels:1,peak:0.4686166116478855,
         crossfade:0.08,loopStart:0.08,loopEnd:null,trimGain:1,
       }),
   ]);
 export const AUDIO_BANK=Object.freeze({
-  engines:Object.freeze({apex:FLAT_SIX_RECORDINGS,porsche:FLAT_SIX_RECORDINGS}),
+  engines:Object.freeze({porsche:FLAT_SIX_RECORDINGS}),
   tyre:Object.freeze({
     path:'./assets/audio/tire-squeal-loop.wav',
     sha256:'6744302cf4486b5c665de8e91f4ad2fc216b01deb278fa5b739f2bc9310c7fad',

@@ -3,8 +3,8 @@
  *
  * NOT a real recording. NEVER listed in AUDIO_BANK and NEVER marked recorded: true.
  * Used only when the caller explicitly passes {allowApproxSynth: true} to CarAudio,
- * and only for cars listed in SYNTH_FALLBACK_META.allowedCars ('apex', 'porsche'), to fill
- * RPM ranges above the verified Porsche 911 boxer preview clips (~3019-8400 RPM)
+ * and only for cars listed in SYNTH_FALLBACK_META.allowedCars ('porsche'), to fill
+ * RPM ranges above the verified Porsche 911 boxer preview clips (~3019-7600 RPM)
  * without absurd pitch-shifting of low/mid RPM recordings.
  *
  * Acoustic 6S model adapted from https://github.com/Leonxlnx/Strada/blob/49c6e860c5370dbeac152e8b1a59f57cb88c219a/src/sonic-power.js under MIT:
@@ -44,8 +44,8 @@ export const SYNTH_FALLBACK_META=Object.freeze({
   source:'https://github.com/Leonxlnx/Strada/blob/49c6e860c5370dbeac152e8b1a59f57cb88c219a/src/sonic-power.js',
   license:'MIT',
   licenseUrl:'https://opensource.org/licenses/MIT',
-  allowedCars:Object.freeze(['apex','porsche']),
-  note:'Nonmusical procedural 6-cylinder exhaust/intake/turbo approximation used only outside verified recorded RPM anchors; not an exact Porsche 911 Turbo S recording',
+  allowedCars:Object.freeze(['porsche']),
+  note:'Nonmusical procedural flat-six (3 firing pulses/rev) exhaust/intake/twin-turbo approximation tuned for 992 Carrera-style characteristics above verified recorded RPM anchors; source recording variant is not an exact 992 Carrera claim',
   sampleRate:24000,
   duration:0.96,
   crossfade:0.08,
@@ -63,7 +63,7 @@ export const SYNTH_ANCHORS=Object.freeze([
 // approximate six-cylinder fallback.
 export function sixCylBank(rate){
   const model={
-    name:'6S',id:0,rpm:7850,scale:1.042,lag:10.4,turbo:.78,
+    name:'6S',id:0,rpm:7600,scale:1.048,lag:8.8,turbo:.86,
     spacing:[1,1,1,1,1,1],gain:[1.085,.925,.996,1.076,1.074,.943],
     mountArm:[.825,.294,-.944,.916,.279,-1.094],height:.348,mix:.899,rock:.086,torque:.998,
     teeth:[13,17,21,24,27,30,33],outlet:316,mount:121,
