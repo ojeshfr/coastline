@@ -31,7 +31,7 @@ assert.equal(s.fragmentShader,repeated.fragmentShader);assert.equal(s.vertexShad
 assert.equal(s.fragmentShader.match(/#include <map_fragment>/g).length,1);assert.equal(s.fragmentShader.match(/#include <alphatest_fragment>/g).length,1);assert.equal((s.fragmentShader.match(/texture2D\(/g)||[]).length,(T.ShaderLib.basic.fragmentShader.match(/texture2D\(/g)||[]).length);assert(s.vertexShader.includes('vCoastLeafBack=coastLeafForward*coastLeafForward'));
 assert(s.fragmentShader.indexOf('coastLeafRGB=')>s.fragmentShader.indexOf('#include <alphatest_fragment>'));assert(s.fragmentShader.includes('sampledDiffuseColor.a'));assert(!s.fragmentShader.includes('diffuseColor.a='));
 assert.notEqual(s.fragmentShader,T.ShaderLib.basic.fragmentShader);
-assert.equal(s.uniforms.uCoastLeafTransmission,u.uCoastLeafTransmission);assert.equal(m.customProgramCacheKey(),'coast-orthoview-leaf-response-v2-olive-lod');m.dispose();
+assert.equal(s.uniforms.uCoastLeafTransmission,u.uCoastLeafTransmission);assert.equal(m.customProgramCacheKey(),'coast-orthoview-leaf-response-v3-rooted-wind');m.dispose();
 const old=new T.MeshBasicMaterial({alphaTest:.43,map:new T.Texture(),color:new T.Color(.81,.94,.68),side:T.DoubleSide});old.forceSinglePass=true;const oldVersion=old.version;
 const geo=()=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(new Float32Array(36),3));g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(24),2));g.setIndex([0,1,2,0,2,3,4,5,6,4,6,7,8,9,10,8,10,11]);return g;};
 const w={quality:'high',foliageMap:old.map,foliageMat:old,foliageHigh:Array.from({length:8},geo),foliageLow:Array.from({length:8},geo),foliage:[]};

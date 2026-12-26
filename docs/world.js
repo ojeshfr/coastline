@@ -1451,7 +1451,7 @@ import { CoastalCrags } from './coastal-crags.js';
 export class World{
  constructor(scene,quality='high'){
  this.scene=scene;this.quality=quality;this.tiles=new Map();
- this._disposed=false;this._weather={wetness:0,rain:0,mist:0,cloudCover:0};this._massif=null;this._massifUniforms=null;this._massifSky=null;this._roadRequested=false;this._terrainRequested=false;this._cliffRequested=false;this._cliffAttached=false;this._photoAttached=false;this._foliageRequested=false;this._foliagePhotoAttached=false;this._roadNormalRequested=false;this._roadNormalAttached=false;this._roadChipRequested=false;this._roadChipAttached=false;this._roadChipUniforms={uRoadChipMap:{value:null},uRoadChipMix:{value:0}};this._masonryRequested=false;this._masonryAttached=false;this._masonryUniforms={uMasonryMap:{value:null},uMasonryMix:{value:0}};
+ this._disposed=false;this._weather={wetness:0,rain:0,mist:0,cloudCover:0,wind:[.012,.0038]};this._massif=null;this._massifUniforms=null;this._massifSky=null;this._roadRequested=false;this._terrainRequested=false;this._cliffRequested=false;this._cliffAttached=false;this._photoAttached=false;this._foliageRequested=false;this._foliagePhotoAttached=false;this._roadNormalRequested=false;this._roadNormalAttached=false;this._roadChipRequested=false;this._roadChipAttached=false;this._roadChipUniforms={uRoadChipMap:{value:null},uRoadChipMix:{value:0}};this._masonryRequested=false;this._masonryAttached=false;this._masonryUniforms={uMasonryMap:{value:null},uMasonryMix:{value:0}};
  this._heroRequested=false;this._heroAsset=null;this.heroes=null;this._houseRequested=false;this._houseAttached=false;this._houseUniforms={uHousePlaster:{value:null},uHouseRoof:{value:null},uHouseMix:{value:0},uHouseNight:{value:0}};
  this._assetTextures=new Set();this._photoUniforms={...createSwardUniforms(),uCoastRock:{value:null},uCoastGround:{value:null},uCoastPhotoMix:{value:0},uCoastCliffAlbedo:{value:null},uCoastCliffNormal:{value:null},uCoastCliffMix:{value:0},uCoastForest:{value:null},uCoastMineral:{value:null},uCoastForestNormal:{value:null},uCoastMineralNormal:{value:null},uCoastFloorMix:{value:0}};this.root=new THREE.Group();this.root.name='Coastal road and Highlands';scene.add(this.root);
  this.roadMap=asphalt();this.foliageMap=floraAtlas();this.signMap=signTexture();this.signMapHigh=quality==='high'?createWayfindingAtlas(makeCanvas):null;
@@ -1731,6 +1731,7 @@ export class World{
  setWeather(state={}){
   if(Number.isFinite(state.roadRetroStrength))this._roadRetroUniforms.uRoadRetroStrength.value=clamp(state.roadRetroStrength,0,1);
   for(const key of ['wetness','rain','mist','cloudCover'])if(Number.isFinite(state[key]))this._weather[key]=clamp(state[key],0,1);
+  if(Array.isArray(state.wind)&&state.wind.length>=2&&Number.isFinite(state.wind[0])&&Number.isFinite(state.wind[1])){this._weather.wind[0]=clamp(state.wind[0],-.10,.10);this._weather.wind[1]=clamp(state.wind[1],-.10,.10);}
   if(this._massifUniforms)this._massifUniforms.uMassifMist.value=this._weather.mist;
   const road=this._roadWetUniforms;
   if(road){
@@ -1811,6 +1812,7 @@ export class World{
  const sun=this.sun;let light=1;if(sun){u.uSun.value.copy(sun.position).sub(sun.target.position).normalize();light=clamp(.25+.36*Math.max(sun.intensity,0),.28,1.12);}u.uDay.value=light;this.foamMat.uniforms.uTime.value=this.elapsed;this.foamMat.uniforms.uDay.value=light;
  if(this.quality==='high'&&(!this._canopyHemi||!this._canopyHemi.parent))this._canopyHemi=this.scene.children.find(o=>o.isHemisphereLight)||null;
  setCanopyLight(this.foliageMat.color,sun,this._canopyHemi,light,this.quality==='high');
+ if(this.quality==='high')this._foliageViews.updateWind(this.elapsed,elapsedDelta,this._weather);
  if(this.quality==='high')this._foliageViews.updateLight(sun,this._canopyHemi,phase,u.uSun.value,{mist:this._weather.mist,cloud:this._weather.cloudCover,horizon:this.scene.fog?.color,sun:this._roadWetUniforms?.uRoadSkySun?.value});
  if(this.quality==='low')this.waterMatLow.color.setScalar(clamp(light*.84,.22,.93));
  }

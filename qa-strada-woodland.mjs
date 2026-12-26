@@ -163,7 +163,7 @@ const leafMat = new T.MeshBasicMaterial({ map: new T.Texture(), alphaTest: 0.43,
 installLeafResponse(leafMat, leafU);
 const leafShader = { uniforms: {}, vertexShader: T.ShaderLib.basic.vertexShader, fragmentShader: T.ShaderLib.basic.fragmentShader };
 leafMat.onBeforeCompile(leafShader);
-assert.equal(leafMat.customProgramCacheKey(), 'coast-orthoview-leaf-response-v2-olive-lod');
+assert.equal(leafMat.customProgramCacheKey(), 'coast-orthoview-leaf-response-v3-rooted-wind');
 assert.equal((leafShader.fragmentShader.match(/texture2D\(/g) || []).length, (T.ShaderLib.basic.fragmentShader.match(/texture2D\(/g) || []).length);
 assert(leafShader.fragmentShader.includes('uCoastValleyHaze'));
 updateLeafResponse(leafU, new T.DirectionalLight(), new T.HemisphereLight(), 0.57, new T.Vector3(0, 0.7, -0.7), { mist: 0.35, cloud: 0.25 });

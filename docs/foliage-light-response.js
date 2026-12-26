@@ -1,6 +1,8 @@
 /* A bounded camera/sun response for the existing prelit orthographic leaf
    cards, NOT a physical leaf BSDF/true subsurface scattering. No new
-   texture sample, normal map, draw, shadow material or alpha change. */
+   texture sample, normal map, draw, shadow material or alpha change.
+   The subtle color-pass wind shifts the crossed cards as a coherent rooted
+   canopy sheet, not simulated individual leaves. */
 import * as T from './vendor/three.module.js';
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
@@ -8,6 +10,7 @@ const rgbValid=c=>!!c&&Number.isFinite(c.r+c.g+c.b)&&c.r>=0&&c.g>=0&&c.b>=0;
 export function createLeafResponse(){
  return {
   uCoastLeafSunDirection:{value:new T.Vector3(0,1,0)},
+  uCoastLeafWind:{value:new T.Vector4(.952424,.304776,0,0)},
   uCoastLeafBounce:{value:new T.Color(0,0,0)},
   uCoastLeafTransmission:{value:new T.Color(0,0,0)},
   uCoastValleyHaze:{value:new T.Vector4(0,0,0,0)},
@@ -58,11 +61,62 @@ export function leafGain(rgb,alpha,back,u){
  const t=clamp(back)**2,m=leafMask(rgb,alpha),a=u.uCoastLeafBounce.value,b=u.uCoastLeafTransmission.value;
  return [1+m*(a.r+t*b.r),1+m*(a.g+t*b.g),1+m*(a.b+t*b.b)];
 }
+export const LEAF_WIND_MAX_LOCAL=.036, LEAF_WIND_MAX_WORLD=.12;
+const WIND_RATE=1.38, WIND_TAU=Math.PI*2;
+const DEFAULT_WIND=[.012,.0038];
+// Existing world elapsed is the only clock. Integral harmonics of one wrapped
+// phase stay smooth across the wrap even after long drives. Paused updates
+// (dt=0) retain the same phase and gust strength; accessibility disables
+// displacement immediately. No wall clock or per-instance animation work.
+export function updateLeafWind(u,elapsed,dt,weather={},reducedMotion=false){
+ const v=u.uCoastLeafWind.value,seconds=Number.isFinite(dt)?clamp(dt,0,.12):0;
+ if(reducedMotion){v.w=0;return;}
+ if(seconds<=0||!Number.isFinite(elapsed))return;
+ const wind=Array.isArray(weather.wind)&&weather.wind.length>=2&&Number.isFinite(weather.wind[0])&&Number.isFinite(weather.wind[1])?weather.wind:DEFAULT_WIND;
+ const speed=Math.hypot(wind[0],wind[1]);
+ const direction=speed>1e-6?wind:DEFAULT_WIND,len=Math.hypot(direction[0],direction[1]);
+ v.x=direction[0]/len;v.y=direction[1]/len;
+ v.z=((elapsed*WIND_RATE)%WIND_TAU+WIND_TAU)%WIND_TAU;
+ const rain=Number.isFinite(weather.rain)?clamp(weather.rain):0,cloud=Number.isFinite(weather.cloudCover)?clamp(weather.cloudCover):0;
+ const target=clamp(.30+.48*rain+.10*cloud+.10*clamp(speed/.02));
+ v.w=clamp(v.w+(target-v.w)*(1-Math.exp(-3*seconds)));
+}
+// CPU reference for the existing uniform, upright equal-width crossed cards.
+// Angled slots use their own instance axes but share one world-facing sway.
+export function leafWindDisplacement(x,z,y,width,angle,wind){
+ if(![x,z,y,width,angle,wind?.x,wind?.y,wind?.z,wind?.w].every(Number.isFinite)||width<=0||y<=0||wind.w<=0)return [0,0];
+ const phase=x*.10+z*.066;
+ const wave=.72*Math.sin(wind.z+phase)+.28*Math.sin(2*wind.z+phase*1.618+.8);
+ const worldShift=Math.min(LEAF_WIND_MAX_LOCAL*width,LEAF_WIND_MAX_WORLD)*clamp(wind.w)*wave*clamp(y)**2;
+ const dx=wind.x*worldShift,dz=wind.y*worldShift,c=Math.cos(angle),n=Math.sin(angle);
+ return [(dx*c-dz*n)/width,(dx*n+dz*c)/width];
+}
+
 export function installLeafResponse(material,u){
- material.customProgramCacheKey=()=> 'coast-orthoview-leaf-response-v2-olive-lod';
+ material.customProgramCacheKey=()=> 'coast-orthoview-leaf-response-v3-rooted-wind';
  material.onBeforeCompile=s=>{
   Object.assign(s.uniforms,u);
-  s.vertexShader='uniform vec3 uCoastLeafSunDirection; varying float vCoastLeafBack; varying vec3 vCoastValleyWorld;\n'+s.vertexShader;
+  s.vertexShader='uniform vec3 uCoastLeafSunDirection; uniform vec4 uCoastLeafWind; varying float vCoastLeafBack; varying vec3 vCoastValleyWorld;\n'+s.vertexShader;
+  s.vertexShader=s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   #ifdef USE_INSTANCING
+    // The three local y=0..1 crossed cards share the same instance anchor and
+    // world-projected displacement. Roots remain identical to depth cards;
+    // the canopy travels no more than 3.6% local width / 12cm world distance.
+    if(uCoastLeafWind.w>.0001&&transformed.y>0.){
+     vec3 leafAnchor=(modelMatrix*instanceMatrix[3]).xyz;
+     vec3 leafAxisX=mat3(modelMatrix)*instanceMatrix[0].xyz;
+     vec3 leafAxisZ=mat3(modelMatrix)*instanceMatrix[2].xyz;
+     float leafWidth=min(length(leafAxisX),length(leafAxisZ));
+     float leafSpatialPhase=dot(leafAnchor.xz,vec2(.10,.066));
+     float leafWave=.72*sin(uCoastLeafWind.z+leafSpatialPhase)+.28*sin(2.*uCoastLeafWind.z+leafSpatialPhase*1.618+.8);
+     float leafTip=clamp(transformed.y,0.,1.);
+     float leafShift=min(.036*leafWidth,.12)*uCoastLeafWind.w*leafWave*leafTip*leafTip;
+     vec3 leafWorldShift=leafShift*vec3(uCoastLeafWind.x,0.,uCoastLeafWind.y);
+     transformed.x+=dot(leafWorldShift,leafAxisX)/max(dot(leafAxisX,leafAxisX),.000001);
+     transformed.z+=dot(leafWorldShift,leafAxisZ)/max(dot(leafAxisZ,leafAxisZ),.000001);
+    }
+   #endif
+  `);
   s.vertexShader=s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
    vec4 coastValleyLocal=vec4(transformed,1.);
    #ifdef USE_INSTANCING
