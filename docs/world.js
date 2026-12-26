@@ -14,6 +14,7 @@ import { VergeDetail } from './verge-detail.js';
 import {setCanopyLight} from './canopy-light.js';
 import { coastRegion, regionalTerraceHeight,regionalTerrainColor,regionalTree,terraceBreaks } from './coast-regions.js';
 import { isTownChunk, townWeight, townShelfHeight, isTownReserved, buildCoastalTown } from './coastal-town.js';
+import { isRidgeMarketChunk, ridgeMarketWeight, ridgeMarketShelfHeight, isRidgeMarketReserved, buildRidgeMarket } from './ridge-market.js';
 import { branchShelfHeight, buildTownBranchGeometry } from './town-branch-render.js';
 import { woodlandPocket, woodlandCorridor, woodlandHeight, woodlandColor, woodlandStand, woodlandEnclosureCandidates } from './woodland-pocket.js';
 // Shared bounded directional woodland-valley GLSL (zero texture fetches, exits
@@ -114,7 +115,7 @@ function rightCut(z){
  const activity=.42+.58*sm(.17,.74,.64*noise(z*.0034,19,904)+.36*noise(z*.0112,18,910));
  const biome=coastRegion(z),village=scenicWeight(z,'village',42,77);
  const geology=mix((.60+.40*biome.exposure)*(1-.62*sm(.52,.86,biome.woodland)),1,Math.max(sm(.05,.82,village),sm(.01,.12,bridgeWeight(z))));
- const weight=clamp(activity*scenic*geology*(1-.97*woodlandPocket(z,village,bridgeWeight(z)))*(1-.96*townWeight(z)),0,1);
+ const weight=clamp(activity*scenic*geology*(1-.97*woodlandPocket(z,village,bridgeWeight(z)))*(1-.96*townWeight(z))*(1-.96*ridgeMarketWeight(z)),0,1);
  return {toe,height,weight};
 }
 import {seawardRelief,seawardTag,planSeawardBeds,layeredSeawardHeight,seawardBedMaterial,harbourReserve,overlapsReserve,planHarbourStack} from './seaward-geology.js';
@@ -134,7 +135,7 @@ function seawardBedContext(z,row=null){
  return face;
 }
 function terrainHeight(o,z,mobile,cut=null,row=null){
- const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),rawOld=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge),old=o>8.4&&o<62?townShelfHeight(o,z,rawOld,g):rawOld;if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=0||t>=5.6||bridge>.16)return old;const face=seawardBedContext(z,row);return layeredSeawardHeight(seawardRelief(old,o,z,face),t,face.profile);}if(mobile||o<8.4||o>65)return o>8.4&&o<46?branchShelfHeight(o,z,old,g):old;
+ const base=ground(o,z,!mobile,row),village=row?row.village:scenicWeight(z,'village',43,75),bridge=row?row.bridge:bridgeWeight(z),g=row?row.roadY:roadY(z),rawOld=mobile?base:woodlandHeight(o,z,regionalTerraceHeight(o,z,base,g,village,bridge),g,village,bridge),oldTown=o>8.4&&o<62?townShelfHeight(o,z,rawOld,g):rawOld,old=o>8.4&&o<64?ridgeMarketShelfHeight(o,z,oldTown,g):oldTown;if(!mobile&&o<0){const edge=row?row.edge:cliffEdge(z),t=-o-edge;if(t<=0||t>=5.6||bridge>.16)return old;const face=seawardBedContext(z,row);return layeredSeawardHeight(seawardRelief(old,o,z,face),t,face.profile);}if(mobile||o<8.4||o>65)return o>8.4&&o<46?branchShelfHeight(o,z,old,g):old;
  const m=cut||rightCut(z),t=o-m.toe,w=m.weight*sm(8.4,10.1,o)*(1-sm(8.5,39,t));
  if(w<.001)return o>8.4&&o<46?branchShelfHeight(o,z,old,g):old;
  // Successive rock beds rise steeply, with short shelves supporting moss
@@ -175,7 +176,7 @@ function terrainAppearance(o,z,y,mobile,cut,tag,row=null){
 }
 function reservedScenery(o,z){
  const k=Math.abs(o),kind=scenicKind(Math.floor(z/L));
- if(isTownReserved(o,z))return true;
+ if(isTownReserved(o,z)||isRidgeMarketReserved(o,z))return true;
  if(kind==='overlook'&&o<0&&k<21&&lookoutWeight(z)>.08)return true;
  if(kind==='village'&&o>0&&k<37&&scenicWeight(z,'village',46,67)>.15)return true;
  if(kind==='viaduct'&&k<20&&bridgeWeight(z)>.16)return true;
@@ -962,7 +963,7 @@ function village(b,zc,mobile,id,terrain=null){
 }
 import {planRetainingSite,addRetainingSite} from './retaining-site.js';
 function roadsideMasonry(b,id,z0,kind){
- if(isTownChunk(id))return;
+ if(isTownChunk(id)||isRidgeMarketChunk(id))return;
  const ctx={roadX,terrainAt,rightCut,h2,sc,mult,box};
  const site=planRetainingSite(b,id,z0,kind,ctx);
  if(site){addRetainingSite(b,id,site,ctx);return site;}
@@ -1164,7 +1165,7 @@ function tileSurface(tile,z0,x,z){
  return terrainHeight(x-roadX(z),z,mobile);
 }
 function heroSites(tile,z0){
- if(tile.mobile||tile.feature==='viaduct'||tile.feature==='village'||isTownChunk(tile.id))return [];
+ if(tile.mobile||tile.feature==='viaduct'||tile.feature==='village'||isTownChunk(tile.id)||isRidgeMarketChunk(tile.id))return [];
  const out=[];for(let i=0;i<2;i++){
   const z=z0+68+i*105+(h2(tile.id,i,8851)-.5)*12,cut=rightCut(z);
   if(cut.weight<.44||cut.height*cut.weight<7)continue;
@@ -1312,11 +1313,11 @@ for(let i=0;i<32;i++){const z=z0+pr()*L,e=cliffEdge(z),left=i%3!==0;let off=left
  }
  const sheer=!mobile&&off>8.5&&off<40&&Math.abs(tileSurface(tile,z0,x+.52,z)-tileSurface(tile,z0,x-.52,z))>1.30;
  const clearHarbour=!harbourZone||!overlapsReserve(harbourZone,x-1.35*Math.max(rx,rz),x+1.35*Math.max(rx,rz),z-1.35*Math.max(rx,rz),z+1.35*Math.max(rx,rz));
- if(clearHarbour&&!sheer&&!reservedScenery(off,z)&&!isTownReserved(off,z,1.35*Math.max(rx,rz))&&(!deep||y-.12*sz+ry>WATER-.2))tile.rocks.push([x,y-.12*sz,z,rx,ry,rz,a,q]);}
+ if(clearHarbour&&!sheer&&!reservedScenery(off,z)&&!isTownReserved(off,z,1.35*Math.max(rx,rz))&&!isRidgeMarketReserved(off,z,1.35*Math.max(rx,rz))&&(!deep||y-.12*sz+ry>WATER-.2))tile.rocks.push([x,y-.12*sz,z,rx,ry,rz,a,q]);}
 // Plant roots already sit below the sampled terrain. Avoid a second raised
 // prop fan: it interrupts the photographed soil and receives no tree shadow.
 if(!mobile){
- const additions=coastalCandidates(id,z0,h2,z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),region:coastRegion(z),village:Math.max(village,townWeight(z)),bridge,edge:cliffEdge(z)};});
+ const additions=coastalCandidates(id,z0,h2,z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),region:coastRegion(z),village:Math.max(village,townWeight(z),ridgeMarketWeight(z)),bridge,edge:cliffEdge(z)};});
  if(additions.length){const occ=createStemIndex(tile.plants);
   for(const p of additions){const o=p.off,z=p.z,w=p.w,h=p.h,x=roadX(z)+o;
    // Full mature crown clears the road along its bend; no stems on bridges,
@@ -1339,6 +1340,7 @@ if(!mobile&&id===-3&&tile.feature==='village')tile.hamletTerraces=addHamletTerra
 // Build unique coastal town BEFORE arrangeCottageIndices so chunk -21's town
 // triangles stay inside the always-drawn common range (not clipped by drawRange).
 if(isTownChunk(id))tile.coastalTown=buildCoastalTown(tile,id,mobile,{roadX,roadSlope,surface:props.surface,h2,box,tint,mult});
+if(isRidgeMarketChunk(id))tile.ridgeMarket=buildRidgeMarket(tile,id,mobile,{roadX,roadSlope,surface:props.surface,h2,box,tint,mult});
 if(id===-20)tile.townBranch=buildTownBranchGeometry(tile,id,mobile,{roadX,roadY,tint,mult});
 if(!mobile&&tile.cottageCandidate){
  const c=tile.cottageCandidate,site=planCottageSite(c,(x,z)=>tileSurface(tile,z0,x,z),w._cottage.variant);
@@ -1768,7 +1770,7 @@ export class World{
  if(this.quality==='high'&&!this.vergeDetail){
   this.vergeDetail=new VergeDetail(THREE,this.root,[this.foliageHigh[7],this.foliageHigh[6]],this.foliageMat,(zz,o,w)=>{
    const id=Math.floor(zz/L),t=this.tiles.get(id),x=roadX(zz)+o,half=w*.58;
-   if(!t?.vergeTerrain||reservedScenery(o,zz)||isTownReserved(o,zz,half)||Math.abs(o)<7.9+half||o < -cliffEdge(zz)+.5+half||!galleryVergeClear(t.rockfallGallery,x,zz,w))return null;
+   if(!t?.vergeTerrain||reservedScenery(o,zz)||isTownReserved(o,zz,half)||isRidgeMarketReserved(o,zz,half)||Math.abs(o)<7.9+half||o < -cliffEdge(zz)+.5+half||!galleryVergeClear(t.rockfallGallery,x,zz,w))return null;
    const y=tileSurface(t,id*L,x,zz),s=tileSurface(t,id*L,x+half,zz),r=tileSurface(t,id*L,x-half,zz);
    return y>WATER+.6&&Math.abs(s-r)<half*.9?[x,y]:null;
   });
