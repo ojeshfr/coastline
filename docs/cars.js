@@ -8,6 +8,11 @@ export const CAR_TYPES = [
   {id:'suv',name:'Alta Trail',category:'Touring SUV',color:'#718059',maxSpeed:183,accel:4.4,handling:0.88,description:'Upright glass, a taller stance and easy, predictable steering.'},
   {id:'porsche',name:'Porsche 911',category:'Unbadged sports coupé',color:'#969b9e',maxSpeed:290,accel:8.0,handling:1.08,description:'Licensed 911-style rear-engine coupé with an independent Coastline simulation tune, not manufacturer specifications.'},
 ];
+// Retired from player selection only: models, tuning and AI traffic keep these ids.
+export const RETIRED_PLAYER_CARS=Object.freeze({gt:'porsche'});
+export const GARAGE_CAR_TYPES=Object.freeze(CAR_TYPES.filter(c=>!Object.hasOwn(RETIRED_PLAYER_CARS,c.id)));
+export const DEFAULT_PLAYER_CAR_ID='apex';
+export function resolvePlayerCarId(id){if(GARAGE_CAR_TYPES.some(c=>c.id===id))return id;return typeof id==='string'&&Object.hasOwn(RETIRED_PLAYER_CARS,id)?RETIRED_PLAYER_CARS[id]:DEFAULT_PLAYER_CAR_ID;}
 // z profiles run from the front bumper (-1) to tail (+1).
 const DATA={
   gt:{w:1.91,l:4.62,h:1.27,r:.345,wb:2.69,front:-1.39,rear:1.30,base:.18,belt:.79,roof:1.27,glassF:-.63,roofF:-.04,roofR:.51,glassR:1.21,tip:.52,tail:.70,track:.025},
