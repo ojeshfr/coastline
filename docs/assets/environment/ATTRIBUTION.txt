@@ -32,6 +32,13 @@ coast_ground.webp
   Source: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_diff_1k.jpg
   Resampled, tiled, blended, mildly desaturated and converted to WebP.
 
-All images are used as texture detail on Coastline's original procedural
-geometry. No third-party model geometry, copyrighted game rips, or runtime API
-requests are included.
+All listed terrain images are used as detail on Coastline's original procedural geometry.
+No copyrighted game rips or runtime API requests are included.
+
+
+town-person-blue.glb and town-person-green.glb
+  HSRD-100 by Digital Reality Lab (www.digitalrealitylab.com), licensed under CC BY 4.0; modified for Coastline.
+  https://www.digitalrealitylab.com/blog/hsrd-100/
+  https://huggingface.co/datasets/digitalrealitylab/HSRD-100
+  https://creativecommons.org/licenses/by/4.0/
+  See ../../licenses/HSRD-100-CC-BY-4.0.txt and ../../licenses/hsrd100-town-person-receipts.json for source hashes and modifications.

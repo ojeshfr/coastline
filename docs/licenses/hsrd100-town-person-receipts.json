@@ -1,0 +1,102 @@
+[
+  {
+    "asset": "HSR0023-Body-017",
+    "source": "https://huggingface.co/datasets/digitalrealitylab/HSRD-100/resolve/30afa4d7d40a2096bd9394c1d62a27002928a381/data/HSR0023/HSR0023-Body-017/scans/HSR0023-Body-017-Scan-LOD2.zip",
+    "dataset": "https://huggingface.co/datasets/digitalrealitylab/HSRD-100",
+    "revision": "30afa4d7d40a2096bd9394c1d62a27002928a381",
+    "bytes": 24796401,
+    "sha256": "716308ed659ee0cea54751df1204913ee98c48fc3e50aeddda2bfda08ded8ac5",
+    "published_lfs_sha256": "716308ed659ee0cea54751df1204913ee98c48fc3e50aeddda2bfda08ded8ac5",
+    "license": "CC BY 4.0",
+    "credit": "HSRD-100 by Digital Reality Lab (www.digitalrealitylab.com), licensed under CC BY 4.0; modified for Coastline",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "creator_source": "https://www.digitalrealitylab.com/blog/hsrd-100/",
+    "source_triangles": 9998,
+    "optimized_triangles": 2450,
+    "original_bounds_blender_xyz": [
+      [
+        -0.3416888415813446,
+        -0.32337701320648193,
+        0.0
+      ],
+      [
+        0.3416888415813446,
+        0.32337701320648193,
+        1.6697137355804443
+      ]
+    ],
+    "final_bounds_blender_xyz": [
+      [
+        -0.3416888415813446,
+        -0.32337701320648193,
+        0.0
+      ],
+      [
+        0.341688871383667,
+        0.32337701320648193,
+        1.6697137355804443
+      ]
+    ],
+    "dimensions_m": [
+      0.6833777129650116,
+      0.6467540264129639,
+      1.6697137355804443
+    ],
+    "final_bytes": 368848,
+    "texture_size": [
+      768,
+      768
+    ],
+    "final_sha256": "6cac1ef91a92794e6b4484b90b6f7314a11215a5ce7b75c3840412d8b17e9ced"
+  },
+  {
+    "asset": "HSR0102-Body-019",
+    "source": "https://huggingface.co/datasets/digitalrealitylab/HSRD-100/resolve/30afa4d7d40a2096bd9394c1d62a27002928a381/data/HSR0102/HSR0102-Body-019/scans/HSR0102-Body-019-Scan-LOD2.zip",
+    "dataset": "https://huggingface.co/datasets/digitalrealitylab/HSRD-100",
+    "revision": "30afa4d7d40a2096bd9394c1d62a27002928a381",
+    "bytes": 21409029,
+    "sha256": "10a4a07d5e29616ca7713fb871d48770bb3a02b6c484da5de32e6cefdb26c63b",
+    "published_lfs_sha256": "10a4a07d5e29616ca7713fb871d48770bb3a02b6c484da5de32e6cefdb26c63b",
+    "license": "CC BY 4.0",
+    "credit": "HSRD-100 by Digital Reality Lab (www.digitalrealitylab.com), licensed under CC BY 4.0; modified for Coastline",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "creator_source": "https://www.digitalrealitylab.com/blog/hsrd-100/",
+    "source_triangles": 10016,
+    "optimized_triangles": 2448,
+    "original_bounds_blender_xyz": [
+      [
+        -0.2667804956436157,
+        -0.22622746229171753,
+        0.0
+      ],
+      [
+        0.2667804956436157,
+        0.22622746229171753,
+        1.708315134048462
+      ]
+    ],
+    "final_bounds_blender_xyz": [
+      [
+        -0.2667804956436157,
+        -0.22622746229171753,
+        0.0
+      ],
+      [
+        0.2667804956436157,
+        0.22622746229171753,
+        1.708315134048462
+      ]
+    ],
+    "dimensions_m": [
+      0.5335609912872314,
+      0.45245492458343506,
+      1.708315134048462
+    ],
+    "final_bytes": 406896,
+    "texture_size": [
+      768,
+      768
+    ],
+    "final_sha256": "4674bc79320b8a28e61f8b20784bbf0f6b0c45581fa7fda96f0ad08d8992a7dd"
+  }
+]

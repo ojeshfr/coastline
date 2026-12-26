@@ -1,0 +1,9 @@
+Coastline town pedestrian scans
+
+HSRD-100 by Digital Reality Lab (www.digitalrealitylab.com), licensed under CC BY 4.0; modified for Coastline.
+Creator: https://www.digitalrealitylab.com/blog/hsrd-100/
+Dataset: https://huggingface.co/datasets/digitalrealitylab/HSRD-100
+Pinned revision: 30afa4d7d40a2096bd9394c1d62a27002928a381
+License: https://creativecommons.org/licenses/by/4.0/
+Attribution and checksums of both exact source archives and optimized files are recorded in hsrd100-town-person-receipts.json.
+Modifications: decimated static clothed adult meshes, downscaled texture to 768px, centered in Y-up, grounded to Y=0, packaged in self-contained GLB.

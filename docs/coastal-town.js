@@ -1,3 +1,4 @@
+import { planTownPeople } from './town-people-layout.js';
 /* Unique nonrepeating 576m coastal town approach on main route C1.
    Exact chunks: -20, -21, -22 (3 x 192m, z in [-4224, -3648]).
    Stage 1 scenic urban through-route; chunk -20 reserves the private Stage 2b
@@ -1507,7 +1508,9 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
   const branchFurniture = mobile ? [] : planBranchFurniture(id, plan.buildings, { roadX, surface });
   const streetLife = mobile ? [] : planTownStreetLife(id, plan, branchFurniture, { roadX, roadSlope, surface, h2 });
 
+  const peopleWalkRange = {start:b.i.length,end:0};
   addSidewalk(b, plan.sidewalk, mobile, { roadX, surface, tint, mult });
+  peopleWalkRange.end=b.i.length;
 
   const facadeDepth = mobile ? null : {
     shopDisplays: { cafe: 0, grocer: 0, workshop: 0, total: 0 },
@@ -1587,6 +1590,7 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
   }
   const doorstepAccess = mobile ? [] : planTownDoorstepAccess(id, plan, branchFurniture, streetLife, { roadX, roadSlope, surface, h2 });
   if (!mobile) addDoorstepAccess(b, doorstepAccess, { box, tint, mult });
+  const people = mobile ? [] : planTownPeople(id, plan, streetLife, branchFurniture, doorstepAccess, tile, peopleWalkRange, {roadX, roadSlope, overlapsLegacyReserve, townWeight});
   const streetLifeCounts = {};
   for (const it of streetLife) streetLifeCounts[it.kind] = (streetLifeCounts[it.kind] || 0) + 1;
   const doorstepAccessCounts = {};
@@ -1604,6 +1608,7 @@ export function buildCoastalTown(tile, id, mobile, { roadX, roadSlope, surface, 
     branchFurniture,
     streetLife,
     streetLifeCounts,
+    people,
     photorealPropCount: townPropPlacements.length,
     photorealPlacements: townPropPlacements,
     doorstepAccess,
