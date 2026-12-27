@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import{readFileSync}from'node:fs';
 import{createHash}from'node:crypto';
 import{reverseV188HazelWorld,V185_WORLD_SHA,V188_WORLD_SHA}from'./qa-support/v188-hazel-world-pin.mjs';
+import{reverseV191RailWorld,V191_RAIL_WORLD_SHA}from'./qa-support/v191-rail-world-pin.mjs';
 import{pathToFileURL}from'node:url';
 import path from 'node:path';
 // Stage may remain source-only: use the exact V180 host read-only by setting
@@ -13,8 +14,8 @@ assert.equal(sha(readFileSync(baselineURL)),'44b88bdaeb27fd4aa5f7347c04b497880c8
 const raw=readFileSync(worldURL),rawSha=sha(raw),rawExact=rawSha===V185_WORLD_SHA;
 // Exact V180 world is byte-identical in V185. Keep strict old numerical assertions
 // for that raw base and the one reviewed V188 reversal; runtime A/B uses raw current world.
-const exact=rawExact||(rawSha===V188_WORLD_SHA&&sha(reverseV188HazelWorld(raw.toString('utf8')))===V185_WORLD_SHA);
-if(process.argv.includes('--exact-v180'))assert(exact,'raw V180/V185 world or exact V188 hazel reversal pin');
+const exact=rawExact||((rawSha===V188_WORLD_SHA||rawSha===V191_RAIL_WORLD_SHA)&&sha(reverseV188HazelWorld(reverseV191RailWorld(raw.toString('utf8'))))===V185_WORLD_SHA);
+if(process.argv.includes('--exact-v180'))assert(exact,'raw V180/V185 world or exact V188/V191 reversal pin');
 const T=await import(new URL('./docs/vendor/three.module.js',root));
 const old=await import(baselineURL),current=await import(liveURL);
 async function hostModule(moduleURL){

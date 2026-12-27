@@ -8,8 +8,9 @@ const sample=(batch,off,z)=>-.025*z+off*.22-.1;
 const colors={steel:1,post:2,white:3},times=(a,b)=>a*b;
 assert.deepEqual(W_PROFILE.map(p=>p[0]),W_PROFILE.map(p=>p[0]).sort((a,b)=>a-b));
 for(const off of [-1,1])for(const [begin,end] of [[0,12],[12,13.1],[13.1,18.3],[-12,0]]){
-  const faces=[],boxes=[],at=z=>off*offAt(z),b={face:(...pts)=>faces.push(pts)};
+  const faces=[],boxes=[],verts=[],at=z=>off*offAt(z),b={face:(...pts)=>faces.push(pts),v:(p)=>{verts.push(p);return verts.length-1;},q:(...ids)=>faces.push(ids.map(i=>verts[i]))};
   addHighRail(b,{begin,end,off,at,roadX:rX,roadY:rY,terrainAt:sample,sc:colors,scenicKind:()=>'',box:(_,...p)=>boxes.push(p),mult:times});
+  assert.equal(b.railLapNormals.length,Math.ceil((end-begin)/6)*8,'each original W band has one shared-cut lap');
   for(const [a,b,c,d] of faces)for(const pt of [a,b,c,d]){
     assert.ok(pt.every(Number.isFinite));assert.ok(pt[2]>=begin&&pt[2]<=end);
     assert.ok(Math.abs(pt[0]-rX(pt[2]))>7.45,'face intrudes on the carriageway');

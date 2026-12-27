@@ -1,0 +1,6 @@
+// Reverse only exact V191 Batch rail-lap normal hook for historical source pins.
+import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
+export const V188_RAIL_WORLD_SHA='9e52ff9f6a2a4bc8a3efe69ccb3020e3ba4c8d80a8fa364eeaca9560eb920d5b',V191_RAIL_WORLD_SHA='30e5d6f0de6ba51f28ce2d137f902b4d2e5b085840d3e8c292f1e13f1a1248cb';
+const V185_WORLD_SHA='1d3ab17aecff05b3d4c182562443eba79b7bc1aa13aeb7244171eba4272bbcc2',sha=s=>createHash('sha256').update(s).digest('hex');
+const hook="g.setIndex(this.i);g.computeVertexNormals();if(this.railLapNormals){const n=g.attributes.normal.array;for(const [first,values]of this.railLapNormals)n.set(values,first*3);g.userData.railLapStarts=this.railLapNormals.map(r=>r[0]);}g.computeBoundingSphere();return g;",prior="g.setIndex(this.i);g.computeVertexNormals();g.computeBoundingSphere();return g;";
+export function reverseV191RailWorld(raw){let s=raw.replaceAll('\r\n','\n');const h=sha(s);if(h===V188_RAIL_WORLD_SHA||h===V185_WORLD_SHA)return s;assert.equal(h,V191_RAIL_WORLD_SHA,'exact standalone V191 world');assert.equal(s.split(hook).length,2,'exact unique normal override hook');s=s.replace(hook,prior);assert.equal(sha(s),V188_RAIL_WORLD_SHA,'exact V188 raw inverse');return s;}

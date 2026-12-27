@@ -771,6 +771,72 @@ function addTerraceWallsAndStairs(b, walls, stairs, { roadX: rxFn, roadSlope: rs
   }
 }
 
+// Proud timber/metal glazing members on the existing pane, not an invented interior.
+const WINDOW_FRAME_TRIANGLE_CAP = 300;
+function addRidgeWindowFrames(b, buildings, tint, firstI) {
+  const v0 = b.p.length / 3, i0 = b.i.length;
+  const cap = Math.min(WINDOW_FRAME_TRIANGLE_CAP, Math.max(0, RIDGE_MARKET_HIGH_CHUNK_TRIANGLES - (i0 - firstI) / 3));
+  const counts = { storefronts: 0, upperFront: 0, upperSide: 0 };
+  const panes = [];
+  for (const s of buildings) {
+    const faceX = -s.w * 0.5;
+    if (s.arcade) {
+      const bays = s.d > 11.4 ? 3 : 2, span = s.d - 1.4;
+      const bayW = Math.min(2.9, span / bays - 0.72), bayH = 2.42;
+      for (let i = 0; i < bays; i++) {
+        const z = -span * 0.5 + span * (i + 0.5) / bays;
+        panes.push({ s, kind: 'storefronts', plane: faceX - 0.075, u: z,
+          y: s.yFloor + bayH * 0.58, w: bayW * 0.80, h: bayH * 0.55,
+          mullion: 0.080, transom: 0.065, transomAt: 0.30 });
+      }
+    }
+    // Upper street-level elevations only; the high skyline remains unchanged.
+    if (s.tier !== 0) continue;
+    const cols = s.d > 11.8 ? 3 : 2, span = s.d - 2.6;
+    for (let f = 1; f < s.floors; f++) {
+      const y = s.yFloor + s.floorH + (f - 1) * s.upperH + 1.36;
+      for (let i = 0; i < cols; i++) {
+        const z = -span * 0.5 + span * i / (cols - 1);
+        panes.push({ s, kind: 'upperFront', plane: faceX - 0.115, u: z,
+          y, w: 0.80, h: 1.02, mullion: 0.060, transom: 0.055, transomAt: 0 });
+      }
+      for (const side of [-1, 1]) {
+        panes.push({ s, kind: 'upperSide', side, plane: side * (s.d * 0.5 + 0.110), u: -s.w * 0.16,
+          y, w: 0.72, h: 0.96, mullion: 0.060, transom: 0.055, transomAt: 0 });
+      }
+    }
+  }
+  // Street-facing storefronts first. Never emit a partial cross, or drop old furniture.
+  for (const kind of ['storefronts', 'upperFront', 'upperSide']) {
+    const selected = panes.filter(p => p.kind === kind);
+    if ((b.i.length - i0) / 3 + selected.length * 6 > cap) continue;
+    for (const p of selected) {
+      const { s, side, plane, u, y, w, h, mullion, transom, transomAt } = p;
+      const local = (a, b) => {
+        const x = side ? a : plane, z = side ? plane : a;
+        return [s.x + x * s.co + z * s.si, b, s.z - x * s.si + z * s.co];
+      };
+      // Warm muted paint, consistent with the existing dark iron and timber.
+      const col = tint(kind === 'storefronts' ? 0x5f584b : 0xc1b4a0);
+      const rect = (a, c, d, e) => {
+        const pts = [local(a, d), local(c, d), local(c, e), local(a, e)];
+        // Road mount normal -x; end panes face their corresponding +/-z.
+        if (side < 0) pts.reverse();
+        b.face(...pts, col);
+      };
+      const a = u - w * 0.5, c = u + w * 0.5, d = y - h * 0.5, e = y + h * 0.5;
+      const left = u - mullion * 0.5, right = u + mullion * 0.5;
+      const high = y + transomAt + transom * 0.5, low = high - transom;
+      rect(left, right, d, e);
+      // Segments join the central mullion without intersecting coplanar faces.
+      rect(a, left, low, high);
+      rect(right, c, low, high);
+      counts[kind]++;
+    }
+  }
+  return { v0, v1: b.p.length / 3, i0, i1: b.i.length, ...counts, triangles: (b.i.length - i0) / 3 };
+}
+
 export function buildRidgeMarket(tile, id, mobile, { roadX: rxFn, roadSlope: rsFn, surface, h2, box, tint, mult }) {
   if (!isRidgeMarketChunk(id)) return null;
   const b = tile.prop;
@@ -812,6 +878,7 @@ export function buildRidgeMarket(tile, id, mobile, { roadX: rxFn, roadSlope: rsF
     }
   }
 
+  const windowFrames = mobile ? null : addRidgeWindowFrames(b, plan.buildings, tint, firstI);
   const vertexCount = b.p.length / 3 - firstV;
   const triangles = (b.i.length - firstI) / 3;
   return {
@@ -831,6 +898,7 @@ export function buildRidgeMarket(tile, id, mobile, { roadX: rxFn, roadSlope: rsF
     furnishingPlanned: mobile ? 0 : plan.furnishings.length,
     furnishingTriangles,
     furnishings,
+    ...(windowFrames && windowFrames.triangles ? { windowFrames } : {}),
     buildings: plan.buildings.map(s => ({
       z: s.z, o: s.o, w: s.w, d: s.d, h: s.h, tier: s.tier,
       floors: s.floors, roofType: s.roofType, arcade: s.arcade,
