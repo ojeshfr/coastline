@@ -10,7 +10,7 @@
  */
 import * as THREE from './vendor/three.module.js';
 import { roadX, roadSlope, roadY, roadGrade, roadMetric, roadPitch, roadRoll } from './road.js';
-import { createCar, CAR_TYPES, updateCarVisual, setTrafficVisualDistance, setTrafficHeadlamps } from './cars.js';
+import { createCar, CAR_TYPES, updateCarVisual, setTrafficVisualDistance, setTrafficHeadlamps, setTrafficSurfaceFinish } from './cars.js';
 import {routeDirection} from './driving.js';
 import {describeSweptImpact} from './collision-response.js';
 import {BRANCH_Z_START,BRANCH_Z_END} from './town-route-graph.js';
@@ -230,6 +230,10 @@ export class Traffic {
     // still offer three visibly distinct traffic densities.
     const n=q==='sparse'?6:q==='low-normal'?8:q==='low-busy'?12:
       (q==='low'||q==='economy'||q==='mobile')?10:(q==='medium'||q==='balanced')?14:18;
+    if(this._surfaceHigh!==(q==='high')){
+      this._surfaceHigh=q==='high';
+      for(const a of this.actors)setTrafficSurfaceFinish(a.model,this._surfaceHigh);
+    }
     if(this._count===n) return;
     const old=this._count;this._count=n;
     while(this.actors.length<n)this.actors.push(this._new(this.actors.length));
@@ -484,6 +488,7 @@ export class Traffic {
     a.model.rotation.set(a.pitch,a.yaw,a.roll,'YXZ');
     const dist=abs(a.z-this._z);
     setTrafficVisualDistance(a.model,dist);
+    if(this._surfaceHigh)setTrafficSurfaceFinish(a.model,true);
     a.farLod=a.farLod?dist>95:dist>=125;
     const wheels=a.model.userData.wheels;
     if(wheels && dt>0 && abs(a.z-this._z)<88) {

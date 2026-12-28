@@ -260,6 +260,26 @@ export function setTrafficVisualDistance(car,metres){
 // Purpose-built near highway silhouettes. The player and frozen distant traffic
 // have independent geometry. All three mesh/material roles and collision bounds
 // remain fixed; the brake lamp mesh is unchanged from the original.
+let highTrafficTrim;
+export function setTrafficSurfaceFinish(car,enabled){
+ const state=trafficLods.get(car);
+ if(!state)return;
+ const base=trafficTrimMaterial();
+ if(!enabled||state.far){state.trim.material=base;return;}
+ if(!highTrafficTrim){
+  highTrafficTrim=base.clone();
+  highTrafficTrim.customProgramCacheKey=()=>'coast-traffic-glazing-1';
+  highTrafficTrim.onBeforeCompile=shader=>{
+   base.onBeforeCompile(shader);
+   shader.vertexShader='attribute float coastGlass; varying float vCoastGlass;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastGlass=coastGlass;');
+   shader.fragmentShader='varying float vCoastGlass;\n'+shader.fragmentShader
+    .replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.rgb*=mix(vec3(1.),vec3(.55,.67,.79),vCoastGlass);')
+    .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,.24,max(vCoastGlass,vCoastLamp*.6));');
+  };
+ }
+ state.trim.material=highTrafficTrim;
+}
+
 function nearTrafficGeometry(id){
  const d=DATA[id],P=new Batch(),D=new Batch(),T=new Batch(),w=d.w*.5,h=d.l*.5,tall=id==='suv'||id==='van',van=id==='van',sport=id==='gt'||id==='apex';
  const frontWrap=sport?.175:van?.085:.135, rearWrap=sport?.085:van?.045:.068,lamps=[];
@@ -368,16 +388,18 @@ function nearTrafficGeometry(id){
  const baseGlass='#19313d',glassColor=(u,v)=>{const a=color('#162c37'),b=color('#527080');const k=.08+.78*v;return a.map((x,i)=>mix(x,b[i],k));};
  // Smooth 4-segment longitudinal roof crown meeting both curved windshield headers.
  P.patch(8,4,(u,v)=>{const x=u*2-1,a=glassEnd(true,u,1),b=glassEnd(false,u,1);return [mix(a[0],b[0],v),mix(a[1],b[1],v)+.015*Math.sin(v*Math.PI)*(1-x*x),mix(a[2],b[2],v)];},[0,1,0],'#ffffff');
+ const glassRanges=[];
+ const markGlass=draw=>markLamp(D,glassRanges,draw);
  // Front windscreen recessed behind painted A-pillars.
- D.patch(6,3,(u,v)=>{const uu=mix(.06,.94,u),rec=(1-Math.pow(v,4))*(1-Math.pow(u*2-1,6))*.010;return glassEnd(true,uu,v,rec);},[0,.65,-1],glassColor);
+ markGlass(()=>D.patch(6,3,(u,v)=>{const uu=mix(.06,.94,u),rec=(1-Math.pow(v,4))*(1-Math.pow(u*2-1,6))*.010;return glassEnd(true,uu,v,rec);},[0,.65,-1],glassColor));
  for(const [u0,u1] of [[0,.075],[.925,1]])P.patch(1,3,(u,v)=>glassEnd(true,mix(u0,u1,u),v),[0,.65,-1],'#ffffff');
  if(van){
   P.patch(8,3,(u,v)=>glassEnd(false,u,v),[0,.3,1],'#ffffff');
-  for(const [u0,u1] of [[.08,.47],[.53,.92]])D.patch(2,1,(u,v)=>{const p=glassEnd(false,mix(u0,u1,u),mix(.40,.88,v));p[2]+=.008;return p;},[0,.4,1],baseGlass);
+  for(const [u0,u1] of [[.08,.47],[.53,.92]])markGlass(()=>D.patch(2,1,(u,v)=>{const p=glassEnd(false,mix(u0,u1,u),mix(.40,.88,v));p[2]+=.008;return p;},[0,.4,1],baseGlass));
   D.patch(1,2,(u,v)=>{const p=glassEnd(false,.5+(u-.5)*.005,v);p[2]+=.008;return p;},[0,.3,1],'#343b3e');
   D.box(-.06,low+.28,E-.04,.026,.095,.030,INK);D.box(.06,low+.28,E-.04,.026,.095,.030,INK);
  }else{
-  D.patch(6,3,(u,v)=>{const uu=mix(.06,.94,u),rec=(1-Math.pow(v,4))*(1-Math.pow(u*2-1,6))*.010;return glassEnd(false,uu,v,rec);},[0,.65,1],glassColor);
+  markGlass(()=>D.patch(6,3,(u,v)=>{const uu=mix(.06,.94,u),rec=(1-Math.pow(v,4))*(1-Math.pow(u*2-1,6))*.010;return glassEnd(false,uu,v,rec);},[0,.65,1],glassColor));
   for(const [u0,u1] of [[0,.08],[.92,1]])P.patch(1,3,(u,v)=>glassEnd(false,mix(u0,u1,u),v),[0,.65,1],'#ffffff');
  }
  for(const sg of [-1,1]){
@@ -387,7 +409,7 @@ function nearTrafficGeometry(id){
    id==='suv'?[[0,.065,'paint'],[.065,.41,'glass'],[.41,.45,'trim'],[.45,.75,'glass'],[.75,.80,'trim'],[.80,.935,'glass'],[.935,1,'paint']]:
    [[0,.07,'paint'],[.07,.47,'glass'],[.47,.515,'trim'],[.515,.93,'glass'],[.93,1,'paint']];
   for(const [u0,u1,type] of intervals){
-   const segs=type==='glass'?(van?3:4):1;
+   const first=D.p.length/3,segs=type==='glass'?(van?3:4):1;
    (type==='paint'?P:D).patch(segs,3,(u,v)=>{
     const p=edge(mix(u0,u1,u),v,sg);
     if(type==='glass'){
@@ -396,6 +418,7 @@ function nearTrafficGeometry(id){
     }
     return p;
    },[sg,0,0],type==='paint'?'#ffffff':type==='trim'?INK:glassColor);
+   if(type==='glass')glassRanges.push([first,D.p.length/3]);
   }
   const railStart=edge(0,.035,sg),railEnd=edge(1,.035,sg);
   D.tube(railStart,railEnd,.012,van?'#374044':id==='apex'?INK:'#94a5ab',4);
@@ -514,7 +537,10 @@ function nearTrafficGeometry(id){
  }
  if(sport)tyre.q([outer-.011,-.05,ri*.42],[outer-.011,.05,ri*.42],[outer-.011,.05,ri*.66],[outer-.011,-.05,ri*.66],'#a53f2b',[1,0,0]);
  const track=w-rad*.335-d.track;for(const z of [d.front,d.rear])for(const s of [-1,1])D.append(tyre,[s*track,rad,z],s);
- return {paint:P.geo(),trim:lampGeo(D,lamps),tails:T.geo()};
+ const trim=lampGeo(D,lamps),mask=new Float32Array(D.p.length/3);
+ for(const [from,to] of glassRanges)mask.fill(1,from,to);
+ trim.setAttribute('coastGlass',new THREE.BufferAttribute(mask,1));
+ return {paint:P.geo(),trim,tails:T.geo()};
 }
 
 // Sculpted player-only Marée GT coupe geometry.
