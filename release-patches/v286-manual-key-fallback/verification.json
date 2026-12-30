@@ -1,0 +1,42 @@
+{
+  "base": "V286 production, https://coastline-gules.vercel.app/",
+  "baselineControlsSHA256": "d47ce1897fb553f15fd5562af0bb3ef9518cb0e1442444036e130b1e0fe13633",
+  "patchedControlsSHA256": "98b1d3b162e5cb3453068d35ac5da667467c48463ac57e3ad26636e470003a5c",
+  "patchAppliesByteExactly": true,
+  "productionRuntimeFiles": 243,
+  "unchangedRuntimeFiles": 242,
+  "actualGameChecks": [
+    {
+      "variant": "baseline",
+      "before": 1,
+      "after": 1,
+      "down": 1,
+      "physical": 2,
+      "graphics": "WebGL2",
+      "softwareGL": false,
+      "render": {
+        "calls": 46,
+        "triangles": 20182
+      },
+      "engine": true,
+      "errors": [],
+      "external": []
+    },
+    {
+      "variant": "candidate",
+      "before": 1,
+      "after": 2,
+      "down": 1,
+      "physical": 2,
+      "graphics": "WebGL2",
+      "softwareGL": false,
+      "render": {
+        "calls": 47,
+        "triangles": 20230
+      },
+      "engine": true,
+      "errors": [],
+      "external": []
+    }
+  ]
+}

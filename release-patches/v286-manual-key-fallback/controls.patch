@@ -1,0 +1,11 @@
+--- a/docs/controls.js
++++ b/docs/controls.js
+@@ -3,7 +3,7 @@
+   ArrowUp:"gas", KeyW:"gas", ArrowDown:"brake", KeyS:"brake", Space:"brake" };
+ const FALLBACK = { ArrowLeft:"ArrowLeft", ArrowRight:"ArrowRight", ArrowUp:"ArrowUp",
+   ArrowDown:"ArrowDown", " ":"Space", Spacebar:"Space", Enter:"Enter",
+-  a:"KeyA", d:"KeyD", w:"KeyW", s:"KeyS" };
++  a:"KeyA", d:"KeyD", w:"KeyW", s:"KeyS", q:"KeyQ", e:"KeyE" };
+ const NAMES = ["left","right","gas","brake","handbrake"];
+ const clamp = (v,lo,hi) => Math.max(lo, Math.min(hi,v));
+ const RAD = Math.PI/180;
