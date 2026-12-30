@@ -1,0 +1,11 @@
+--- a/docs/driving.js
++++ b/docs/driving.js
+@@ -863,7 +863,7 @@
+   const roadHeading=Math.atan(roadSlope(sim.z));
+   const actualHeading=travel>1e-7?Math.atan2(oldX-sim.x,oldZ-sim.z):roadHeading;
+   const heading=mix(roadHeading,actualHeading,clamp(sim.speed/6,0,1));
+-  sim.heading=mix(oldHeading,heading,ease(7,dt));
++  if(oldSpeed>0||sim.speed>0)sim.heading=mix(oldHeading,heading,ease(7,dt));
+  }
+  // Shoulder friction/contact shares the same finite speed scale, never a
+  // reverse impulse. Position and trip distance describe actual world metres.

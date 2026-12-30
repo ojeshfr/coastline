@@ -1,0 +1,85 @@
+{
+  "baseDeployment": "dpl_G2T44d1hLrh1fRMoQcV567A1uv8J",
+  "baselineDrivingSHA256": "96e64f0e6c79355a73b6f639c39e133c2cf7e0ba35d9b613eed8f555dcd80f66",
+  "candidateDrivingSHA256": "012b11c7726701c57f32a2992b476a0183438fe279e0db4478741cd045a9d3e9",
+  "runtimeFiles": 243,
+  "unchangedRuntimeFiles": 242,
+  "patchAppliesByteExactly": true,
+  "cpuTrafficTicks": 4466,
+  "nativeCases": {
+    "clear-assisted-ArrowLeft": {
+      "baselineYawDegrees": -8.284329268447403,
+      "candidateYawDegrees": 0,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "clear-assisted-ArrowRight": {
+      "baselineYawDegrees": 0.28739949606503884,
+      "candidateYawDegrees": 0,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "clear-manual-ArrowLeft": {
+      "baselineYawDegrees": -1.8248984552856318e-05,
+      "candidateYawDegrees": -1.8248984552856318e-05,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "clear-manual-ArrowRight": {
+      "baselineYawDegrees": 0,
+      "candidateYawDegrees": 0,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "rain-assisted-ArrowLeft": {
+      "baselineYawDegrees": -6.8188028485286685,
+      "candidateYawDegrees": 0,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "rain-assisted-ArrowRight": {
+      "baselineYawDegrees": 0.19340378555351267,
+      "candidateYawDegrees": 0,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "rain-manual-ArrowLeft": {
+      "baselineYawDegrees": -7.790394321875548e-06,
+      "candidateYawDegrees": -7.790394321875548e-06,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "rain-manual-ArrowRight": {
+      "baselineYawDegrees": 0,
+      "candidateYawDegrees": 0,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "snow-assisted-ArrowLeft": {
+      "baselineYawDegrees": -6.015919066666986,
+      "candidateYawDegrees": 0,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "snow-assisted-ArrowRight": {
+      "baselineYawDegrees": 0.10831287627714502,
+      "candidateYawDegrees": 0,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "snow-manual-ArrowLeft": {
+      "baselineYawDegrees": -5.901658627889463e-06,
+      "candidateYawDegrees": -5.901658627889463e-06,
+      "approachMatches": true,
+      "terminalMatches": true
+    },
+    "snow-manual-ArrowRight": {
+      "baselineYawDegrees": 0,
+      "candidateYawDegrees": 0,
+      "approachMatches": true,
+      "terminalMatches": true
+    }
+  },
+  "pageErrors": 0,
+  "externalRequests": 0
+}
