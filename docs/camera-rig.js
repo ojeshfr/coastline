@@ -104,7 +104,7 @@ export class CameraRig {
     // Keep normal iPhone framing unchanged; protect the full car at ~.32–.42.
     const narrow=cap((.42-aspect)/.10,0,1);
     const motion=options.reducedMotion?0:cap(finite(options.intensity,1),0,1);
-    const cockpit=mode==='cockpit';
+    const cockpit=mode==='cockpit',rear=!cockpit&&!!options.rear;
     const cut=!!options.first||!this._ready||mode!==this._mode||Math.abs(aspect-this._aspect)>.20||
       Math.hypot(x-this._x,z-this._z)>Math.max(12,8+(Math.max(speed,this._speed)+14)*Math.max(dt,1/60));
     // Separate tyre direction from nose yaw before filtering. A quick tail
@@ -132,46 +132,46 @@ export class CameraRig {
 
     // A wider chase lens builds through the power band. Keep the cockpit
     // lens steady at ordinary speeds so instruments remain easy to read.
-    const expansion=cockpit?smoothstep(50/3.6,300/3.6,speed):smoothstep(36/3.6,215/3.6,speed);
-    const travel=cap(speed/50,0,1),velocity=cap(speed/12,0,1);
+    const expansion=cockpit?smoothstep(50/3.6,300/3.6,speed):smoothstep(14/3.6,208/3.6,speed);
+    const travel=cap(speed/50,0,1);
     const push=cap(this._accel/7,0,1),brake=cap(-this._accel/11,0,1);
     const turn=cap(this._rate*speed/10,-1,1)*moving;
     const snap=cut||motion===0;
     const glanceInput=cap(finite(options.glance),-1,1);
     const glance=snap?this._glance.snap(glanceInput):this._glance.step(glanceInput,17,dt);
-    const follow=options.driftAware===false?0:motion*(cockpit?.28:.86);
+    // At speed the rear can rotate past the chase axis. Stay with the
+    // tyres on entry and give back a little angle as the body catches up.
+    const follow=options.driftAware===false?0:motion*(cockpit?.28:.96+.18*slide);
     const pathTarget=heading+follow*slip*moving;
     const yaw=snap?this._yaw.snap(pathTarget):
-      this._yaw.step(this._yaw.target+angle(pathTarget-this._yaw.target),cockpit?30:mix(12,15,close),dt);
+      this._yaw.step(this._yaw.target+angle(pathTarget-this._yaw.target),cockpit?30:mix(11.6,12.4,close),dt);
     // Look through the turn. A little rate compensation keeps the apex
     // visible without feeding steering inputs or countersteer into the lens.
-    const lead=motion*moving*cap(this._rate*(cockpit?.136:.207),-.134,.134);
+    const lead=motion*moving*cap(this._rate*(cockpit?.136:.168),-.134,.134);
     const gaze=snap?this._gaze.snap(lead):this._gaze.step(lead,18,dt);
     const sideTarget=motion*(cockpit?cap(.017*turn-lateral*.0012,-.026,.026):
-      cap(.24*turn-lateral*.014,-.33,.33)*(1-.55*portrait));
-    // Wide retains V7's scenic framing. Close is a physically nearer/lower
-    // camera, not a fake world-speed boost or severe fisheye. The model's
-    // physical dimensions add only a small safety correction in close mode.
+      cap(.12*turn-lateral*.008,-.24,.24)*(1-.55*portrait));
+    // Scale the near chase arm for long or tall cars.
     const shapeAdjust=(carLength-4.62)*.48+(carWidth-1.91)*.52;
     // The horizontal field of view shrinks with aspect. Fit the swept
     // rectangle of the car, including broadside glances, on thin screens.
     const fit=.5*Math.hypot(carLength,carWidth)*Math.hypot(1,1.75/aspect);
     const wideRange=Math.max(fit,7.33+.48*portrait+Math.max(0,carHeight-1.25)*.66)+
-      motion*(.56*expansion+.35*push-.22*brake);
-    const closeRange=4.90+shapeAdjust+Math.max(0,carHeight-1.27)*.20+motion*(.22*expansion+.27*push-.16*brake);
-    const rangeTarget=cockpit?0:mix(wideRange,closeRange+.40,close)+.43*slide+.42*Math.abs(glance);
-    const wideHeight=2.63+.44*carHeight+motion*(-.43-.055*expansion-.063*push+.047*brake);
-    const closeHeight=1.66+.28*(carHeight-1.27)+motion*(-.104*expansion-.077*push+.075*brake);
-    const heightTarget=cockpit?Math.max(1.08,carHeight*.83)+motion*(-.014*push+.014*brake):mix(wideHeight,closeHeight+.19,close)+.16*slide;
+      motion*(.42*expansion+.44*push-.23*brake);
+    const closeRange=4.88+shapeAdjust+Math.max(0,carHeight-1.27)*.32+motion*(.30*expansion+.49*push-.16*brake);
+    const rangeTarget=cockpit?0:mix(wideRange,closeRange+.40,close)+.63*slide+.46*Math.abs(glance);
+    const wideHeight=2.63+.44*carHeight+motion*(-.55-.095*expansion-.081*push+.047*brake);
+    const closeHeight=1.66+.41*(carHeight-1.27)+motion*(-.125-.092*expansion-.088*push+.055*brake);
+    const heightTarget=cockpit?Math.max(1.08,carHeight*.83)+motion*(-.014*push+.014*brake):mix(wideHeight,closeHeight+.19,close)+.28*slide;
     // Keep the same moderate base lens in both chase views, and limit the extra
     // high-speed opening in close mode so its composition remains distinct.
     const baseFov=cockpit?62+10*portrait:55.8+10.2*portrait;
     const fovTarget=baseFov+motion*(cockpit?expansion*(1.9-.6*portrait)+.24*push-.18*brake:
-      expansion*mix(11.4-3.0*portrait,10.4,close)+1.3*push-.84*brake+3.5*narrow);
-    const rollTarget=motion*turn*(cockpit?.32:.82)*DEG;
-    const pitchTarget=motion*(cockpit?(.009*push-.008*brake):(.065*push-.048*brake));
+      expansion*mix(12.8-4*portrait,12.6,close)+1.72*push-.78*brake+.94*slide+3.5*narrow);
+    const rollTarget=motion*turn*(cockpit?.32:1.06+.36*slide)*DEG;
+    const pitchTarget=motion*(cockpit?(.009*push-.008*brake):(.092*push-.047*brake));
     const side=snap?this._side.snap(sideTarget):this._side.step(sideTarget,cockpit?19:9,dt);
-    const range=snap?this._distance.snap(rangeTarget):this._distance.step(rangeTarget,10.2,dt);
+    const range=snap?this._distance.snap(rangeTarget):this._distance.step(rangeTarget,11,dt);
     const height=snap?this._height.snap(heightTarget):this._height.step(heightTarget,cockpit?20:10,dt);
     const fov=snap?this._fov.snap(fovTarget):this._fov.step(fovTarget,cockpit?7.5:8.6,dt);
     const pitch=snap?this._pitch.snap(pitchTarget):this._pitch.step(pitchTarget,cockpit?14:9.5,dt);
@@ -222,7 +222,9 @@ export class CameraRig {
     }else{
       // Move the boom around the car for a manual glance. Aim back through
       // the car so it stays centred even in portrait and during a drift.
-      const orbit=yaw-glance*(.82-.38*portrait);
+      // A rear check cuts immediately without sweeping through the side
+      // scenery. Its release restores the current spring state.
+      const orbit=yaw+(rear?Math.PI:0)-glance*(.91-.44*portrait);
       const sy=Math.sin(orbit),cy=Math.cos(orbit);
       let camX=x+range*sy+(side+shX)*cy,camZ=z+range*cy-(side+shX)*sy;
       const mainRoad=motion>0&&!offroad&&!sim.townBranchRoute&&!sim.ridgeSpurRoute&&!sim.stonegateRoute&&
@@ -252,9 +254,9 @@ export class CameraRig {
       camera.position.set(camX,camGround+height+bob+shY,camZ);
       const ahead=mix(13.5+motion*expansion*5.5,5.1+motion*expansion*1.2,close);
       const arm=Math.atan2(camX-x,camZ-z);
-      const lookHeading=arm+gaze*(1-.78*Math.abs(glance))*(1-.6*portrait);
+      const lookHeading=arm+(rear?0:gaze*(1-.78*Math.abs(glance))*(1-.6*portrait));
       const lookX=x-Math.sin(lookHeading)*ahead,lookZ=z-Math.cos(lookHeading)*ahead;
-      const lookHeight=mix(.86+.18*carHeight-motion*.10+pitch,.33+.15*(carHeight-1.27)+pitch*.7,close);
+      const lookHeight=mix(.86+.18*carHeight-motion*.10+pitch,.38+.15*(carHeight-1.27)+pitch*.7,close);
       const lookGround=offroad?Math.max(sampleGroundHeight(lookX,lookZ),y-1.2):roadY(lookZ);
       this._look.set(lookX,lookGround+lookHeight,lookZ);
       // Level chase horizon; the elevation itself conveys the hill.

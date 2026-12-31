@@ -43,4 +43,3 @@ for(const car of cars)for(const env of [dry,rain,snow]){
  resetDriftState(s);assert.equal(s.handbrake,0);assert.equal(s._pullPower,0);
 }
 console.log(cases,'drift checks plus low-speed stops and resets passed')
-

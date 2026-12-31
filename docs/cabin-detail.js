@@ -49,7 +49,7 @@ class Hardware {
 // A single unlit batch keeps the dark lining out of the direct sun.
 export function addCabinLiner(host){
   const trim=new Hardware();
-  trim.box(.265,-.63,-1.13,2.08,.90,.055,0x141923);
+  trim.box(.265,-.68,-1.13,2.08,.80,.055,0x141923);
   trim.box(.265,-.79,-.46,2.1,.05,1.52,0x0b1017);
   trim.box(.265,-.60,-.91,1.93,.54,.13,0x10141b);
   for(const [x,sign] of [[-.674,1],[1.20,-1]]){

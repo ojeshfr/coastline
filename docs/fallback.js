@@ -340,12 +340,12 @@ export class CanvasWorld {
     for(let a of [.56,Math.PI-.56,Math.PI/2])path(g,[[Math.cos(a-.08)*wr*.86,Math.sin(a-.08)*wr*.86],[Math.cos(a+.08)*wr*.86,Math.sin(a+.08)*wr*.86],[0,wr*.22],[-wr*.15,-wr*.07]],'#414a48');
     ellipse(g,0,0,wr*.36,wr*.30,'#222b2d');ellipse(g,0,-wr*.02,wr*.09,wr*.09,'#9db5ac');g.restore();
   }
-  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on',transmission=null,chaseStyle,driftAware=true,glance=0,dt=1/60,first=false,weather=null,headlightMode='auto',playerBrake=false}={}){
+  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on',transmission=null,chaseStyle,driftAware=true,glance=0,rear=false,dt=1/60,first=false,weather=null,headlightMode='auto',playerBrake=false}={}){
     if(!sim||!Number.isFinite(sim.z)||!Number.isFinite(sim.x))return;
     const g=this.ctx,w=this.w,h=this.h,cockpit=cameraMode==='cockpit';
     const heading=Number.isFinite(sim.heading)?sim.heading:Math.atan(roadSlope(sim.z)),spec=CARS[selected]||CARS.gt,aspect=clamp(w/h,.32,4),view=this.viewCamera;
     if(view.aspect!==aspect){view.aspect=aspect;view.updateProjectionMatrix();}
-    if(!this.viewRig.update(view,sim,{mode:cockpit?'cockpit':'chase',chaseStyle,driftAware,glance,dt,first,reducedMotion:reducedMotion||cinematicMode==='off',aspect,carHeight:spec.h,carWidth:spec.w,carLength:spec.l}))return;
+    if(!this.viewRig.update(view,sim,{mode:cockpit?'cockpit':'chase',chaseStyle,driftAware,glance,rear,dt,first,reducedMotion:reducedMotion||cinematicMode==='off',aspect,carHeight:spec.h,carWidth:spec.w,carLength:spec.l}))return;
     this.camX=view.position.x;this.camY=view.position.y;this.camZ=view.position.z;
     // Use the shared rig's actual position, lens and direction. Deliberately
     // omit procedural camera roll here: compatibility sprites and the simple
@@ -366,9 +366,10 @@ export class CanvasWorld {
     // The player sprite is projected at the rear plane; depth-sort it at
     // the rearmost footprint corner as well, or the next road band would
     // incorrectly paint over the bumper and tyres in close mode.
-    if(!cockpit)props.push({z:sim.z+Math.cos(heading)*spec.l*.47+way*(Math.abs(Math.sin(heading))*spec.w*.5+.08),player:true});
+    const facing=rear?heading+Math.PI:heading;
+    if(!cockpit)props.push({z:sim.z+Math.cos(facing)*spec.l*.47+way*(Math.abs(Math.sin(heading))*spec.w*.5+.08),player:true});
     props.sort((a,b)=>(a.z-b.z)*way);
-    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,spec.color,false,true,playerBrake||(Number.isFinite(sim.handbrake)&&sim.handbrake>.1),0,heading,sim.offroad&&Number.isFinite(sim.y)?sim.y:null);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir*way>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
+    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,spec.color,rear,true,playerBrake||(Number.isFinite(sim.handbrake)&&sim.handbrake>.1),0,facing,sim.offroad&&Number.isFinite(sim.y)?sim.y:null);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir*way>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
     // Terrain, lane paint and props are depth-ordered together. A nearer
     // sloped road band naturally obscures lower parts of a distant car or tree
     // beyond a crest instead of drawing the billboard through solid terrain.

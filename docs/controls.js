@@ -3,7 +3,7 @@ const KEY = { ArrowLeft:"left", KeyA:"left", ArrowRight:"right", KeyD:"right",
   ArrowUp:"gas", KeyW:"gas", ArrowDown:"brake", KeyS:"brake", Space:"brake" };
 const FALLBACK = { ArrowLeft:"ArrowLeft", ArrowRight:"ArrowRight", ArrowUp:"ArrowUp",
   ArrowDown:"ArrowDown", " ":"Space", Spacebar:"Space", Enter:"Enter",
-  a:"KeyA", d:"KeyD", w:"KeyW", s:"KeyS", j:"KeyJ", l:"KeyL" };
+  a:"KeyA", d:"KeyD", w:"KeyW", s:"KeyS", j:"KeyJ", k:"KeyK", l:"KeyL" };
 const NAMES = ["left","right","gas","brake","handbrake"];
 const clamp = (v,lo,hi) => Math.max(lo, Math.min(hi,v));
 const RAD = Math.PI/180;
@@ -36,8 +36,8 @@ export class Controls {
           e.metaKey || e.ctrlKey || e.altKey || !this._inside(e.target)) return;
       const el = e.target?.closest?.("input,select,textarea,[contenteditable]:not([contenteditable=false]),button,a[href],[role=button]");
       const code = keyCode(e);
-      if (!el && (code === "KeyJ" || code === "KeyL")) {
-        if (!e.repeat) this._keys.set(code,code === "KeyJ" ? "lookLeft" : "lookRight");
+      if (!el && (code === "KeyJ" || code === "KeyK" || code === "KeyL")) {
+        if (!e.repeat) this._keys.set(code,code === "KeyK" ? "rear" : code === "KeyJ" ? "lookLeft" : "lookRight");
         e.preventDefault();
         return;
       }
@@ -131,12 +131,15 @@ export class Controls {
     return direction;
   }
   resetCameraInput(){
-    this.padGlance=0;this.padView=null;this.cycleView=false;
+    this.padGlance=0;this.padRear=false;this.padView=null;this.cycleView=false;
   }
   takeViewChange(){
     const cycle=this.cycleView;
     this.cycleView=false;
     return cycle;
+  }
+  rear(){
+    return this.active&&!this.doc.hidden&&!this._disposed&&(this._down("rear")||this.padRear);
   }
   glance(){
     if(!this.active||this.doc.hidden||this._disposed)return 0;
@@ -159,6 +162,8 @@ export class Controls {
     if(view&&this.padView===false)this.cycleView=true;
     this.padView=view;
     const look=clamp(Number(pad.axes[2])||0,-1,1);
+    // Separate enter and release thresholds prevent camera flicker.
+    this.padRear=(Number(pad.axes[3])||0)>(this.padRear?.43:.72);
     const magnitude=Math.max(0,(Math.abs(look)-.18)/.82);
     this.padGlance=Math.sign(look)*magnitude*(.45+.55*magnitude);
     const axis = clamp(Number(pad.axes[0]) || 0, -1, 1);

@@ -79,4 +79,3 @@ for(const mode of ['chase','cockpit']){
 console.log({checks,maxAngleDegrees:maxAngle,maxFov,maxPositionMetres:maxDelta,maxView,worst});
 assert.ok(maxAngle<.65&&maxFov<.15&&maxDelta<.09);
 assert.ok(maxView<.98,'vehicle envelope outside safe frame');
-
