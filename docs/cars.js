@@ -874,8 +874,8 @@ export function setPlayerHeadlamps(o,off=false){
  const lamps=o.children.find(n=>n.name==='bulbs');if(lamps)lamps.material=off?material('lampOff','#5e686b'):material('light');
  o.userData.headlampsOff=off;
 }
-export function updateCarVisual(o,{speed=0,steer=0,wheelSteer,dt=0,brake=false}={}){
- let wheels=o.userData.wheels||[],d=DATA[o.userData.typeId]||DATA.gt;for(let i=0;i<wheels.length;i++){let w=wheels[i];w.rotation.x=(w.rotation.x-speed*dt/d.r)%(2*Math.PI);if(i<2)w.parent.rotation.y=Number.isFinite(wheelSteer)?-Math.max(-.55,Math.min(.55,wheelSteer)):-steer*.36;}
+export function updateCarVisual(o,{speed=0,steer=0,wheelSteer,dt=0,brake=false,handbrake=0}={}){
+ let wheels=o.userData.wheels||[],d=DATA[o.userData.typeId]||DATA.gt;for(let i=0;i<wheels.length;i++){let w=wheels[i];w.rotation.x=(w.rotation.x-speed*dt/d.r*(i<2?1:1-THREE.MathUtils.smoothstep(handbrake,.06,.81)))%(2*Math.PI);if(i<2)w.parent.rotation.y=Number.isFinite(wheelSteer)?-Math.max(-.55,Math.min(.55,wheelSteer)):-steer*.36;}
  if(o.userData.tailLights)o.userData.tailLights.material=material(brake?'brake':'tail');
 }
 // Camera-local: anchor to camera at (0,0,0) with its normal Three.js −Z forward.

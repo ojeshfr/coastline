@@ -19,8 +19,14 @@ export const roadPoolsGLSL=`
     vec3 eye=normalize(cameraPosition-vWetWorld);
     vec3 reflected=reflect(-eye,normalize(vec3(0.,1.,-(.03125*sin(wetZ/240.)+.0125*sin(wetZ/160.)))));
     vec3 L=normalize(vec3(-delta.x,6.3,-delta.y));
-    float glint=pow(max(0.,dot(reflected,L)),53.);
-    outgoingLight+=amber*glint*(.04+.37*wetFilm+.25*snowSlushWet)*nightPool*beam;
+    // Wet aggregate scatters the reflected lamp over a narrow streak.
+    // Let patchy meltwater break the streak and hide it on matte powder.
+    float alignment=clamp(dot(reflected,L),0.,1.);
+    float glint=pow(alignment,43.);
+    float glaze=clamp(.86*wetFilm+wetPuddle+.78*snowSlushWet,0.,1.)*(1.-.74*snowPackMatte);
+    float fleck=clamp(.81+14.*snowReliefHeight+.16*dot(normal,vec3(.45,.62,.42)),.62,1.3);
+    float shine=glint*.038+glaze*(glint*.48+1.8*pow(alignment,152.))*fleck;
+    outgoingLight+=amber*shine*nightPool*sqrt(beam);
   }
   // Raised road studs along the double line. Fade before they alias.
   float studGap=abs(mod(wetZ+4.,8.)-4.);
@@ -89,10 +95,13 @@ export class PassLights {
       fragmentShader:`uniform float power; varying vec2 p; varying float weight;
         void main(){
           float r=length(p);
-          float lens=exp(-dot(p*vec2(2.75,13.),p*vec2(2.5,10.)));
-          float air=exp(-r*1.65)*.20+exp(-r*5.)*.59;
+          vec2 lampFace=p*vec2(2.8,12.);
+          float lens=exp(-dot(lampFace,lampFace));
+          float air=exp(-r*1.65)*.17+exp(-r*5.)*.51;
+          float spill=smoothstep(.02,.54,-p.y)*exp(-r*1.18-.93*abs(p.x));
+          air+=spill*.060;
           float flare=exp(-abs(p.y)*44.-abs(p.x)*1.75)*.24;
-          vec3 light=vec3(1.,.55,.21)*(air+flare)+vec3(4.,2.76,1.59)*lens;
+          vec3 light=vec3(1.,.49,.18)*(air+flare)+vec3(3.52,2.31,1.13)*lens;
           gl_FragColor=vec4(light*weight*power,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

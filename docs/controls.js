@@ -52,7 +52,7 @@ export class Controls {
       }
       if (!NAMES.includes(action)||(action==="handbrake"&&!this.handbrakeEnabled)) return;
       e.preventDefault();
-      if (!this._keys.has(code)) { this._keys.set(code,action); this._paint(); }
+      if (!this._keys.has(code)) { this._keys.set(code,action); if(action==='handbrake')this.handTap=true; this._paint(); }
     },{passive:false});
     on(this.win,"keyup",e => {
       const code = keyCode(e);
@@ -71,6 +71,7 @@ export class Controls {
             (e.pointerType === "mouse" && e.button !== 0)) return;
         e.preventDefault(); // Do not scroll or move keyboard focus to a pedal.
         this._pointers.set(e.pointerId,b);
+        if(b.dataset.control==='handbrake')this.handTap=true;
         try { b.setPointerCapture(e.pointerId); } catch { /* window release is the fallback */ }
         this._paint();
       },{passive:false});
@@ -138,26 +139,27 @@ export class Controls {
     if (!pad) return null;
     const axis = clamp(Number(pad.axes[0]) || 0, -1, 1);
     const pedal = i => clamp((Number(pad.buttons[i]?.value) - .05) / .95 || 0, 0, 1);
-    const gas = pedal(7), brake = pedal(6);
+    const gas = pedal(7), brake = pedal(6), handbrake=!!pad.buttons[0]?.pressed;
     const left = !!pad.buttons[4]?.pressed, right = !!pad.buttons[5]?.pressed;
     const bumpers = Number(left) + Number(right) * 2;
     if (!this.padReady) {
-      this.padReady = Math.abs(axis) <= .16 && !gas && !brake && !bumpers;
+      this.padReady = Math.abs(axis) <= .16 && !gas && !brake && !bumpers && !handbrake;
       if (!this.padReady) return null;
     }
     if (bumpers === 1 || bumpers === 2) {
       if (!(this.bumpers & bumpers)) this.queueShift(bumpers === 2 ? 1 : -1);
     }
     this.bumpers = bumpers;
-    return {steer: Math.sign(axis) * Math.max(0, (Math.abs(axis) - .16) / .84), gas, brake};
+    return {steer: Math.sign(axis) * Math.max(0, (Math.abs(axis) - .16) / .84), gas, brake,handbrake};
   }
-  sample() {
+  sample(consume=false) {
     if (!this.active || this.doc.hidden || this._disposed) return {steer:0,gas:0,brake:0,handbrake:0};
+    const tap=this.handTap;if(consume)this.handTap=false;
     const left=this._down("left"),right=this._down("right");
     const tilt=this.tiltEnabled && this._now()-this._tiltAt<800 ? this._roll : 0;
     const pad = this.doc.hasFocus() ? this.readPad() : null;
     return { steer:left||right ? Number(right)-Number(left) : pad?.steer || tilt,
-      gas:Math.max(Number(this._down("gas")),pad?.gas ?? 0), brake:Math.max(Number(this._down("brake")),pad?.brake ?? 0), handbrake:Number(this.handbrakeEnabled&&this._down("handbrake")) };
+      gas:Math.max(Number(this._down("gas")),pad?.gas ?? 0), brake:Math.max(Number(this._down("brake")),pad?.brake ?? 0), handbrake:Number(this.handbrakeEnabled&&!!(tap||pad?.handbrake||this._down("handbrake"))) };
   }
   setHandbrakeEnabled(enabled) {
     if(this.handbrakeEnabled!==Boolean(enabled)){this.handbrakeEnabled=Boolean(enabled);this.clear();}
@@ -167,6 +169,7 @@ export class Controls {
   }
   recenterTilt() { this._cal=null; this._angle=null; this._roll=0; this._tiltAt=-Infinity; }
   clear() {
+    this.handTap=false;
     this.shift = 0; this.padReady = false; this.bumpers = 0;
     this._keys.clear();
     const captured=[...this._pointers]; this._pointers.clear();

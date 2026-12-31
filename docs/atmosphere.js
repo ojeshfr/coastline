@@ -254,7 +254,7 @@ void main(){
 `;
 // Retain the exact original material source for Economy. Compile the separate
 // High program only when selected; quality changes, never weather, change it.
-const COAST_HIGH_SKY=`// High-only analytic atmosphere; seven existing atlas samples, no raymarch.
+const COAST_HIGH_SKY=`// Directional marine clouds and higher wind-driven ice layers.
 // Rayleigh/Mie-inspired angular response, two bounded cloud deck heights.
 float coastSolarDisk(float cosTheta,float angularRadius){
  float edge=cos(angularRadius);
@@ -346,12 +346,23 @@ vec3 coastHighAtmosphere(vec3 d){
  vec4 medium=texture2D(cloudNoise,q);
  vec4 erosion=texture2D(cloudNoise,p*4.63+warp*.72+vec2(.37,.19));
  float f=coastCloudDensity(broad,medium,erosion);
- float threshold=mix(.774,.282,cloudCover);
+ // Add a distant layer of small turbulent cells. Project onto a
+ // shallower shell than the large banks to avoid a smeared horizon.
+ vec2 iceUV=.74*d.xz/(.56+y)+drift*.64;
+ mat2 shear=mat2(.7986,.6018,-.6018,.7986);
+ vec4 tufts=texture2D(cloudNoise,iceUV+warp*.45);
+ vec2 turbulence=shear*iceUV*2.38+(tufts.br-.5)*.19;
+ vec4 crests=texture2D(cloudNoise,turbulence+drift*.26);
+ vec4 grains=texture2D(cloudNoise,turbulence*2.62+crests.rg*.14);
+ float textureField=.46*tufts.g+.28*crests.r+.16*crests.g+.10*grains.b;
+ float trim=textureField-.50;
+ float threshold=mix(.737,.351,cloudCover);
+ f+=trim*.58+(grains.g-.5)*.055;
  float nearCloud=smoothstep(.008,.062,y);
  // Sunlit detached marine banks can have crisp rounded elements and
  // darker relief. Retain the original full night/twilight, heavy rain,
  // and geometric horizon behavior. No atlas or sample-count change.
- float sculpt=smoothstep(.08,.32,sunH)*(1.-smoothstep(.58,.88,cloudCover))*(1.-smoothstep(.06,.35,precip))*smoothstep(.025,.16,y);
+ float sculpt=(.55+.45*smoothstep(.08,.32,sunH))*(1.-.72*rain)*smoothstep(.025,.16,y);
  float core=f-(erosion.g-.5)*.115;
  // Small erosion modulates only the boundary of the larger condensate
  // cell, avoiding uniform high-frequency speckle inside clear air.
@@ -369,11 +380,14 @@ vec3 coastHighAtmosphere(vec3 d){
  // Two up-light samples estimate optical thickness towards the light.
  // Concentrated sun is hidden inside dense clouds. Broad directional
  // silver lining naturally follows the current sunlight and thickness.
- vec2 sunXZ=sunDir.xz*inversesqrt(max(.025,dot(sunDir.xz,sunDir.xz)));
+ vec2 skyLight=mix(sunDir.xz,moonDir.xz,night);
+ vec2 sunXZ=skyLight*inversesqrt(max(.025,dot(skyLight,skyLight)));
  vec2 lOff=sunXZ*mix(.049,.022,smoothstep(.06,.75,sunH));
  vec4 sunA=texture2D(cloudNoise,p+lOff);
  vec4 sunB=texture2D(cloudNoise,q+lOff*1.89);
  float ahead=.70*sunA.r+.30*sunB.r+(sunA.b-.5)*.16+(sunB.g-.5)*.085;
+ float iceAhead=texture2D(cloudNoise,iceUV+warp*.45+sunXZ*.022).g;
+ ahead+=(iceAhead-.5)*.39;
  float lightDepth=max(0.,ahead-threshold+.022)*7.8+density*1.75;
  float direct=exp(-lightDepth);
  float edgeFacing=smoothstep(-.025,.085,f-ahead);
@@ -391,6 +405,10 @@ vec3 coastHighAtmosphere(vec3 d){
  float sculptLight=clamp(.20+direct*.60+face*.40-underside*.27,.07,.98);
  cloudyLight=mix(cloudyLight,sculptLight,sculpt);
  vec3 cloud=mix(cloudShade,cloudColor,cloudyLight);
+ float rolling=smoothstep(-.12,.16,tufts.g-iceAhead+trim*.36);
+ float bank=smoothstep(.02,.24,density);
+ cloud*=mix(.87,1.12,rolling)*(1.-.16*bank);
+ cloud+=cloudColor*.12*(1.-bank)*rolling*day;
  cloud*=1.+.07*edgeFacing*(1.-storm);
  float silver=(min(coastMie(mu,.84)*.0044,.28)+.024*pow(forward,16.))*exp(-density*4.5)*day*(1.-storm*.83);
  cloud+=sunColor*silver*(.52+.48*edgeFacing);
@@ -438,19 +456,33 @@ vec3 coastHighAtmosphere(vec3 d){
   float moon=coastSolarDisk(moonDot,.0205);
   vec3 east=normalize(cross(moonDir,vec3(0.,1.,0.)));
   vec2 disc=vec2(dot(d,east),dot(d,cross(east,moonDir)))/.0205;
-  vec4 surface=texture2D(cloudNoise,disc*.098+vec2(.17,.39));
+  // Foreshorten surface texture at the limb and keep the bright rim
+  // from flattening lunar detail in the display tone mapper.
+  float radius=clamp(length(disc),0.,1.);
+  vec2 globe=disc/(1.+sqrt(max(0.,1.-radius*radius)));
+  vec4 surface=texture2D(cloudNoise,globe*.38+vec2(.47,.31));
   float maria=smoothstep(.38,.63,dot(surface.rgb,vec3(.35,.42,.23)));
-  float lunarLight=(.41+.69*maria+.14*surface.b)*(1.-.36*smoothstep(.2,1.,length(disc)));
+  float lunarLight=(.27+.65*maria+.36*surface.g)*(1.-.30*smoothstep(.44,1.,radius));
   float frost=snow*(1.-rain);
   float arc=length(d-moonDir);
   float mistRing=exp(-arc*6.4)+1.6*exp(-arc*21.);
   vec4 vapor=texture2D(cloudNoise,streak*2.5+vec2(.71,.55));
-  float broken=clamp(.05+.53*(1.-opacity)+.54*cirrusB.g+.51*vapor.g,.12,1.);
-  vec3 scattering=vec3(.078,.165,.33)*mistRing*broken*(.55+.85*smoothstep(.24,.75,vapor.g));
-  scattering+=vec3(.026,.061,.103)*exp(-y*3.7)*(.45+cirrusA.g);
-  float openSky=clamp((.93-.74*opacity)+frost*.30,0.,1.)*(1.-.91*rain);
+  float front=smoothstep(.37,.64,textureField+.065*(vapor.g-.50));
+  float broken=clamp(.56+.41*(1.-opacity)+.22*cirrusB.g-.55*front,.14,1.);
+  float backlit=exp(-arc*3.75);
+  float rim=clamp(.28+rolling*.52+edgeFacing*.20,0.,1.)*(1.-bank*.77);
+  // Dark inner condensate and soft, pale rims facing the moon.
+  vec3 winterCloud=mix(vec3(.004,.009,.026),vec3(.048,.084,.144),rim);
+  winterCloud+=vec3(.070,.114,.18)*backlit*rim;
+  float banks=smoothstep(.30,.66,textureField+.62*(f-.44));
+  float frostDeck=clamp(.15+cloudCover,0.,1.)*(1.-.73*rain)*smoothstep(.01,.21,y);
+  c=mix(c,winterCloud,night*frostDeck*(.41+.44*banks));
+  c*=1.-.36*night*banks*frostDeck;
+  vec3 scattering=vec3(.078,.165,.33)*mistRing*broken*(.69+.64*smoothstep(.19,.72,tufts.g));
+  scattering+=vec3(.029,.069,.127)*exp(-y*4.6)*(.48+crests.r);
+  float openSky=clamp((1.-.46*opacity)+frost*.22-.22*front,0.,1.)*(1.-.91*rain);
   c+=night*smoothstep(.015,.135,y)*(scattering*(.62+.38*frost)*(1.-.84*rain)
-     +vec3(1.55,1.67,1.78)*moon*lunarLight*openSky);
+     +vec3(.99,1.18,1.42)*moon*lunarLight*openSky);
   float lunarHalo=min(coastMie(moonDot,.88)*.00032,.025)+pow(max(moonDot,0.),31.)*.013;
   float transmit=smoothstep(.015,.14,y)*(1.-opacity)*(1.-wisps)*(1.-.86*precip)*(1.-storm*.92)*(1.-haze*.36);
   c+=(vec3(.77,.86,1.)*star+vec3(.71,.79,.90)*lunarHalo)*night*transmit;

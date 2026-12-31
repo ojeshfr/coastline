@@ -61,6 +61,99 @@ function registration(){
   return plate;
 }
 
+// A single instanced draw builds expanding jets from overlapping volume
+// slices. Each cross section moves along the local exhaust axis in metres.
+// The last slice per pipe supplies soft scattered light around the outlet.
+export function fitAfterfire(host,quad=false){
+  const plane=new T.PlaneGeometry(),g=new T.InstancedBufferGeometry();
+  g.setIndex(plane.index);
+  g.setAttribute('position',plane.attributes.position);
+  const outlets=[];
+  // Vela faces +Z. Both 992 bodies use -Z with the same factory centres.
+  for(const s of [-1,1]){
+    if(quad)outlets.push([s*.352,.315,2.276,.039],[s*.471,.315,2.258,.039]);
+    else outlets.push([s*.45,.3,-2.347,.052]);
+  }
+  const source=[],slice=[];
+  outlets.forEach((p,i)=>{
+    for(let n=0;n<=22;n++){
+      source.push(...p);
+      slice.push(n/21,i);
+    }
+  });
+  g.setAttribute('nozzle',new T.InstancedBufferAttribute(new Float32Array(source),4));
+  g.setAttribute('slice',new T.InstancedBufferAttribute(new Float32Array(slice),2));
+  g.instanceCount=slice.length/2;
+  const power={value:0},clock={value:0};
+  const mat=new T.ShaderMaterial({
+    uniforms:{power,clock},
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    vertexShader:`
+      attribute vec4 nozzle;
+      attribute vec2 slice;
+      uniform float power,clock;
+      varying vec2 p;
+      varying vec3 light;
+      varying float density;
+      void main(){
+        p=position.xy*2.;
+        float t=slice.x,seed=slice.y*25.81;
+        float phase=clock*87.+seed;
+        float flicker=.92+.08*sin(phase*.73);
+        vec3 center=nozzle.xyz;
+        float r=nozzle.w;
+        float side=sign(center.z);
+        if(t>1.){
+          center.z+=side*.075;
+          r*=5.1;
+          light=vec3(.60,.15,.055);
+          density=.39*power;
+        }else{
+          float swell=sin(t*3.14159);
+          float travel=t*r*(8.7+4.6*power)*flicker*(.31+.69*sqrt(power));
+          center.z+=side*travel;
+          center.y+=.045*t*t*power;
+          vec2 turbulence=vec2(sin(phase-t*10.),cos(phase*1.17-t*9.))
+                         +.6*vec2(sin(phase*.77-t*24.),cos(phase*.63-t*19.));
+          center.xy+=turbulence*(.005+.024*t)*t;
+          r*=max(.16,(1.-t*t)*(.96+.62*swell+.18*turbulence.y));
+          r*=.68+.32*power;
+          vec3 blue=vec3(.105,.38,1.7);
+          vec3 hot=vec3(2.05,.99,.23);
+          vec3 ember=vec3(1.53,.152,.012);
+          light=mix(blue,hot,smoothstep(.16,.39,t));
+          light=mix(light,ember,smoothstep(.33,.82,t));
+          density=.43*power*(1.-smoothstep(.68,1.03,t))*flicker;
+        }
+        vec4 eye=modelViewMatrix*vec4(center,1.);
+        eye.xy+=p*r;
+        gl_Position=projectionMatrix*eye;
+      }`,
+    fragmentShader:`
+      varying vec2 p;
+      varying vec3 light;
+      varying float density;
+      void main(){
+        float r2=dot(p,p);
+        float glow=(.73*exp(-r2*3.3)+.32*exp(-r2*11.))*(1.-smoothstep(.66,1.,r2));
+        gl_FragColor=vec4(light,density*glow);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  const m=new T.Mesh(g,mat);m.name='Exhaust afterfire';
+  m.frustumCulled=false;m.visible=false;m.renderOrder=4;
+  host.add(m);
+  return {
+    update(strength,dt){
+      power.value=Number.isFinite(strength)?T.MathUtils.clamp(strength,0,1):0;
+      m.visible=power.value>.005;
+      clock.value=(clock.value+dt)%120;
+    },
+    dispose(){m.removeFromParent();g.dispose();mat.dispose();}
+  };
+}
+
 // Two short plumes entrain cold air at idle. They fade as the car leaves
 // the plume, so no smoke is carried along behind the car at driving speed.
 function condensate(){
@@ -97,20 +190,80 @@ function condensate(){
   return m;
 }
 
-export function fitVela(body){
-  const trim=new Trim(), led=new Trim(), kit=new T.Group();
+// The rear calipers sit on the fixed hubs, while the rim flange, polished
+// spoke edges and recessed hex fasteners rotate with the original wheels.
+function rearHardware(body,wheels,material){
+  const mounted=[],calipers=new Trim();
+  for(const w of wheels){
+    if(w.front)continue;
+    const s=Math.sign(w.node.position.x),rim=new Trim();
+    const point=(a,r,x)=>[x*s,r*Math.sin(a),r*Math.cos(a)];
+    for(const [ri,ro,xi,xo,tint] of [
+      [.236,.245,.156,.151,0xe9e8e1],[.228,.236,.151,.156,0x555e68],
+      [.251,.261,.150,.153,0x242830],[.302,.306,.151,.151,0x35383c],
+      [.024,.044,.157,.154,0x76838c],[0,.024,.158,.158,0x161b21]
+    ])rim.strip(0,Math.PI*2,a=>[point(a,ri,xi),point(a,ro,xo)],tint,48);
+    for(let i=0;i<5;i++){
+      const phi=i*Math.PI*.4;
+      const bolt=(angle,r,x)=>[s*x,.034*Math.sin(phi)+r*Math.sin(angle),.034*Math.cos(phi)+r*Math.cos(angle)];
+      rim.strip(0,Math.PI*2,a=>[bolt(a,.007,.161),bolt(a,.004,.158)],0xd4d9e3,6);
+      rim.strip(0,Math.PI*2,a=>[bolt(a,.004,.158),bolt(a,0,.158)],0x13161b,6);
+    }
+    const mesh=rim.mesh(material,'Rear forged rim detailing');
+    w.node.add(mesh);mounted.push(mesh);
+    const axle=(a,r,x)=>point(a,r,x).map((v,k)=>v+w.node.position.getComponent(k));
+    for(const [ri,ro,xi,xo,c] of [[.122,.20,.119,.119,0xcf2c11],[.20,.210,.119,.11,0xff4e1f],[.210,.210,.11,.072,0x791702]]){
+      calipers.strip(-.44,.36,a=>[axle(a,ri,xi),axle(a,ro,xo)],c,10);
+    }
+  }
+  const brakes=calipers.mesh(material,'Rear calipers');
+  body.group.parent.add(brakes);mounted.push(brakes);
+  return mounted;
+}
+
+export function fitVela(body,wheels=[]){
+  const trim=new Trim(), led=new Trim(), stop=new Trim(), kit=new T.Group();
   kit.name='Vela R • alpine package';
   kit.position.copy(body.group.position).multiplyScalar(-1);
   body.group.add(kit);
   const carbon=0x262d39, alloy=0xb9c7db, shadow=0x10131d;
   // Swept two-surface ducktail, rolled edge and end caps.
-  const blade=(x,t)=>[x,.847+.039*x*x+.024*t,-2.018-.183*t+.184*x*x];
+  const blade=(x,t)=>[x,.862+.043*x*x+.034*t,-2.018-.183*t+.184*x*x];
   trim.strip(-.867,.867,x=>[blade(x,0),blade(x,1)],carbon,36);
   trim.strip(-.867,.867,x=>[blade(x,1),[x,blade(x,1)[1]-.024,blade(x,1)[2]+.004]],shadow,36);
   trim.strip(-.867,.867,x=>[blade(x,.95),blade(x,1.01)],0x8994a3,36);
   const zBack=x=>-2.298+.133*x*x+.058*x**4;
   const bar=(batch,a,b,y,h,z,col,steps)=>batch.strip(a,b,x=>[[x,y(x),z(x)],[x,y(x)+h,z(x)]],col,steps);
+  // Rounded swept return on the underside. A thin, recessed centre brake
+  // strip follows the wing curvature so lamp alignment survives body roll.
+  const lower=(x,t)=>{const [u,y,z]=blade(x,t);return [u,y-.008-.016*t,z+.004*t];};
+  trim.strip(-.867,.867,x=>[lower(x,0),lower(x,1)],carbon,36);
+  trim.strip(-.867,.867,x=>[blade(x,0),lower(x,0)],shadow,36);
+  bar(stop,-.281,.281,x=>blade(x,1)[1]-.019,.012,x=>blade(x,1)[2]-.002,0xff1912,16);
   for(const s of [-1,1]){
+    const end=.867*s;
+    trim.quad(blade(end,0),blade(end,1),lower(end,1),lower(end,0),carbon);
+    const cap=(t,h)=>{const [x,y,z]=blade(end,t);return [x+t*.026*s,y+h,z];};
+    trim.quad(cap(0,-.016),cap(0,.004),cap(.97,.04),cap(1.08,-.045),carbon);
+    trim.quad(cap(0,.004),cap(.97,.040),cap(.97,.033),cap(0,-.003),alloy);
+    // Dark carbon air outlets and a pair of retroreflectors in the outer
+    // haunches wrap onto the rear quarter panels.
+    const flank=(y,t,inset=0)=>{
+      const x=.718+.16*t+(y-.40)*.14;
+      return [x*s,y,-2.234+.063*t+.06*t*t-inset];
+    };
+    for(let k=0;k<5;k++){
+      const t=k/5,u=(k+1)/5;
+      trim.quad(flank(.265,t),flank(.56,t),flank(.56,u),flank(.265,u),shadow);
+      trim.quad(flank(.55,t,.004),flank(.565,t,.004),flank(.565,u,.004),flank(.55,u,.004),0x952328);
+    }
+    for(let k=0;k<4;k++){
+      const y=.31+.059*k;
+      trim.strip(.04,.96,t=>[flank(y,t,.008),flank(y+.021,t,.018)],carbon,6);
+      trim.strip(.04,.96,t=>[flank(y+.021,t,.018),flank(y+.026,t,.018)],0x727d88,6);
+    }
+    // Reinforced triangular uprights.
+    trim.quad([.46*s,.77,-2.05],[.49*s,.77,-2.05],blade(.49*s,.74),blade(.46*s,.74),carbon);
     for(const x of [.46,.49]){
       const [u,v,w]=blade(x*s,.74);
       trim.quad([u,.763,-2.062],[u,.761,-1.95],[u,v-.009,w+.063],[u,v,w],carbon);
@@ -128,10 +281,19 @@ export function fitVela(body){
       [.079,-2.342,.068,-2.342,0x9baac2],[.068,-2.342,.064,-2.338,alloy],
       [.064,-2.338,.061,-2.289,0x393947],[.061,-2.289,0,-2.289,0x08090b]
     ])trim.strip(0,Math.PI*2,a=>[tip(a,r0,z0),tip(a,r1,z1)],col,36);
+    // The diffuser follows the rear overhang and frames each exhaust.
+    // Continuous curved lip, turned-up edges, and real kick-up fins.
+    const apron=x=>-2.35+.188*x*x+.079*x**4;
+    const lip=x=>.119+.076*x*x+.185*x**8;
+    trim.strip(0,.842*s,x=>[[x,lip(x),apron(x)],[x,lip(x)+.044,apron(x)+.016]],carbon,28);
+    trim.strip(0,.842*s,x=>[[x,lip(x)+.041,apron(x)+.013],[x,lip(x)+.048,apron(x)+.017]],0x818993,28);
+    trim.strip(0,.842*s,x=>[[x,lip(x)+.044,apron(x)+.016],[x,lip(x)+.155,apron(x)+.119]],0x252a31,28);
+    trim.strip(.645*s,.84*s,x=>[[x,lip(x)+.046,apron(x)+.017],[x,.27+.76*(Math.abs(x)-.645),apron(x)+.042]],carbon,10);
+    trim.strip(0,Math.PI*2,a=>[tip(a,.091,-2.312),tip(a,.115,-2.289)],0x262c36,32);
     for(const x of [.115,.252,.585]){
-      const a=x*s,z=-2.326+.16*x*x;
-      trim.quad([a,.093,z],[a,.202,z+.037],[a,.203,z+.16],[a,.111,z+.23],carbon);
-      trim.quad([a,.093,z],[a,.202,z+.037],[a+.014*s,.202,z+.037],[a+.014*s,.093,z],0x6b7686);
+      const a=x*s,z=apron(x)-.019;
+      trim.quad([a,.121,z],[a,.253,z+.047],[a,.254,z+.16],[a,.122,z+.23],carbon);
+      trim.quad([a,.121,z],[a,.253,z+.047],[a+.014*s,.253,z+.047],[a+.014*s,.121,z],0x657382);
     }
     // Microperforated grille follows the bumper. Cell centres are open.
     const grill=x=>zBack(x)-.009;
@@ -152,7 +314,9 @@ export function fitVela(body){
     }
     bar(trim,.18*s,.79*s,x=>belt(x)-.04,.004,x=>zBack(x)-.019,0x9494a2,22);
   }
-  trim.strip(-.653,.653,x=>[[x,.135,-2.318+.167*x*x],[x,.153,-2.315+.167*x*x]],carbon,22);
+  // Recessed rear fog lens centered under the number plate.
+  bar(trim,-.088,.088,()=>.228,.071,()=>-2.327,shadow);
+  for(let i=-3;i<=3;i++)bar(trim,i*.021-.007,i*.021+.007,()=>.241,.041,()=>-2.33,0xa31c14,1);
   bar(trim,-.21,.21,()=>.593,.103,x=>zBack(x)-.013,shadow);
   // Inlaid chrome V monogram.
   for(const s of [-1,1]){
@@ -162,8 +326,17 @@ export function fitVela(body){
   const metal=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,metalness:.66,roughness:.31});
   // Cool environmental fill remains visible under the rear overhang.
   metal.onBeforeCompile=shader=>{
-    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-      outgoingLight+=diffuseColor.rgb*(.095+.33*abs(normal.y));
+    shader.vertexShader='varying vec3 vBraid;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      vBraid=transformed;
+      #include <project_vertex>
+    `);
+    shader.fragmentShader='varying vec3 vBraid;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec2 diagonal=vec2(vBraid.x+vBraid.y-vBraid.z,vBraid.x-vBraid.y+vBraid.z)*103.;
+      float seen=1.-smoothstep(.42,1.25,max(length(dFdx(diagonal)),length(dFdy(diagonal))));
+      float twill=sin(diagonal.x*3.14159)*sin(diagonal.y*3.14159);
+      float mask=1.-smoothstep(.045,.105,max(diffuseColor.b,diffuseColor.r));
+      outgoingLight+=diffuseColor.rgb*(.113+.365*abs(normal.y));
+      outgoingLight+=mask*vec3(.013,.017,.025)*(.43+.57*abs(normal.y))*(1.+.72*twill*seen);
       #include <opaque_fragment>
     `);
   };
@@ -171,18 +344,30 @@ export function fitVela(body){
   lamps.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','totalEmissiveRadiance*=vColor.rgb;');
   };
+  const hardware=rearHardware(body,wheels,metal);
+  const stopMat=new T.MeshStandardMaterial({side:T.DoubleSide,color:0x6c1210,roughness:.24,emissive:0xff1309});
+  const highStop=stop.mesh(stopMat,'Centre brake ribbon');
+  kit.add(highStop);
   const plate=registration(),mist=condensate();
+  const fire=fitAfterfire(kit);
   kit.add(mist);
   kit.add(trim.mesh(metal,'Machined trim'),led.mesh(lamps,'Faceted LED optics'),plate);
   return {
-    update(brake,speed,dt,cold){
+    update(brake,speed,dt,cold,afterfire){
+      fire.update(afterfire,dt);
       lamps.emissiveIntensity=brake?6.5:1.55;
+      stopMat.emissiveIntensity=brake?7.5:.022;
       const u=mist.material.uniforms;
       u.clock.value=(u.clock.value+dt)%100;
       u.density.value=cold*(1-T.MathUtils.smoothstep(Math.abs(speed),1,10));
       u.speed.value=Math.abs(speed);
       mist.visible=u.density.value>.01;
     },
-    dispose(){plate.material.map.dispose();for(const m of kit.children){m.geometry.dispose();m.material.dispose();}}
+    dispose(){
+      fire.dispose();
+      plate.material.map.dispose();
+      for(const m of hardware){m.removeFromParent();m.geometry.dispose();}
+      for(const m of kit.children){m.geometry.dispose();m.material.dispose();}
+    }
   };
 }

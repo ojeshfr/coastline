@@ -210,19 +210,20 @@ body:has(.overlay:not([hidden])) .hud{visibility:hidden}
 @media(max-width:700px) and (max-height:390px) and (orientation:landscape){
  .touch{min-width:2.9rem;min-height:3rem;padding:.2rem .34rem}.touch.handbrake{min-width:2.85rem;min-height:3rem;padding:.16rem .28rem}.touch.gas{min-width:3.1rem;min-height:3.6rem}.touch.brake{min-width:2.9rem}.touch svg{width:1.2rem;height:1.2rem}.touch.steer svg{width:1.36rem;height:1.36rem}.touch span{font-size:.68rem}.steering-controls,.pedal-controls{gap:.33rem}
  .tools button{min-width:2.75rem;min-height:2.75rem}.cluster{padding:.26rem .38rem .25rem}
- #driveView[data-handling="sport"] .cluster{left:calc((100% + var(--left) - var(--right))/2 - 1.7rem)}#speed{font-size:2.3rem}.trip{font-size:.69rem;gap:.27rem}.near-stat{padding-left:.27rem}
+ 
+ #driveView[data-handling] .cluster{left:calc((100% + var(--left) - var(--right))/2 - 1.7rem)}#speed{font-size:2.3rem}.trip{font-size:.69rem;gap:.27rem}.near-stat{padding-left:.27rem}
 }
 @media(max-width:620px) and (max-height:390px) and (orientation:landscape){
- #driveView[data-handling="sport"] .cluster{left:var(--left);top:calc(var(--cap) + 3.25rem);bottom:auto;transform:none;text-align:left}
- #driveView[data-handling="sport"] .velocity,#driveView[data-handling="sport"] .trip{justify-content:flex-start}
- #driveView[data-handling="sport"] .drift-indicator{left:auto;right:var(--right)}
+ #driveView[data-handling] .cluster{left:var(--left);top:calc(var(--cap) + 3.25rem);bottom:auto;transform:none;text-align:left}
+ #driveView[data-handling] .velocity,#driveView[data-handling] .trip{justify-content:flex-start}
+ #driveView[data-handling] .drift-indicator{left:auto;right:var(--right)}
 }
 @media(max-width:355px) and (orientation:portrait){
- #driveView[data-handling="sport"] .touch{min-width:2.95rem;min-height:3.2rem;padding:.26rem .3rem}
- #driveView[data-handling="sport"] .touch.handbrake{min-width:2.88rem;min-height:3.05rem}
- #driveView[data-handling="sport"] .touch.gas{min-width:3.25rem;min-height:3.85rem}
- #driveView[data-handling="sport"] .steering-controls,#driveView[data-handling="sport"] .pedal-controls{gap:.31rem}
- #driveView[data-handling="sport"] .touch span{font-size:.68rem}
+ #driveView[data-handling] .touch{min-width:2.95rem;min-height:3.2rem;padding:.26rem .3rem}
+ #driveView[data-handling] .touch.handbrake{min-width:2.88rem;min-height:3.05rem}
+ #driveView[data-handling] .touch.gas{min-width:3.25rem;min-height:3.85rem}
+ #driveView[data-handling] .steering-controls,#driveView[data-handling] .pedal-controls{gap:.31rem}
+ #driveView[data-handling] .touch span{font-size:.68rem}
 }
 @media(max-height:720px) and (max-width:440px) and (orientation:portrait){
  #driveView[data-camera="cockpit"][data-show-speed="yes"] .cluster{top:calc(var(--cap) + 5.25rem);bottom:auto}
@@ -329,3 +330,4 @@ body:has(.overlay:not([hidden])) .hud{visibility:hidden}
 .touch.gear-shift{position:absolute;bottom:4.3rem;right:0;min-width:2.75rem;min-height:2.75rem}
 .touch.gear-shift[hidden]{display:none}
 #gearDown{right:3rem}
+

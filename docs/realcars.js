@@ -1,4 +1,4 @@
-import {fitVela} from './vela-detail.js';
+import {fitVela,fitAfterfire} from './vela-detail.js';
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import {
@@ -292,10 +292,10 @@ function physicalPaint(mat, tint) {
   const material = new THREE.MeshPhysicalMaterial({
     name: mat.name,
     color: tint || mat.color,
-    metalness: 0.48,
-    roughness: 0.225,
+    metalness: 0.55,
+    roughness: 0.206,
     clearcoat: 1,
-    clearcoatRoughness: 0.075,
+    clearcoatRoughness: 0.061,
     ior: 1.49,
     specularIntensity: 0.95,
     specularColor: new THREE.Color('#fffaf5'),
@@ -580,6 +580,7 @@ function switchVisual(state) {
 function detach(group, state) {
   if (!state.detail) return;
   group.remove(state.detail.root);
+  state.detail.fire?.dispose();
   state.detail.trimKit?.dispose();
   // Geometries and unmodified materials belong to the shared source.
   if (state.detail.variant === 'porsche-preview') disposePorschePreviewInstance(state.detail);
@@ -682,7 +683,7 @@ function build(group, id, asset) {
   root.userData.detailVariant = asset.variant;
   root.userData.detailAssetKey = asset.assetKey;
   root.visible = false;
-  const trimKit=asset.approved?.key==='apex-vela-v10'?fitVela(body):null;
+  const trimKit=asset.approved?.key==='apex-vela-v10'?fitVela(body,wheels):null;
   return {root, body, trimKit, wheels, tailLamps, ownedMaterials, triangles: asset.triangles, meshes: asset.meshes, variant:asset.variant, assetKey:asset.assetKey};
 }
 
@@ -763,6 +764,8 @@ export async function requestDetailedCar(group, id, {
           if (!current()) return false;
           if (state.id===id && state.detail?.assetKey===asset.assetKey) return switchVisual(state);
           const next = buildPorschePreviewInstance(group,asset);
+          const exhaust=next.root.getObjectByName('body_exhaust');
+          if(exhaust)next.fire=fitAfterfire(exhaust,true);
           detach(group,state);state.detail=next;state.id=id;
           group.add(next.root);
           return switchVisual(state);
@@ -776,7 +779,10 @@ export async function requestDetailedCar(group, id, {
         if (!current()) return false;
         try{const asset=await loadPorscheCompactAsset({retry:retryHero});if(!current())return false;
           if(state.id===id&&state.detail?.assetKey===asset.assetKey)return switchVisual(state);
-          const next=buildPorscheCompactInstance(asset);detach(group,state);state.detail=next;state.id=id;group.add(next.root);return switchVisual(state);
+          const next=buildPorscheCompactInstance(asset);
+          const exhaust=next.root.getObjectByName('body_metal');
+          if(exhaust)next.fire=fitAfterfire(exhaust,true);
+          detach(group,state);state.detail=next;state.id=id;group.add(next.root);return switchVisual(state);
         }catch(error){if(!current())return false;errors.push(PORSCHE_COMPACT_ASSET.key+': '+String(error?.message||error));state.heroError=errors.join('; ');
           detach(group,state);state.wanted=false;state.target=null;switchVisual(state);return false;}
       }
@@ -861,11 +867,22 @@ export function setDetailedHeadlamps(group,off=false){
  detail.headlampsOff=off;
 }
 export function updateDetailedCar(group, {
-  speed = 0, steer = 0, wheelSteer, dt = 0, brake = false, coldStart = 0,
+  speed = 0, steer = 0, wheelSteer, dt = 0, brake = false, coldStart = 0, handbrake = 0, afterfire = 0,
   acceleration = 0, lateralAcceleration = 0, suspensionActive = false, suspensionAttitude,
 } = {}) {
   const state = cars.get(group);
   if (!state?.detail?.root.visible) return;
+  const safeDt = Math.min(0.25, Math.max(0, Number.isFinite(dt) ? dt : 0));
+  const safeSpeed = Number.isFinite(speed) ? speed : 0;
+  state.detail.fire?.update(afterfire,safeDt);
+  // The front tyres keep rolling as rear brake pressure builds. Both
+  // native -Z rigs subtract wheel rotation internally, so compensate only
+  // the locked fraction before their existing caster/caliper animations.
+  const lock=THREE.MathUtils.smoothstep(Number.isFinite(handbrake)?handbrake:0,.06,.81);
+  const native=state.detail.variant==='porsche-preview'||state.detail.variant==='porsche-compact';
+  if(native&&lock>0)for(const w of state.detail.wheels){
+    if(!w.front)w.angle+=lock*safeSpeed*safeDt/w.radius;
+  }
   if (state.detail.variant === 'porsche-preview') {
     updatePorschePreviewInstance(state.detail, {
       speed, steer, wheelSteer, dt, brake,
@@ -874,18 +891,16 @@ export function updateDetailedCar(group, {
     return;
   }
   if(state.detail.variant==='porsche-compact'){updatePorscheCompactInstance(state.detail,{speed,steer,wheelSteer,dt,brake});return;}
-  const safeDt = Math.min(0.25, Math.max(0, Number.isFinite(dt) ? dt : 0));
-  const safeSpeed = Number.isFinite(speed) ? speed : 0;
   const safeSteer = Math.max(-1, Math.min(1, Number.isFinite(steer) ? steer : 0));
   for (const w of state.detail.wheels) {
     // In +Z source coordinates the wheel roll sign is positive when moving forward.
-    w.angle = (w.angle + safeSpeed * safeDt / w.radius) % tau;
+    w.angle = (w.angle + safeSpeed * safeDt * (w.front?1:1-lock) / w.radius) % tau;
     yawQ.setFromAxisAngle(yAxis, w.front ? (Number.isFinite(wheelSteer)?-Math.max(-.55,Math.min(.55,wheelSteer)):-safeSteer * 0.36) : 0);
     rollQ.setFromAxisAngle(xAxis, w.angle);
     w.node.quaternion.copy(w.base).multiply(yawQ).multiply(rollQ);
   }
   animateBody(state.detail.body, acceleration, lateralAcceleration, safeDt, !!suspensionActive, suspensionAttitude);
-  state.detail.trimKit?.update(brake,safeSpeed,safeDt,coldStart);
+  state.detail.trimKit?.update(brake,safeSpeed,safeDt,coldStart,afterfire);
   for (const lamp of state.detail.tailLamps) lamp.emissiveIntensity = brake ? 2.4 : 0.5;
 }
 

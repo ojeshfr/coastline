@@ -56,7 +56,7 @@
         <nav class="tools" aria-label="Drive controls">
           <div id="fpsBadge" class="fps-badge" aria-label="Live rendering frame rate"><output id="hudFps" aria-label="Frames per second" aria-live="off">–</output><span>FPS</span></div>
           <button id="garageBtn" type="button" aria-label="Garage" title="Garage" aria-controls="garage"><svg><use href="#i-garage"/></svg><span>Garage</span></button>
-          <button id="cameraBtn" type="button" aria-label="Switch camera" title="Switch camera"><svg><use href="#i-camera"/></svg><span>Camera</span></button>
+          <button id="cameraBtn" type="button" aria-label="Switch camera" aria-keyshortcuts="V" title="Switch camera (V)"><svg><use href="#i-camera"/></svg><span>Camera</span></button>
           <button id="pauseBtn" type="button" aria-label="Pause drive" title="Pause drive" aria-controls="pause"><svg><use href="#i-pause"/></svg><span>Pause</span></button>
         </nav>
       </header>
@@ -96,8 +96,8 @@
         <div id="routeCue" class="route-cue" hidden></div>
       </section>
       <div class="scene-info"><svg aria-hidden="true"><use href="#i-sun"/></svg><span id="timeOfDay">Daylight</span></div>
-      <div class="key-hints" aria-label="Keyboard controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> Drive <span id="driftKeyHint" class="drift-key" hidden><kbd>Space</kbd> Handbrake</span></div>
-      <div id="driftIndicator" class="drift-indicator" hidden role="status" aria-label="Drift active"><span></span> Drift</div>
+      <div class="key-hints" aria-label="Keyboard controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> Drive <span id="driftKeyHint" class="drift-key" hidden><kbd>Space</kbd> Handbrake</span><span><kbd>V</kbd></span> Camera</div>
+      <div id="driftIndicator" class="drift-indicator" hidden role="status" aria-label="Drift active"><span></span> Drift <strong id="driftValue" aria-hidden="true"></strong></div>
       <div class="touch-controls" id="touchControls" aria-label="Touch driving controls">
         <div class="steering-controls">
           <button class="touch steer" type="button" data-control="left" aria-label="Steer left"><svg><use href="#i-left"/></svg><span>Left</span></button>
@@ -163,7 +163,7 @@
             </fieldset>
             <fieldset class="setting-group"><legend>Driving</legend>
             <label><span class="setting-copy">Transmission<small>Shift with Q/E, touch −/+, or LB/RB. Standard controller: left stick steers, RT accelerates, LT brakes.</small></span><select id="transmissionSelect"><option value="auto">Automatic</option><option value="manual">Manual</option></select></label>
-            <label><span class="setting-copy">Steering<small>In Free roam, tap the brake while turning, then accelerate to hold a slide. Countersteer to straighten. Hold the brake at rest to reverse.</small></span><select id="steeringSelect"><option value="assisted">Assisted</option><option value="manual">Manual</option><option value="freeroam" selected>Free roam · Brake to drift</option><option value="drift">Sport / drift</option></select></label>
+            <label><span class="setting-copy">Steering<small>Tap Space or E-brake at speed to drift. Steer and accelerate to hold the slide, then countersteer to straighten. In Free roam, hold S at rest to reverse. V switches camera.</small></span><select id="steeringSelect"><option value="assisted">Assisted</option><option value="manual">Manual</option><option value="freeroam" selected>Free roam · Brake to drift</option><option value="drift">Sport / drift</option></select></label>
             <label><span>Traffic</span><select id="trafficSelect"><option value="light">Light</option><option value="normal" selected>Normal</option><option value="busy">Busy</option></select></label>
             <label><span>Weather</span><select id="weatherSelect"><option value="changing">Changing</option><option value="clear">Clear</option><option value="partly">Partly cloudy</option><option value="overcast">Overcast</option><option value="rain">Rain</option><option value="snow" selected>Snow</option></select></label>
             <label><span>Time of day</span><select id="timeSelect"><option value="live">Day/night cycle</option><option value="day">Daylight</option><option value="golden">Golden hour</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>

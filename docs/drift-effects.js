@@ -396,7 +396,7 @@ export class DriftEffects{
     if(!validWheels){this._breakTrails();this._breakSnowTrails();return;}
     const beta=Math.abs(finite(sim.slipAngle)),rearSlip=Math.abs(finite(sim.rearSlip));
     let driftStrength=0;
-    if((sim.driftActive||sim.freeRoam)&&sim.drifting&&v>6&&beta>.105&&rearSlip>.10){
+    if((sim.driftActive||sim.freeRoam||sim._directSlip)&&sim.drifting&&v>6&&beta>.105&&rearSlip>.10){
       // Slip AND real rear saturation drive drift effects. No gas/steer
       // threshold alone can create drifting visuals in a straight line.
       const slip=Math.max(sm(.105,.37,beta)*.88,sm(.10,.40,rearSlip)),

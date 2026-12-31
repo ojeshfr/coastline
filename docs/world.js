@@ -110,7 +110,7 @@ tri(a,b,c,col,material=null){const i=this.v(a,col,null,this.surfaceUV(a,material
 mappedFace(points,col,uvs,tag){const i=this.p.length/3;for(let j=0;j<points.length;j++)this.v(points[j],col,null,[...uvs[j],tag]);this.q(i,i+1,i+2,i+3);}
 geo(){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(this.p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(this.c,3));if(this.u.length)g.setAttribute('uv',new THREE.Float32BufferAttribute(this.u,2));if(this.stone)g.setAttribute('coastStoneUv',new THREE.Float32BufferAttribute(this.stone,3));if(this.cliff)g.setAttribute('coastCliffTag',new THREE.Float32BufferAttribute(this.cliff,2));if(this.beds)g.setAttribute('coastBedTag',new THREE.Float32BufferAttribute(this.beds,2));if(this.floor)g.setAttribute('coastFloorTag',new THREE.Float32BufferAttribute(this.floor,2));if(this.sward){const sw=new Float32Array(this.sward.length*1.5),hab=this.habitat;for(let i=0,j=0;i<this.sward.length;i+=2,j+=3){sw[j]=this.sward[i];sw[j+1]=this.sward[i+1];if(hab)sw[j+2]=hab[i/2];}g.setAttribute('coastSwardTag',new THREE.BufferAttribute(sw,3));}g.setIndex(this.i);g.computeVertexNormals();if(this.railLapNormals){const n=g.attributes.normal.array;for(const [first,values]of this.railLapNormals)n.set(values,first*3);g.userData.railLapStarts=this.railLapNormals.map(r=>r[0]);}g.computeBoundingSphere();return g;}}
 function box(batch,x,y,z,sx,sy,sz,c,turn=0,masonry=false){const a=Math.cos(turn),b=Math.sin(turn),p=(dx,dy,dz)=>[x+dx*a+dz*b,y+dy,z-dx*b+dz*a],w=sx/2,d=sz/2,h=sy/2;let A=p(-w,-h,-d),B=p(w,-h,-d),C=p(w,h,-d),D=p(-w,h,-d),E=p(-w,-h,d),F=p(w,-h,d),G=p(w,h,d),H=p(-w,h,d);
-const faceUV=plane=>masonry===true?plane:masonry===3?{plane,scale:1,tag:3}:masonry===5?{plane,scale:1,tag:5}:null;
+const faceUV=plane=>masonry===true?plane:masonry===3?{plane,scale:1,tag:3}:masonry===5?{plane,scale:1,tag:5}:masonry===17?{plane,scale:1,tag:17}:null;
 batch.face(D,C,G,H,c,masonry===3?faceUV('xz'):null);batch.face(E,F,G,H,mult(c,.94),faceUV('xy'));batch.face(B,A,D,C,mult(c,.93),faceUV('xy'));batch.face(A,E,H,D,mult(c,.88),faceUV('zy'));batch.face(F,B,C,G,mult(c,.91),faceUV('zy'));}
 // A hand-paced coastal tour: one modest landmark every few hundred metres.
 // Shared analytic terrain & landmark definitions live in ./offroad-surface.js.
@@ -395,7 +395,7 @@ ${roadLightStreakGLSL}
   float snNear=1.-smoothstep(45.,115.,length(cameraPosition-vWetWorld));
   float snGrain=roadWetNoise(vec2(snX*3.4,snZ*1.45)+vec2(5.7,31.3));
   float snLane=mod(snX+7.,3.5)-1.75;
-  float snWander=(snMacro-.5)*.22+(snMeso-.5)*.10;
+  float snWander=(snMacro-.5)*.43+(snMeso-.5)*.17+(snGrain-.5)*.052;
   float snWheel=abs(abs(snLane-snWander*.65)-.78);
   float snClear=clamp(.62+.38*snMacro+.22*(snMeso-.5),0.,1.);
   float snTrack=(1.-smoothstep(.18,.58+.12*snMeso,snWheel))*(1.-smoothstep(6.45,7.02,snAbs))*snClear;
@@ -423,7 +423,10 @@ ${roadLightStreakGLSL}
   float ridges=roadWetNoise(vec2(snX*19.+snWander*5.,snZ*1.8));
   float plates=smoothstep(.22,.69,snMacro*.5+snMeso*.27+snGrain*.23);
   float sand=(grit-.5)*(1.-smoothstep(.029,.095,max(fwidth(snX),fwidth(snZ))));
-  float piles=snNear*((ridges-.5)*.14+(ice-.5)*.41+sand*.38);
+  // Raised ridges where tyre shoulders push wet snow outwards.
+  float berm=1.-smoothstep(.025,.138,abs(snWheel-.33+.079*(ridges-.5)));
+  float piles=snNear*((ridges-.5)*.16+(ice-.5)*.41+sand*.38);
+  piles+=snNear*berm*plates*(.072+.11*ice);
   snInterior=clamp(max(snInterior,patchy)*(.19+.94*plates)+piles*(1.-snTrack*.72),0.,.93);
   snInterior=mix(snInterior,smoothstep(.115,.83,snInterior)*.91,.54);
   snowReliefHeight=snInterior*.014+sand*.002;
@@ -511,8 +514,8 @@ ${roadLightStreakGLSL}
  material.clearcoat=clamp(wetFilm*.26+wetDamp*.12+wetPuddle,0.,1.);
  material.clearcoatRoughness=clamp(mix(mix(.30,.20,wetDamp),.075,wetPuddle)+geometryRoughness,.0525,1.);
  if(uRoadSnow>.001&&uRoadWetness<=.002){
-  material.clearcoat=max(material.clearcoat,snowTrackDark*.22+snowSlushWet*.12);
-  material.clearcoatRoughness=mix(material.clearcoatRoughness,.36,clamp(snowTrackDark+snowSlushWet,0.,1.));
+  material.clearcoat=max(material.clearcoat,snowTrackDark*.31+snowSlushWet*.16);
+  material.clearcoatRoughness=mix(material.clearcoatRoughness,.31,clamp(snowTrackDark+snowSlushWet,0.,1.));
  }
  // F0=((1.333-1)/(1.333+1))^2 for a dielectric air-water interface.
  material.clearcoatF0=vec3(.0204);
@@ -550,7 +553,7 @@ ${roadLightStreakGLSL}
   `);
   addRoadRetro(s,retroUniforms,'vWetWorld','vWetUv');
  };
- mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-7-swept';return mat;
+ mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-8-tire-slush';return mat;
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});
@@ -1161,31 +1164,55 @@ vec3 coastMassSurface(vec3 p,vec3 wn,out float bedHeight,out float bedReliefGate
    float folded=coastMassNoise(fault*.43);
    float cleft=coastMassNoise(fault+folded*3.);
    float talus=coastMassNoise(fault*vec2(3.84,2.)+cleft*2.5);
-   float drift=smoothstep(.40,.69,folded*.26+cleft*.36+talus*.38);
+   // Alpine scree breaks up the snow line. Keep small fracture contrast
+   // inside the footprint resolved by the current view.
+   vec2 rockUV=vec2(mp.z*.009-mp.x*.007,mp.y*.011+.0017*mp.x);
+   vec2 stoneUV=rockUV+vec2(folded*.12+cleft*.049,folded*.094);
+   vec2 rockDx=dFdx(stoneUV),rockDy=dFdy(stoneUV);
+   float grit=.5;
+   if(uMassifRockMix>.001){
+     vec3 stone=texture2DGradEXT(uMassifRock,stoneUV,rockDx,rockDy).rgb;
+     grit=mix(.5,clamp(dot(stone,vec3(.2126,.7152,.0722))*4.4,.08,.98),uMassifRockMix);
+   }
+   float chute=1.-abs(2.*cleft-1.);
+   float drift=smoothstep(.35,.65,folded*.18+chute*.20+talus*.25+grit*.37);
    float iceLine=smoothstep(12.,128.,mp.y+31.*talus);
    float cover=iceLine*drift*uMassifSnow*(1.-smoothstep(900.,1850.,d));
    gl_FragColor.rgb*=1.-.24*drift*uMassifSnow;
-   gl_FragColor.rgb+=mix(vec3(.034,.058,.095),vec3(.19,.21,.24),day)*cover;
+   float cut=clamp(.70+.23*folded+.43*(grit-.33)+.14*(talus-.55),.42,1.27);
+   gl_FragColor.rgb*=cut;
+   cover*=clamp(.61+.46*grit+.28*talus,.35,1.24);
+   gl_FragColor.rgb+=mix(vec3(.040,.067,.114),vec3(.195,.215,.24),day)*cover;
    float marine=exp(-max(mp.y+11.,0.)*.036);
-   gl_FragColor.rgb=mix(air,gl_FragColor.rgb,visible);
+   float cliffDetail=smoothstep(15.,115.,mp.y)*(1.-smoothstep(840.,1750.,d));
+   gl_FragColor.rgb=mix(air,gl_FragColor.rgb,visible+(1.-visible)*cliffDetail*(.18+.24*day));
    gl_FragColor.rgb+=vec3(.016,.033,.059)*marine*(1.-day);
    // Distant warm windows follow the actual shoreline surface, so ridges
    // hide them and parallax comes from the terrain itself.
-   if(day<.99&&mp.y<40.){
-     vec2 lot=vec2((mp.z-.92*mp.x)/5.5,mp.y/4.7-.033*mp.x);
-     vec2 delta=fract(lot)-.5;
+   // Invert the screen-to-lot Jacobian so even a grazing slope has
+   // round points of light. Suppress minified and edge-on cells.
+   vec2 lot=vec2((mp.z-.92*mp.x)/6.9,mp.y/5.72-.033*mp.x+1.35*folded);
+   vec2 lx=dFdx(lot),ly=dFdy(lot);
+   float determinant=lx.x*ly.y-ly.x*lx.y;
+   float span=max(length(lx),length(ly));
+   if(day<.99&&mp.y<40.&&abs(determinant)>.0001){
+     vec2 seed=vec2(coastMassHash(floor(lot)+76.2),coastMassHash(floor(lot)+34.7));
+     vec2 delta=fract(lot)-(.29+.42*seed);
+     vec2 pixelDelta=vec2(ly.y*delta.x-ly.x*delta.y,lx.x*delta.y-lx.y*delta.x)/determinant;
      float district=coastMassNoise(mp.xz*.007);
      float inhabited=smoothstep(.38,.69,district)*(1.-smoothstep(.0,38.,mp.y));
      float chance=coastMassHash(floor(lot));
-     float lit=smoothstep(.64,.82,chance)*inhabited;
-     float l=exp(-dot(delta,delta)*32.);
+     float lit=smoothstep(.48,.86,chance)*inhabited*(1.-smoothstep(.38,.89,span));
+     float r2=dot(pixelDelta,pixelDelta);
+     float l=exp(-r2*1.85)+.064*exp(-r2*.32);
+     l*=1.-smoothstep(.23,.29,max(abs(delta.x),abs(delta.y)));
      vec3 windows=mix(vec3(1.,.36,.069),vec3(1.,.81,.46),coastMassHash(floor(lot)+.17));
-     gl_FragColor.rgb+=windows*(1.-day)*(1.-smoothstep(1080.,1720.,d))*(lit*l*.81+inhabited*.005);
+     gl_FragColor.rgb+=windows*(1.-day)*(1.-smoothstep(1080.,1720.,d))*(lit*l*1.10+inhabited*.009);
    }
    #include <tonemapping_fragment>
   `);
  };
- mat.customProgramCacheKey=()=>'coast-massif-airlight-7-winter-ridge';return mat;
+ mat.customProgramCacheKey=()=>'coast-massif-airlight-8-winter-ridge';return mat;
 }
 const LIGHTHOUSE_GLASS_TAG=9;
 function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
@@ -1246,6 +1273,11 @@ function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
     }`);
    s.fragmentShader=s.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
     if(vCoastStoneUv.z>4.5&&vCoastStoneUv.z<5.5)totalEmissiveRadiance+=vec3(.94,.34,.075)*uHouseNight*.68;
+    else if(abs(vCoastStoneUv.z-17.)<.5){
+     float face=abs(dot(normal,normalize(vViewPosition)));
+     float proximity=1.-smoothstep(20.,125.,length(vViewPosition));
+     totalEmissiveRadiance+=vec3(1.,.31,.044)*(.12+1.1*face)*proximity*uHouseNight;
+    }
     else if(uHouseNight>0.&&abs(vCoastStoneUv.z-${LIGHTHOUSE_GLASS_TAG}.0)<.5){
      vec2 pane=vCoastStoneUv.xy;
      float rim=smoothstep(.04,.23,min(pane.x,1.-pane.x));
@@ -1253,7 +1285,7 @@ function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
      totalEmissiveRadiance+=mix(vec3(.17,.081,.031),vec3(.62,.34,.138),lens)*mix(.60,1.,rim)*uHouseNight;
     }`);
  };
- m.customProgramCacheKey=()=>'coast-prop-surfaces-5-lighthouse-glass';return decorateStonegateShoulderMaterial(m);
+ m.customProgramCacheKey=()=>'coast-prop-surfaces-6-marker';return decorateStonegateShoulderMaterial(m);
 }
 const terrainAt=(b,o,z)=>b.surface?b.surface(roadX(z)+o,z):ground(o,z);
 import {roadPoolsGLSL} from './pass-lights.js';
@@ -1843,7 +1875,18 @@ const props=tile.prop,pr=rng(id,33);rail(props,z0,z1,-8.38,mobile);
  };
 
 for(let i=0;i<4;i++){let z=z0+(i+.5)*48,x=roadX(z)+8.45,y=terrainAt(props,8.45,z),sl=roadSlope(z);
- if(tile.feature==='viaduct'&&Math.abs(z-(z0+L*.5))<60||bypass&&stonegateReserved(8.45,z,.2))continue;box(props,x,y+.48,z,.13,.96,.15,sc.white,-Math.atan(sl));box(props,x,y+.82,z+.08,.09,.12,.045,sc.amber,-Math.atan(sl));}
+ if(tile.feature==='viaduct'&&Math.abs(z-(z0+L*.5))<60||bypass&&stonegateReserved(8.45,z,.2))continue;
+ const turn=Math.atan(sl);
+ box(props,x,y+.48,z,.13,.96,.15,sc.white,turn);
+ if(mobile){box(props,x,y+.82,z+.08,.09,.12,.045,sc.amber,turn);continue;}
+ // Black delineator band and paired retroreflector faces for either direction.
+ box(props,x,y+.818,z,.137,.199,.158,tint(0x242a2e),turn);
+ box(props,x,y+.054,z,.16,.15,.17,sc.dark,turn);
+ for(const k of [-1,1]){
+  const d=k*.085;
+  box(props,x+d*Math.sin(turn),y+.82,z+d*Math.cos(turn),.083,.125,.015,sc.amber,turn,17);
+ }
+}
 const harbourEntry=!mobile&&id===-13&&tile.feature==='harbour';
 if((mobile?((id%5)+5)%5===0:regionEntry(id))&&!harbourEntry&&!(bypass&&stonegateReserved(10.2,z0+91,2.3)))districtSign(props,tile.sign,id,z0+(tile.feature==='viaduct'?22:91),mobile);
 if(((id%16)+16)%16===14&&tile.feature!=='overlook'&&tile.feature!=='viaduct'){let z=z0+104,off=-cliffEdge(z)+2.6;if(mobile)lighthouse(props,off,z);else coastalLighthouse(props,off,z);}

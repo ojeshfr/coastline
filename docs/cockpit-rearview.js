@@ -15,6 +15,15 @@ function visibleWithin(node,owner){
 }
 
 function mirrorSurface(owner) {
+ const cabin=owner.userData?.cockpitHostState;
+ if(cabin){
+  // The standard V14 mesh contains only its two original mirror faces.
+  // Never change the source-cache material or attach to Economy geometry.
+  if(cabin.activeLevel!=='high')return null;
+  const pane=cabin.instances.get('high')?.getObjectByName('Cabin_static_glass');
+  return pane?.isMesh&&pane.geometry.attributes.position.count===262&&
+    pane.material?.name==='Cabin · smoked instrument glass'&&visibleWithin(pane,owner)?pane:null;
+ }
  const detail = owner.getObjectByName(DETAIL);
  if (!detail?.visible || detail.userData.detailVariant !== 'porsche-preview') return null;
  let match = null, ambiguous = false;
@@ -47,6 +56,22 @@ export class RearviewProjection {
   this.normal=new THREE.Vector3();this.right=new THREE.Vector3();
   this.ray=new THREE.Vector3();this.look=new THREE.Vector3();
  }
+ // Standard cabin glass shares one render. Aim along the rear axis of
+ // its camera mount and drop the horizon slightly above the centre.
+ setCabin(owner,view){
+  const {camera,eye,up,rear,look}=this;
+  if(!Number.isFinite(view.far)||view.far<=1)return false;
+  eye.setFromMatrixPosition(view.matrixWorld);
+  rear.setFromMatrixColumn(owner.matrixWorld,2).normalize();
+  up.setFromMatrixColumn(owner.matrixWorld,1).normalize();
+  camera.position.copy(eye).addScaledVector(up,.1);
+  camera.up.copy(up);
+  camera.lookAt(look.copy(camera.position).add(rear).addScaledVector(up,-.047));
+  camera.layers.mask=view.layers.mask;
+  camera.fov=31;camera.aspect=WIDTH/HEIGHT;camera.near=.34;camera.far=view.far;
+  camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+  return true;
+ }
  set(owner,glass,view){
   const {camera,eye,center,rear,up,normal,right,ray,look}=this;
   const {min,max}=glass.geometry.boundingBox;
@@ -74,6 +99,41 @@ export class RearviewProjection {
   camera.updateMatrixWorld(true);
   return true;
  }
+}
+
+// Both glass apertures sit on the same stock mesh. Interpolate each
+// pane's own coordinates independently. The left mirror sees the lane
+// beside the driver, while the centre mirror includes the full road.
+function cabinMirrorMaterial(glass,texture){
+ return new THREE.ShaderMaterial({
+  name:'Coastline twin rear mirrors',
+  side:glass.material.side,
+  uniforms:{rearImage:{value:texture}},
+  vertexShader:`
+   varying vec2 mirrorSample;
+   varying vec2 panel;
+   void main(){
+    bool left=position.x<-.4;
+    vec2 size=left?vec2(.141,.062):vec2(.166,.041);
+    vec2 centre=left?vec2(-.965,-.329):vec2(0.);
+    panel=(position.xy-centre)/size;
+    vec2 crop=left?vec2(-.39,.46):vec2(-.695,.46);
+    mirrorSample=(left?vec2(.779,.47):vec2(.5,.50))+panel*crop;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+   }`,
+  fragmentShader:`
+   uniform sampler2D rearImage;
+   varying vec2 mirrorSample;
+   varying vec2 panel;
+   void main(){
+    vec3 colour=texture2D(rearImage,mirrorSample).rgb;
+    float rim=smoothstep(.445,.50,max(abs(panel.x),abs(panel.y)));
+    colour=colour*vec3(.83,.91,.96)+vec3(.004,.006,.009);
+    gl_FragColor=vec4(colour*(1.-rim*.39),1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+   }`
+ });
 }
 
 function mirrorMaterial(glass,texture){
@@ -121,7 +181,7 @@ export class CockpitRearview {
    if(this.owner)this.disable();
    return false;
   }
-  if(owner!==this.owner || (this.glass&&!visibleWithin(this.glass,owner))){
+  if(owner!==this.owner || (!this.glass&&owner.userData?.cockpitHostState?.activeLevel==='high') || (this.glass&&!visibleWithin(this.glass,owner))){
    this.disable();
    this.owner=owner;
    this.glass=mirrorSurface(owner);
@@ -135,7 +195,7 @@ export class CockpitRearview {
    // Context loss is checked even while a previous capture is throttled.
    const gl=this.renderer.getContext();
    if(gl.isContextLost())throw new Error('Rearview context lost');
-   if(!Number.isFinite(now)||(now>=this.last&&now-this.last<INTERVAL_MS))
+   if(!Number.isFinite(now)||(now>=this.last&&now-this.last<(owner.userData?.cockpitHostState?1000/12:INTERVAL_MS)))
     return this.glass.material===this.material;
    if(!this.capture(now,gl,owner,view,contactShadow)){
     this.disable();return false;
@@ -163,7 +223,9 @@ export class CockpitRearview {
   // The caller has just updated both poses. Refresh matrix transforms before
   // the main scene draw, including the GLB's sprung body and mirror parent.
   this.glass.updateWorldMatrix(true,false);view.updateWorldMatrix(true,false);
-  if(!this.projection.set(owner,this.glass,view))return false;
+  const cabin=!!owner.userData?.cockpitHostState;
+  const valid=cabin?this.projection.setCabin(owner,view):this.projection.set(owner,this.glass,view);
+  if(!valid)return false;
   if(first){
    if(!gl.getExtension('EXT_color_buffer_float'))throw new Error('Rearview HDR target unsupported');
    this.target=new THREE.WebGLRenderTarget(WIDTH,HEIGHT,{
@@ -171,7 +233,7 @@ export class CockpitRearview {
     minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:false
    });
    this.target.texture.name='Coastline rearview linear HDR';
-   this.material=mirrorMaterial(this.glass,this.target.texture);
+   this.material=(cabin?cabinMirrorMaterial:mirrorMaterial)(this.glass,this.target.texture);
   }
 
   const autoClear=r.autoClear,scissorTest=r.getScissorTest(),alpha=r.getClearAlpha();

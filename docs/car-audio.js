@@ -108,14 +108,13 @@ export function effectTargets({sim={},transmission={},input={},weather={},camera
   const shift=cap(num(transmission.shiftTorqueMultiplier,1),isPorsche&&transmission.shifting===true?.58:.65,1);
   const rev=rpm?unit((rpm-num(transmission.idleRpm,800))/Math.max(1,num(transmission.redline,7000)-num(transmission.idleRpm,800))):0;
   const cabin=cameraMode==='cockpit'?1:0;
-  // No synthetic shift pop: RPM and actual torque reduction already shape the
-  // recording. Throttle changes only gain, not an invented free-rev value.
+  // Shift cracks are separate transients. Keep engine RPM tied to telemetry.
   // Porsche uses a slightly wider idle-to-load dynamic curve and crisper PDK
   // torque-cut shift dip while staying bounded inside FIRST_GAIN.
   const engineCurve=isPorsche?(.22+.54*load+.24*Math.sqrt(rev)):(.28+.48*load+.24*Math.sqrt(rev));
   const engine=rpm?FIRST_GAIN*engineCurve*shift*(cabin?.84:1):0;
   const slip=Math.abs(num(sim.slipAngle)),rear=Math.abs(num(sim.rearSlip)),front=Math.abs(num(sim.frontSlip)),grip=unit(num(sim.rearGrip,1));
-  const physicalSlip=(sim.driftActive||sim.freeRoam)&&(sim.drifting===true||slip>.12||rear>.18||front>.21);
+  const physicalSlip=(sim.driftActive||sim.freeRoam||sim._directSlip)&&(sim.drifting===true||slip>.12||rear>.18||front>.21);
   // Handbrake alone, pedal pressure or ordinary steering never makes tyres
   // squeal. Require moving contact and actual body/axle slide telemetry.
   const slide=physicalSlip?Math.max(smooth(.10,.39,slip),smooth(.18,.5,rear)*(.56+.44*(1-grip)),smooth(.21,.48,front)*.65):0;
@@ -152,11 +151,13 @@ export function recordedEngineCoverage(anchors,rpm){
   if(b)return cap(Math.max(cov(a),cov(b),Math.hypot(Math.cos(t*Math.PI*.5)*cov(a),Math.sin(t*Math.PI*.5)*cov(b))),0,1);
   return cap(cov(a),0,1);
 }
+import {makePop} from './afterfire.js';
 export class CarAudio {
   constructor({bank=AUDIO_BANK,fetcher=globalThis.fetch?.bind(globalThis),Context=globalThis.AudioContext||globalThis.webkitAudioContext,
       subtle=globalThis.crypto?.subtle,baseURL=import.meta.url,allowApproxSynth=false,onChange=()=>{}}={}){
     this.bank=validateAudioBank(bank);this.fetcher=fetcher;this.Context=Context;this.subtle=subtle;this.baseURL=baseURL;this.onChange=onChange;
     this.allowApproxSynth=allowApproxSynth===true;
+    this.popBuffers=[];this.pops=new Set();this.popCount=0;
     this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.synthBuffers=new Map();this.synthVoices=new Map();this.snowBuffer=null;this.snowVoices=new Map();
     this.failed=new Set();this.pendingClips=new Set();this.volume=.56;this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
     this.enabled=false;this.driving=false;this.hidden=false;this.loading=false;this.disposed=false;this.epoch=0;this.carId='default';this.frame=0;
@@ -282,7 +283,26 @@ export class CarAudio {
     this.epoch++;this.abort?.abort();this.abort=null;this.loading=false;this.pending=null;this.pendingClips.clear();this.enabled=false;
     this._stopVoices();this._syncMaster();this.reason=this.bank.count||this.allowApproxSynth?'Sound effects muted':'No verified recordings packaged';this._notify();
   }
+  pop(strength,cabin=false){
+    const ctx=this.context;
+    if(!this.enabled||this.disposed||!this.driving||this.hidden||!this.master||
+       !this.volume||ctx?.state!=='running'||!strength||this.pops.size>=3)return;
+    const variant=(strength>.68?2:0)+(this.popCount%2);
+    let source,gain;
+    try{
+      source=ctx.createBufferSource();gain=ctx.createGain();
+      source.buffer=this.popBuffers[variant]??=makePop(ctx,variant);
+      source.playbackRate.value=(cabin?.91:1)*(.97+.06*unit(strength));
+      gainInstant(gain.gain,unit(strength)*(cabin?.39:.63),ctx.currentTime);
+      const voice={source,gain};
+      source.connect(gain);gain.connect(this.master);
+      source.onended=()=>{this.pops.delete(voice);disconnect(source);disconnect(gain);};
+      source.start();this.pops.add(voice);this.popCount++;
+    }catch{disconnect(source);disconnect(gain);}
+  }
   _stopVoices(){
+    for(const v of this.pops){stop(v.source);disconnect(v.source);disconnect(v.gain);}
+    this.pops.clear();
     const now=this.context?.currentTime||0;
     for(const map of [this.voices,this.synthVoices,this.snowVoices]){
       for(const v of map.values()){gainInstant(v.gain.gain,0,now);stop(v.source);disconnect(v.source);disconnect(v.gain);}

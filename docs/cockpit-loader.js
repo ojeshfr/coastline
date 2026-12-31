@@ -4,6 +4,7 @@
  */
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
+import {fitCabinDetail} from './cabin-detail.js';
 import {refineCabinFinish} from './cabin-finish.js';
 import {createCockpitInstruments,updateCockpitInstruments,updateCockpitSteering,setCockpitInstrumentQuality,getCockpitPaintedReadout} from './cockpit-instruments.js';
 const ASSETS=Object.freeze({high:'./assets/cockpit/coastline-cockpit-high-v14.glb',low:'./assets/cockpit/coastline-cockpit-v6-low.glb'});
@@ -113,6 +114,7 @@ export function setCockpitHostActive(host,{visible=true,quality='high',retry=fal
   if(state.disposed||state.ticket!==ticket||!state.visible||state.requestedLevel!==desired)return false;
   const instance=source.clone(true);validateCockpitScene(instance);tintCabin(instance,state);if(desired==='high')refineCabinFinish(instance,state.typeId,state.ownedMaterials);instance.name=`coastline${desired==='high'?'High':'Low'}DetailCabin`;
   const pack=attachInstruments(instance,state,desired);if(pack)state.packs.set(desired,pack);
+  if(desired==='high'&&pack)state.details=fitCabinDetail(instance,pack);
   state.instances.set(desired,instance);host.add(instance);select(state,desired);state.lastError=null;return true;
  }).catch(error=>{if(!state.disposed&&state.ticket===ticket){state.lastError=String(error?.message||error);select(state,'fallback');}return false;}).finally(()=>{if(state.ticket===ticket)state.pending=null;});
  state.pending=promise;return promise;
@@ -123,7 +125,7 @@ export function cancelCockpitHost(host){return setCockpitHostActive(host,{visibl
 export function updateCockpitHost(host,sample={}){
  const state=host?.userData?.cockpitHostState;if(!state?.visible||state.disposed)return null;
  const instance=own(state,state.activeLevel);updateCockpitSteering(instance,sample.steer);const pack=state.packs.get(state.activeLevel);if(!pack){state.paintedPack=null;return null;}
- const readout=updateCockpitInstruments(pack,state.paintedPack!==pack&&!sample.forceDisplay?{...sample,forceDisplay:true}:sample);state.paintedPack=pack;return readout;
+ const readout=updateCockpitInstruments(pack,state.paintedPack!==pack&&!sample.forceDisplay?{...sample,forceDisplay:true}:sample);if(state.activeLevel==='high'&&readout)state.details?.update(sample,getCockpitPaintedReadout(pack)||readout);state.paintedPack=pack;return readout;
 }
 /** Only report the actually refreshed active LCD; a newly attached or hidden
  * pack does not expose its old/default startup values. */
@@ -131,4 +133,4 @@ export function cockpitHostPaintedReadout(host){const s=host?.userData?.cockpitH
 export function cockpitHostStatus(host){const state=host?.userData?.cockpitHostState;if(!state)return null;return {active:state.activeLevel,requested:state.requestedLevel,visible:state.visible,pending:!!state.pending,functional:state.packs.has(state.activeLevel),error:state.lastError,instrumentError:state.instrumentError};}
 /** Remove only host-owned instrument resources. Detailed GLB geometry and
  * static materials are shared by the asset pool, so never dispose those here. */
-export function disposeCockpitHost(host){const s=host?.userData?.cockpitHostState;if(!s||s.disposed)return;s.disposed=true;s.visible=false;s.ticket++;s.pending=null;for(const pack of s.packs.values()){pack.removeFromParent();pack.traverse(o=>{if(!o.isMesh)return;o.geometry?.dispose?.();for(const m of Array.isArray(o.material)?o.material:[o.material]){m?.map?.dispose?.();m?.dispose?.();}});}s.packs.clear();s.paintedPack=null;for(const material of s.ownedMaterials)material.dispose();s.ownedMaterials.clear();for(const instance of s.instances.values())host.remove(instance);s.instances.clear();host.visible=false;host.removeFromParent();}
+export function disposeCockpitHost(host){const s=host?.userData?.cockpitHostState;if(!s||s.disposed)return;s.disposed=true;s.visible=false;s.ticket++;s.pending=null;s.details?.dispose();for(const pack of s.packs.values()){pack.removeFromParent();pack.traverse(o=>{if(!o.isMesh)return;o.geometry?.dispose?.();for(const m of Array.isArray(o.material)?o.material:[o.material]){m?.map?.dispose?.();m?.dispose?.();}});}s.packs.clear();s.paintedPack=null;for(const material of s.ownedMaterials)material.dispose();s.ownedMaterials.clear();for(const instance of s.instances.values())host.remove(instance);s.instances.clear();host.visible=false;host.removeFromParent();}

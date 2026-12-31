@@ -110,7 +110,7 @@ export class CameraRig {
     // at rest, in cockpit, without velocity data, or with reduced motion/off.
     const slip=Number.isFinite(sim.velocityHeading)?angle(sim.velocityHeading-heading):0;
     const driftAllowed=!cockpit&&options.driftAware!==false&&motion>0&&
-      (sim.driftActive===true||(sim.freeRoam&&!sim.reversing&&Math.abs(finite(sim.slipAngle))>.001));
+      (sim.driftActive===true||((sim.freeRoam||sim._directSlip)&&!sim.reversing&&Math.abs(finite(sim.slipAngle))>.001));
     const slide=driftAllowed?smoothstep(.05,.24,Math.abs(slip))*smoothstep(4,13,speed)*motion*(1-.55*portrait-.12*narrow):0;
     const driftTarget=cap(slip*.84,-mix(.38,.34,close),mix(.38,.34,close))*slide;
     const driftBias=cut||cockpit||motion===0?this._drift.snap(driftTarget):this._drift.step(driftTarget,6.8,dt);

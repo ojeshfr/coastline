@@ -9,7 +9,7 @@ const scalar=(v,f=0)=>Number.isFinite(v)?clamp(v):f;
 function validColor(a){return Array.isArray(a)&&a.length>=3&&Number.isFinite(a[0])&&Number.isFinite(a[1])&&Number.isFinite(a[2]);}
 const setColor=(target,v)=>{if(validColor(v))target.setRGB(clamp(v[0],0,2),clamp(v[1],0,2),clamp(v[2],0,2));};
 export function exteriorWeatherUniforms(){
- return {uCoastPrecip:{value:0},uCoastSkyBlend:{value:0},uCoastHorizon:{value:new T.Color('#c5d8de')},uCoastZenith:{value:new T.Color('#2865a6')},uCoastGround:{value:new T.Color('#a7ac96')},uCoastSolar:{value:new T.Vector3(-.65,.67,-.36).normalize()},uCoastSunTint:{value:new T.Color('#fff4dc')},uCoastAmbient:{value:new T.Color('#8da2cf')},uCoastWarm:{value:0},uCoastStorm:{value:0},uCoastNight:{value:0}};
+ return {uCoastRain:{value:0},uCoastPrecip:{value:0},uCoastSkyBlend:{value:0},uCoastHorizon:{value:new T.Color('#c5d8de')},uCoastZenith:{value:new T.Color('#2865a6')},uCoastGround:{value:new T.Color('#a7ac96')},uCoastSolar:{value:new T.Vector3(-.65,.67,-.36).normalize()},uCoastSunTint:{value:new T.Color('#fff4dc')},uCoastAmbient:{value:new T.Color('#8da2cf')},uCoastWarm:{value:0},uCoastStorm:{value:0},uCoastNight:{value:0}};
 }
 export function updateExteriorWeather(u,state={},out={film:0,rain:0}){
  state=state||{};
@@ -17,6 +17,7 @@ export function updateExteriorWeather(u,state={},out={film:0,rain:0}){
  const storm=Math.max(smooth(.45,.94,cloud)*.95,rain*.98);
  // Clear and partly cloudy daytime remain the existing HDR exactly.
  u.uCoastSkyBlend.value=Math.max(warm*.83,smooth(.03,.75,night),storm*.83);
+ u.uCoastRain.value=rain;
  u.uCoastPrecip.value=Math.max(rain,scalar(state.snow)*.72);
  u.uCoastWarm.value=warm;u.uCoastStorm.value=storm;u.uCoastNight.value=night;
  const c=state.colors; if(c){setColor(u.uCoastHorizon.value,c.horizon);setColor(u.uCoastZenith.value,c.zenith);setColor(u.uCoastGround.value,c.ground);setColor(u.uCoastSunTint.value,c.sun);setColor(u.uCoastAmbient.value,c.ambient);}
@@ -26,11 +27,17 @@ export function updateExteriorWeather(u,state={},out={film:0,rain:0}){
 
 export const IBL_ADAPT_GLSL=`
 #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
-uniform float uCoastPrecip,uCoastSkyBlend,uCoastWarm,uCoastStorm,uCoastNight;
+uniform float uCoastRain,uCoastPrecip,uCoastSkyBlend,uCoastWarm,uCoastStorm,uCoastNight;
 uniform vec3 uCoastHorizon,uCoastZenith,uCoastGround,uCoastSolar,uCoastSunTint,uCoastAmbient;
 uniform sampler2D uRearScene;
 uniform mat4 uRearClip;
 uniform float uRearWeight;
+// Stable sub-cell locations for droplets and suspended metallic flakes.
+vec3 surfaceSeed(vec2 cell){
+ vec3 h=fract(cell.xyx*vec3(.1031,.1030,.0973));
+ h+=dot(h,h.yzx+33.33);
+ return fract((h.xxy+h.yzz)*h.zyx);
+}
 vec3 coastSpecular(vec3 sky,vec3 dir,float rough){
  if(uRearWeight<.001||rough>.48)return sky;
  // Map a world reflection direction into the capture's actual frustum.
@@ -119,6 +126,9 @@ export function adaptExteriorShader(shader,uniforms,role){
    vec3 ray=inverseTransformDirection(reflected,viewMatrix);
    vec3 side=vec3(back.z,0.,-back.x);
    vec3 broad=normalize(back+side*vPane.x*1.25+vec3(0.,.04+.85*(vPane.y-.81),0.));
+   // A slight crown on the rear pane keeps reflected shapes coherent
+   // across the broad, nearly planar glazing in the small source mesh.
+   broad.y+=.16*vPane.x*vPane.x;
    vec3 curved=normalize(mix(ray,broad,.975*rear*smoothstep(.02,.42,vPane.z)));
    vec3 glassSky=mix(uCoastHorizon,uCoastZenith,smoothstep(.05,.8,curved.y));
    vec3 skyImage=coastSpecular(glassSky,curved,.069);
@@ -129,12 +139,24 @@ export function adaptExteriorShader(shader,uniforms,role){
    // Drops stay registered to the glass when the camera orbits.
    vec2 drops=vec2(vPane.x,vPane.y*2.1)*93.;
    vec2 id=floor(drops);
-   vec3 h=fract(id.xyx*vec3(.1031,.1030,.0973));
-   h+=dot(h,h.yzx+33.33);
-   h=fract((h.xxy+h.yzz)*h.zyx);
+   vec3 h=surfaceSeed(id);
    vec2 off=fract(drops)-.18-h.xy*.64;
    float beads=(1.-smoothstep(.08,.24,length(off)))*step(.68,h.z)*uCoastPrecip;
    outgoingLight+=vec3(.117,.179,.206)*beads*paneMask*(1.-smoothstep(.52,1.3,fwidth(drops.x))); 
+   // Larger drops refract a small patch of the scene in rainfall.
+   // Tilt their height gradient into the reflection, then illuminate
+   // only the upturned meniscus. No screen-space copy of the main view.
+   if(uCoastRain>.001){
+    vec2 cell=vec2(vPane.x+.13*vPane.y,vPane.y*1.65)*38.;
+    vec3 seed=surfaceSeed(floor(cell));
+    vec2 p=(fract(cell)-(.225+seed.xy*.55))*vec2(1.18,.84);
+    float r=length(p);
+    float lens=(1.-smoothstep(.095,.21,r))*smoothstep(.34,.79,seed.z)*uCoastRain;
+    vec3 bent=normalize(curved+side*p.x+vec3(0.,p.y,0.));
+    vec3 refracted=coastSpecular(glassSky,bent,.09);
+    outgoingLight+=lens*((refracted-skyImage)*.035+vec3(.15,.18,.21)*smoothstep(-.03,.13,p.y));
+   }
+   outgoingLight*=mix(1.,.82+.18*smoothstep(.73,.99,vPane.y),paneMask);
    // Heated glass filaments fade below pixel resolution.
    float line=vPane.y*29.;
    float pixel=max(.001,fwidth(line));
@@ -144,8 +166,34 @@ export function adaptExteriorShader(shader,uniforms,role){
    #include <opaque_fragment>
   `);
  }else if(role==='paint'){
-  // The colour coat has a warmer grazing highlight below the clear coat.
-  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+  // The grain field is attached to the panel in model space. Use
+  // continuous UVs over the rear shoulder and the top of the fender.
+  shader.vertexShader='varying vec3 vPaintLocal;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+    vPaintLocal=transformed;
+    #include <project_vertex>
+  `);
+  shader.fragmentShader='varying vec3 vPaintLocal;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+    #include <roughnessmap_fragment>
+    #ifdef ENVMAP_TYPE_CUBE_UV
+    vec2 metalUV=vec2(vPaintLocal.x-.42*vPaintLocal.z,vPaintLocal.y+.78*vPaintLocal.z);
+    vec2 grainUV=metalUV*167.;
+    float resolveFlakes=1.-smoothstep(.44,1.7,max(length(dFdx(grainUV)),length(dFdy(grainUV))));
+    float flake=(surfaceSeed(floor(grainUV)).z-.5)*resolveFlakes;
+    roughnessFactor=clamp(roughnessFactor+.048*flake,.065,1.);
+    diffuseColor.rgb*=1.+.123*flake;
+    vec2 dropCell=metalUV*48.;
+    vec3 dropSeed=surfaceSeed(floor(dropCell));
+    vec2 dropPos=fract(dropCell)-.22-.56*dropSeed.xy;
+    float dropMask=(1.-smoothstep(.08,.23,length(dropPos)))*smoothstep(.53,.88,dropSeed.z);
+    dropMask*=uCoastPrecip*(.22+.78*uCoastRain);
+    #endif
+  `).replace('#include <clearcoat_normal_fragment_maps>',`
+    #include <clearcoat_normal_fragment_maps>
+    #if defined(USE_CLEARCOAT) && defined(ENVMAP_TYPE_CUBE_UV)
+    vec2 dropletSlope=dropMask*vec2(dot(dFdx(dropCell),dropPos),dot(dFdy(dropCell),dropPos));
+    clearcoatNormal=normalize(clearcoatNormal-vec3(dropletSlope*2.4,0.));
+    #endif
+  `).replace('#include <opaque_fragment>',`
    #ifdef ENVMAP_TYPE_CUBE_UV
    float edge=1.-max(0.,dot(normal,normalize(vViewPosition)));
    float facing=clamp(inverseTransformDirection(normal,viewMatrix).y*.65+.35,0.,1.);
@@ -155,7 +203,17 @@ export function adaptExteriorShader(shader,uniforms,role){
    vec3 rim=coastSpecular(vec3(.065,.094,.135),ray,.106);
    float stripe=exp(-abs(ray.y-.13)*10.);
    outgoingLight+=(rim*(.034+.12*edge)+vec3(.14,.21,.32)*stripe*(.12+.83*edge))*facing;
-   outgoingLight+=vec3(.022,.009,.003)*diffuseColor.rgb*uCoastNight;
+   // Fold the sea horizon and the overcast rim around the curved deck.
+   // A two-tone flake layer warms lit facets and deepens the shadow rolloff.
+   vec3 wn=inverseTransformDirection(normal,viewMatrix);
+   float shoulder=exp(-abs(ray.y-.29)*21.);
+   float sideKey=smoothstep(-.42,.64,-wn.x);
+   float glossLine=(.08+.42*sideKey)*shoulder*(.56+.44*uCoastNight);
+   outgoingLight+=uCoastAmbient*glossLine*(.55+edge);
+   outgoingLight+=tint*(.014+.104*max(wn.y,0.)*(.63+.37*sideKey))*uCoastNight;
+   outgoingLight+=vec3(.18,.22,.26)*dropMask*(.4+facing)*smoothstep(-.04,.18,dropPos.y);
+   outgoingLight*=vec3(1.03,1.,.955)+.043*flake;
+   outgoingLight=max(outgoingLight,vec3(0.));
    #endif
    #include <opaque_fragment>
   `);
@@ -300,7 +358,7 @@ export class ExteriorReflections {
     const key=source.uuid+role;let own=variants.get(key);
     if(!own){
      const material=source.clone();material.onBeforeCompile=s=>adaptExteriorShader(s,this.uniforms,role);
-     material.customProgramCacheKey=()=> 'coastline-player-exterior-ibl-r180-v5-'+role;
+     material.customProgramCacheKey=()=> 'coastline-player-exterior-ibl-r180-v6-'+role;
      own={material,role,base:{rough:source.roughness,coat:source.isMeshPhysicalMaterial&&source.clearcoat>0?source.clearcoatRoughness:null}};
      variants.set(key,own);this.materials.push(own);
     }

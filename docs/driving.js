@@ -261,6 +261,7 @@ export function resetDriftState(sim){
  clearImpactMotion(sim);
  if(sim.freeRoam)clearFreeRoam(sim);
  else {if(sim.ridgeSpurRoute)delete sim.ridgeSpurRoute;if(sim.stonegateRoute)delete sim.stonegateRoute;}
+ resetSlide(sim);
  sim.driftActive=false;sim.drifting=false;sim.spinRecovery=false;
  sim.velocityHeading=finite(sim.heading,Math.atan(roadSlope(finite(sim.z))));
  sim.slipAngle=0;sim.driftYawRate=0;sim.frontSlip=0;sim.rearSlip=0;
@@ -561,7 +562,51 @@ function freeBounds(profile,z,heading){return {left:-freeLeftBound(profile,z,hea
 // from 8 m/s) or in reverse, where the brake pedal is the throttle.
 const BRAKE_YAW_SHARE=.62;
 const brakeYawScale=(brake,speed,reversing)=>reversing?1:Math.sqrt(1-(BRAKE_YAW_SHARE*unit(brake)*smooth((speed-4)/4))**2);
+export function resetHandbrake(sim){
+ sim.handbrake=0;sim._pullTime=0;sim._pullSide=0;sim._pullPower=0;
+ sim._pullHeld=false;sim._pullTurn=false;sim._directSlip=0;
+}
+// Rear wheel lock builds faster than it releases. A tap unloads the rear
+// for a short window, then throttle can maintain the breakaway. With no
+// steering input, bias the initial flick toward the open half of the road.
+function pullRear(sim,hand,h,steer,gas,speed,grip,allowed){
+ const down=hand>.2;
+ const fresh=down&&!sim._pullHeld;
+ sim._pullHeld=down;
+ const pressure=clamp(finite(sim.handbrake),0,1);
+ sim.handbrake=mix(pressure,hand,ease(hand>pressure?32:14,h));
+ if(sim.handbrake<.001)sim.handbrake=0;
+ if(!allowed||speed<6){
+  sim._pullTime=0;sim._pullPower=0;sim._pullSide=0;return 0;
+ }
+ const directed=Math.abs(steer)>.12;
+ if(fresh){
+  const alignment=Math.cos(sim.heading-Math.atan(roadSlope(sim.z)));
+  const towardCentre=sim.offset*alignment>0?-1:1;
+  sim._pullSide=directed?Math.sign(steer):Math.abs(sim.steer)>.13?Math.sign(sim.steer):towardCentre;
+  sim._pullTurn=directed;
+  sim._pullTime=.22;sim._pullPower=1;
+ }
+ if(!sim._pullSide)return 0;
+ if(directed&&!sim._pullTurn&&(down||sim._pullTime>0)){
+  sim._pullSide=Math.sign(steer);sim._pullTurn=true;
+ }
+ const turn=steer*sim._pullSide;
+ if(turn<-.1){
+  sim._pullTime=0;sim._pullPower=Math.max(0,sim._pullPower-h*8);
+ }else if(down)sim._pullPower=1;
+ else if(sim._pullTime<=0){
+  const decay=turn>.15?2.2-1.83*gas:2.65;
+  sim._pullPower=Math.max(0,sim._pullPower-h*decay);
+ }
+ sim._pullTime=Math.max(0,sim._pullTime-h);
+ if(!sim._pullPower){sim._pullSide=0;return 0;}
+ const authority=mix(.62,1,smooth(Math.max(0,turn)*1.55));
+ const fade=smooth((speed-6)/4)*(1-.31*smooth((speed-37)/39));
+ return sim._pullSide*sim._pullPower*fade*authority*Math.min(1.10,1+.23*(1-grip));
+}
 function resetSlide(sim){
+ resetHandbrake(sim);
  sim.slipAngle=0;sim.drifting=false;sim.rearSlip=0;sim.rearGrip=1;sim.powerSlip=0;
  sim._brakeTime=0;sim._slide=0;sim._slideSide=0;
 }
@@ -584,7 +629,7 @@ function brakeSlide(sim,h,brake,gas,steer,speed,enabled){
  }
  return sim._slide*sim._slideSide*smooth((speed-8)/6)*(1-.50*smooth((speed-38)/32));
 }
-function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=false){
+function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=false,hand=0){
  const physical=realSurface(surface),x=sim.x,z=sim.z,heading=sim.heading,off=x-roadX(z),grade=physical?roadGrade(z):0;
  sim.steer=mix(sim.steer,steer,ease(10-3*smooth((sim.speed-25)/30),h));
  const speed=sim.speed;
@@ -609,7 +654,9 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
  const scale=normal*shoulder*packedGripScale(x,z,heading,profile,snow,unit(surface?.rain));
  const slip=physical&&dir>0&&speed>=1?clamp(finite(sim.slipAngle),-.54,.54):0;
  const slideInput=brakeSlide(sim,h,brake,gas,steer,speed,physical&&dir>0&&!engineOff&&!offroadSample);
- const drift=Math.abs(slideInput);
+ const pull=pullRear(sim,hand,h,steer,gas,speed,weatherGrip,physical&&dir>0&&!engineOff&&!offroadSample);
+ const lock=sim.handbrake;
+ const drift=Math.min(1,Math.max(Math.abs(slideInput),Math.abs(pull)));
  const travelHeading=heading-slip+(dir<0?Math.PI:0),gravityOn=physical&&surface.gradeGravity===true;
  const gravity=gravityOn?(ns?G*(ns.gx*Math.sin(travelHeading)+ns.gz*Math.cos(travelHeading))*ns.ny:gradeAlongAcceleration(localGrade,travelHeading)):0;
  const sideGravity=gravityOn?gradeSideAcceleration(localGrade,travelHeading):0;
@@ -619,13 +666,30 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
  const atSpeed=physical&&!sim.reversing?smooth((speed-6)/9):0;
  // More turning authority at racing speeds. Preserve the bite difference
  // between the packed section, tyre paths, rain and ordinary pavement.
- const turnGrip=1+atSpeed*(.24+.28*smooth((speed-16)/30)+.17*snow);
+ const aero=({apex:.23,porsche:.18,sedan:.095,suv:.048})[car.id]??.14;
+ const turnGrip=1+atSpeed*(.19+aero*smooth((speed-16)/44)+.13*snow);
  const wheelbase=profile.a+profile.b,dryYawCap=.94*G*profile.mu*turnGrip/Math.max(1,speed);
  const rackGrip=mix(1,weatherGrip,atSpeed*.85);
  const rackShape=1+(speed/16)**2,rackCap=Math.atan2(1.5*dryYawCap*rackGrip*wheelbase,speed);
  const delta=rackCap<FREE_LOCK/rackShape?sim.steer*rackCap:sim.steer*FREE_LOCK/rackShape;sim.wheelSteer=delta;
  const grip=G*profile.mu*turnGrip*scale*weatherGrip;
- const yawCap=(.94-.09*drift)*grip/Math.max(1,speed)*brakeYawScale(brake,speed,sim.reversing);
+ // Estimate load from the last completed physics substep. Outer tyres
+ // gain less than the lightened inner tyres lose. Braking and wheelspin
+ // consume different shares of each axle's remaining cornering force.
+ const staticF=profile.b/wheelbase;
+ const loaded=clamp(staticF-finite(sim.tyreLongG)*profile.cg/(wheelbase*normal),.29,.73);
+ const transfer=atSpeed*clamp(Math.abs(finite(sim.tyreLateralG))*profile.cg/(profile.track*normal),0,.43);
+ const fFactor=axleLoadGripFactor(loaded,staticF,transfer*profile.rollFront);
+ const rFactor=axleLoadGripFactor(1-loaded,1-staticF,transfer*(1-profile.rollFront));
+ const drive=gas*(1-brake)*(1-lock);
+ const torque=drive*Math.min(1,27/Math.max(1,speed));
+ const frontShare=torque*(1-profile.rearDrive)+brake*profile.brakeFront;
+ const rearShare=torque*profile.rearDrive+brake*(1-profile.brakeFront)+lock;
+ const frontBite=fFactor*combinedFactor(.49*frontShare/loaded);
+ const rearBite=rFactor*combinedFactor(.54*rearShare/(1-loaded));
+ const balance=atSpeed*clamp(frontBite-rearBite,-.7,.7);
+ const bite=mix(1,clamp(.63*frontBite+.37*rearBite,.70,1.025),atSpeed*.79);
+ const yawCap=(.94-.09*drift-.14*lock)*grip*bite/Math.max(1,speed)*brakeYawScale(brake,speed,sim.reversing);
  const demand=speed*Math.tan(delta)/wheelbase;
  // Linear near centre, then roll into saturation with a continuous slope.
  // A quadratic joins the straight line at 60% to full force at 140%.
@@ -633,7 +697,8 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
  const response=use<.60?use:1-.40*(1-knee)**2;
  const yawTarget=mix(clamp(demand,-yawCap,yawCap),Math.sign(demand)*yawCap*response,atSpeed);
  // First-order yaw lag, zero up to 6 m/s; inertia is relative class tuning.
- const tau=.056*profile.inertia*smooth((speed-6)/20),priorYaw=finite(sim._freeYaw,yawTarget);
+ const counter=sim.steer*slip>.006;
+ const tau=(.047*profile.inertia+profile.relaxFront/Math.max(10,speed))*smooth((speed-6)/20)*(counter?.58:1),priorYaw=finite(sim._freeYaw,yawTarget);
  const yawRate=tau>1e-4?clamp(yawTarget+(priorYaw-yawTarget)*Math.exp(-h/tau),-yawCap,yawCap):yawTarget;
  // Free roam uses a bounded rear slip angle. The friction-limited yaw
  // above turns the velocity vector. The body can rotate farther under
@@ -641,11 +706,18 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
  const lateralUse=Math.min(.94,Math.abs(yawRate)*speed/Math.max(.01,grip));
  const rearDrive=profile.rearDrive*gas*(1-brake);
  const loose=atSpeed*snow*smooth((lateralUse-.30)/.57)*(1-.62*smooth((speed-26)/24));
- const natural=-Math.sign(yawRate)*loose*(.045+.17*rearDrive+.07*brake);
- const targetSlip=natural*(1-drift)-slideInput*(.34+.12*rearDrive+.045*snow);
+ const breakaway=smooth((lateralUse-.34)/.52)*atSpeed*Math.max(0,balance);
+ const powerAngle=breakaway*(.066+.20*rearDrive+.11*wetness+.12*snow);
+ const natural=-Math.sign(yawRate)*(loose*(.045+.17*rearDrive+.07*brake)+powerAngle);
+ sim.frontSlip=delta-Math.atan2(profile.a*yawRate,Math.max(2,speed));
+ sim.frontGrip=frontBite;
+ const targetSlip=pull?clamp(-pull*(.46+.072*rearDrive+.052*lock),-.53,.53):
+  natural*(1-drift)-slideInput*(.34+.12*rearDrive+.045*snow);
  const catching=sim.steer*slip>0;
  const slipRate=catching?8:Math.abs(targetSlip)>Math.abs(slip)?3.6+3.2*drift:3.5+1.6*(1-gas);
- const newSlip=slip+clamp((targetSlip-slip)*ease(slipRate,h),-1.55*h,1.55*h);
+ const slew=pull?2.28:1.55;
+ const recovery=mix(1,clamp(.95+.14*weatherGrip-.22*lock,.74,1.08),atSpeed);
+ const newSlip=slip+clamp((targetSlip-slip)*ease((slipRate+(pull?2.6:0))*recovery,h),-slew*h,slew*h);
  const bodyDelta=newSlip-slip;
  // Contact motion redirects this tick's own travel; it adds no distance or
  // speed, fades out at rest, and stays subject to every constraint below.
@@ -656,7 +728,8 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
   sim.drifting=Math.abs(sim.slipAngle)>.105&&endSpeed>6;
   sim.rearSlip=sim.slipAngle;
   sim.powerSlip=gas*smooth((Math.abs(sim.slipAngle)-.09)/.30);
-  sim.rearGrip=1-.68*smooth(Math.abs(sim.slipAngle)/.42);
+  sim.rearGrip=hit?1:(1-.68*smooth(Math.abs(sim.slipAngle)/.42))*(1-.78*lock);
+  if(hit)resetHandbrake(sim);
   if(hit||endSpeed<8){sim._slide=0;sim._slideSide=0;sim._brakeTime=brake>.25?1:0;}
   if(hit||endSpeed===0)delete sim._freeYaw;else sim._freeYaw=yawRate;
   if(endSpeed===0){delete sim.impactYawRate;delete sim.impactSlip;return;}
@@ -669,10 +742,10 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
  const left=Math.sqrt(1-lateralUse*lateralUse);
  let nextSpeed;
  if(sim.reversing){
-  const push=engineOff?0:brake*(1-gas)*REVERSE_ACCEL*unit((REVERSE_MAX-speed)*2),stop=Math.min(G*profileFor(car).brakeG,grip*left)*(engineOff?brake:gas);
+  const push=engineOff?0:brake*(1-gas)*(1-lock)*REVERSE_ACCEL*unit((REVERSE_MAX-speed)*2),stop=Math.min(G*profileFor(car).brakeG,grip*left)*Math.max(lock,engineOff?brake:gas);
   nextSpeed=speed===0&&push===0?0:clamp(speed+(push-stop-(speed>0?.5*dragScale+.12*speed:0)+gravity)*h,0,REVERSE_MAX);
  }else{
-  nextSpeed=speedCore(car,speed,gas,brake,h,wetness,scale*left,gravity,dragScale,snow);
+  nextSpeed=speedCore(car,speed,gas*(1-Math.max(lock,hand)),Math.max(brake,lock*.66),h,wetness,scale*left,gravity,dragScale,snow);
   // Tyre scrub dissipates energy in a loaded turn. Estimate slip from
   // lateral force and axle stiffness. Reserve the remaining friction
   // circle for braking and keep grade acceleration outside that budget.
@@ -710,7 +783,7 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
    sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(r.x-x,roadY(r.z)-roadY(z),r.z-z);
    if(physical){
     const a=clamp((nextSpeed-speed)/h-gravity,-grip*left,grip*left),load=clamp(profile.b/wheelbase-dir*a/(G*normal)*profile.cg/wheelbase,.34,.72);
-    recordSurface(sim,wetness,wet,scale*weatherGrip,gravity,sideGravity,load,0,1,1,a,yawRate*speed,grip);
+    recordSurface(sim,wetness,wet,scale*weatherGrip,gravity,sideGravity,load,transfer,fFactor,rFactor,a,yawRate*speed,grip);
    }
    return;
   }
@@ -875,7 +948,7 @@ function stepFreeRoam(sim,car,input,dt,surface){
  sim.railContact=false;sim.obstacleContact=null;sim.offroadRejection=null;
  const old=sim.x-roadX(sim.z),gas=unit(input?.gas),brake=unit(input?.brake),steer=clamp(finite(input?.steer),-1,1);
  const n=Math.max(1,Math.ceil(dt/SPORT_STEP-1e-9));
- for(let i=0;i<n;i++)freeRoamSubstep(sim,car,profile,gas,brake,steer,dt/n,surface,input?.engineOff===true);
+ for(let i=0;i<n;i++)freeRoamSubstep(sim,car,profile,gas,brake,steer,dt/n,surface,input?.engineOff===true,unit(input?.handbrake));
  // Safe recovery guard if any step ever produces non-finite coordinates.
  if(!Number.isFinite(sim.x)||!Number.isFinite(sim.z)||!Number.isFinite(sim.offset)){
   const safeZ=0,safeOff=5.25;
@@ -902,7 +975,8 @@ export function stepSteering(sim,car,input,dt,mode='assisted',surface){
  const oldSpeed=clamp(finite(sim.speed),0,limit);
  const oldZ=finite(sim.z),oldX=finite(sim.x,roadX(oldZ)+finite(sim.offset));
  const oldOff=oldX-roadX(oldZ),oldY=roadY(oldZ),slope=roadSlope(oldZ),tangent=Math.atan(slope);
- const oldHeading=finite(sim.heading,tangent);
+ const previousSlip=finite(sim._directSlip);
+ const oldHeading=finite(sim.heading,tangent)-previousSlip;
  sim.x=oldX;sim.z=oldZ;sim.heading=oldHeading;
  sim.steer=mix(clamp(finite(sim.steer),-1,1),clamp(finite(input?.steer),-1,1),ease(7,dt));
  sim.shake=Math.max(0,finite(sim.shake));
@@ -916,12 +990,15 @@ export function stepSteering(sim,car,input,dt,mode='assisted',surface){
  const sideGravity=physical&&surface.gradeGravity===true?gradeSideAcceleration(grade,headingForGrade):0;
  const shoulderScale=physical?1-.28*smooth((Math.abs(oldOff)-5.9)/.72):1;
  const scale=normal*shoulderScale*packedGripScale(oldX,oldZ,oldHeading,SPORT[car?.id]||SPORT.sedan,snow,unit(surface?.rain));
- sim.speed=physical?speedCore(car,oldSpeed,gas,brake,dt,wetness,scale,gravity,1,snow):stepSpeed(car,oldSpeed,gas,brake,dt);
+ const hand=unit(input?.handbrake);
+ const pull=pullRear(sim,hand,dt,finite(input?.steer),gas,oldSpeed,weatherGrip,physical&&!input?.engineOff);
+ const throttle=gas*(1-Math.max(hand,sim.handbrake)),stop=Math.max(brake,.66*sim.handbrake);
+ sim.speed=physical?speedCore(car,oldSpeed,throttle,stop,dt,wetness,scale,gravity,1,snow):stepSpeed(car,oldSpeed,gas,brake,dt);
  // Trapezoidal travel integrates the speed through an accelerating/decelerating
  // step. If braking finishes within this tick, use only its moving fraction.
  let moving=dt;
  if(oldSpeed>0&&sim.speed===0){
-  const decel=-(acceleration(profile,limit,oldSpeed,gas,brake,scale*weatherGrip)+gravity);
+  const decel=-(acceleration(profile,limit,oldSpeed,throttle,stop,scale*weatherGrip)+gravity);
   if(decel>1e-9)moving=Math.min(dt,oldSpeed/decel);
  }
  const travel=(oldSpeed+sim.speed)*.5*moving;
@@ -931,7 +1008,7 @@ export function stepSteering(sim,car,input,dt,mode='assisted',surface){
   // guard prevent U-turns or crossing the cliff barrier at arcade speeds.
   const baseYaw=(.28+.62*(1-clamp(sim.speed/limit,0,1)))*handling*Math.min(1,sim.speed/3);
   const yawRate=physical?Math.min(baseYaw*weatherGrip,G*(SPORT[car?.id]?.mu||.98)*scale*weatherGrip/Math.max(3,sim.speed)):baseYaw;
-  sim.heading=clamp(oldHeading-sim.steer*yawRate*dt,tangent-.60,tangent+.60);
+  sim.heading=clamp(oldHeading-sim.steer*(1-.27*sim.handbrake)*yawRate*dt,tangent-.60,tangent+.60);
   const midHeading=(oldHeading+sim.heading)*.5,cosHeading=Math.cos(midHeading);
   const run=manualRun(oldZ,cosHeading,travel);
   sim.x=oldX-Math.sin(midHeading)*run;
@@ -948,8 +1025,8 @@ export function stepSteering(sim,car,input,dt,mode='assisted',surface){
   // Assisted mode still follows the analytic road tangent. The existing
   // lateral assist remains responsive while keeping its shared speed budget.
   const lateralMax=(2.4+Math.min(sim.speed,45)*.144)*handling;
-  const desired=sim.steer*lateralMax*Math.min(1,sim.speed/4)*(physical?Math.sqrt(weatherGrip*scale):1);
-  const lat=mix(finite(sim.lateralSpeed),desired,ease(6,dt));
+  const desired=sim.steer*(1-.27*sim.handbrake)*lateralMax*Math.min(1,sim.speed/4)*(physical?Math.sqrt(weatherGrip*scale):1);
+  const lat=mix(finite(sim.lateralSpeed),desired,ease(6-3*sim.handbrake,dt));
   const shift=clamp(lat*dt,-travel*.72,travel*.72);
   let off=oldOff+shift;
   if(Math.abs(off)>ROAD_EDGE){shoulder=true;off=clamp(off,-ROAD_EDGE,ROAD_EDGE);}
@@ -964,7 +1041,16 @@ export function stepSteering(sim,car,input,dt,mode='assisted',surface){
  }
  // Shoulder friction/contact shares the same finite speed scale, never a
  // reverse impulse. Position and trip distance describe actual world metres.
- if(shoulder){sim.speed=Math.max(0,sim.speed-9*dt);sim.shake=Math.max(sim.shake,.11);}
+ if(shoulder){sim.speed=Math.max(0,sim.speed-9*dt);sim.shake=Math.max(sim.shake,.11);resetHandbrake(sim);}
+ // Assisted steering owns the trajectory. Integrate body yaw separately
+ // and remove only that offset before solving the next road tangent.
+ sim.velocityHeading=sim.heading;
+ const beta=shoulder||sim.speed<5?0:mix(previousSlip,-.44*pull,ease(pull?8:6,dt));
+ sim._directSlip=sim.slipAngle=sim.rearSlip=Math.abs(beta)>.0001?beta:0;
+ sim.heading+=sim._directSlip;
+ sim.drifting=sim.speed>6&&Math.abs(sim.slipAngle)>.105;
+ sim.rearGrip=(1-.69*sim.handbrake)*(1-.57*smooth(Math.abs(beta)/.4));
+ sim.powerSlip=gas*smooth(Math.abs(beta)/.35);
  syncRoadPose(sim);
  sim.distance=Math.max(0,finite(sim.distance))+Math.hypot(sim.x-oldX,sim.y-oldY,sim.z-oldZ);
  if(physical){

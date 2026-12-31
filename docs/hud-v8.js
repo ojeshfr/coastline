@@ -7,7 +7,7 @@ export const HUD_MODES=Object.freeze(['adaptive','full','minimal','immersive']);
 export const HUD_STORAGE_KEY='coastline-hud-presentation-v8';
 export function normalizeHudMode(value){return HUD_MODES.includes(value)?value:'adaptive';}
 export function resolveHudPresentation({mode='adaptive',cameraMode='chase',physicalInstruments=false,handlingMode='assisted',handbrakeAvailable=false,driftActive=false}={}){
- mode=normalizeHudMode(mode);const camera=cameraMode==='cockpit'?'cockpit':'chase',driftMode=handlingMode==='drift'||handlingMode==='sport',sport=driftMode&&handbrakeAvailable===true;
+ mode=normalizeHudMode(mode);const camera=cameraMode==='cockpit'?'cockpit':'chase',driftMode=handlingMode==='drift'||handlingMode==='sport',sport=handbrakeAvailable===true;
  // Only hide a duplicate speedometer automatically when the actual in-car
  // instruments exist and are functional. Loading/failure retains full speed.
  const hasGauges=camera==='cockpit'&&physicalInstruments===true,visible=mode!=='immersive';
