@@ -1,0 +1,23 @@
+--- a/main.js
++++ b/main.js
+@@ -285,9 +285,18 @@
+   if(renderer){updateCamera(1/60);weatherRain();presentDriftFX();renderWithScenicPlanar(performance.now(),{allowPlanarCapture:false,snapshot:true});}else fallback.render(sim,{trafficActors:traffic.actors,phase,cameraMode,selected,reducedMotion:motionPreference.matches,cinematicMode,transmission:instrumentFrame.transmission,weather:weatherState,headlightMode:vehicleSwitches.headlights,playerBrake:vehicleSwitches.cutPropulsion&&controls.sample().brake>.2,chaseStyle,driftAware:driftCameraMode==='on',dt:1/60,first});
+   const out=document.createElement('canvas');out.width=canvas.width;out.height=canvas.height;const g=out.getContext('2d');
++  if(!g||!(out.width>0&&out.height>0))throw new Error('Snapshot canvas unavailable');
+   g.drawImage(canvas,0,0);const w=out.width,h=out.height,scale=Math.min(w,h)/600;
+   const grad=g.createLinearGradient(0,h*.76,0,h);grad.addColorStop(0,'rgba(0,0,0,0)');grad.addColorStop(1,'rgba(0,0,0,.63)');g.fillStyle=grad;g.fillRect(0,h*.76,w,h*.24);
+   g.fillStyle='#ffffff';g.font='600 '+Math.max(12,15*scale)+'px system-ui,sans-serif';g.fillText('COASTLINE  ·  '+(fallback?'Compatibility':'WebGL 3D'),22*scale,h-38*scale);g.font=Math.max(11,13*scale)+'px system-ui,sans-serif';g.fillText((sim.distance/1000).toFixed(2)+' km  /  '+instrumentFrame.kmh+' km/h  /  '+$('timeOfDay').textContent,22*scale,h-18*scale);
+-  const a=$('snapshotDownload'),img=$('snapshotImage'),url=out.toDataURL('image/png');a.download='coastline-'+Date.now()+'.png';a.href=url;img.src=url;$('snapshotBox').hidden=false;toast('Snapshot ready');
+- }catch(e){console.warn('Snapshot failed',e);toast('Snapshot unavailable in this browser');}
++  const url=out.toDataURL('image/png'),prefix='data:image/png;base64,';
++  if(typeof url!=='string'||!url.startsWith(prefix)||!url.slice(prefix.length).trim())throw new Error('Invalid snapshot PNG');
++  const a=$('snapshotDownload'),img=$('snapshotImage');
++  a.download='coastline-'+Date.now()+'.png';a.href=url;img.src=url;$('snapshotBox').hidden=false;toast('Snapshot ready');
++ }catch(e){
++  const a=$('snapshotDownload'),img=$('snapshotImage'),box=$('snapshotBox');
++  a?.removeAttribute('href');a?.removeAttribute('download');img?.removeAttribute('src');
++  if(box)box.hidden=true;
++  console.warn('Snapshot failed',e);toast('Snapshot unavailable in this browser');
++ }
+ }
+ function setupUi(){

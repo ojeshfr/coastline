@@ -1,0 +1,9 @@
+const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
+const code=fs.readFileSync(process.argv[2]||'capture.js','utf8');
+const nodes=Object.fromEntries(['snapshotDownload','snapshotImage','snapshotBox','timeOfDay'].map(k=>[k,{hidden:true,textContent:'12:00',removeAttribute(k){delete this[k]}}]));
+const g={drawImage(){},createLinearGradient(){return {addColorStop(){}}},fillRect(){},fillText(){}};
+let mode='valid';const toasts=[]; const ctx={console:{warn(){}},refreshDriveInstruments:()=>({kmh:20,transmission:'auto'}),renderer:{},updateCamera(){if(mode==='throw')throw Error('synthetic capture fail')},weatherRain(){},presentDriftFX(){},renderWithScenicPlanar(){},performance:{now:()=>0},canvas:{width:640,height:480},document:{createElement:()=>({getContext:()=>g,toDataURL:()=>mode==='empty'?'data:,':'data:image/png;base64,iVBORw0KGgo='})},fallback:null,sim:{distance:0},$:(id)=>nodes[id],toast:s=>toasts.push(s),Date};
+vm.createContext(ctx);vm.runInContext(code,ctx);
+function state(){return {visible:!nodes.snapshotBox.hidden,href:nodes.snapshotDownload.href||null,img:nodes.snapshotImage.src||null,toast:toasts.at(-1)}}
+ctx.captureRoad(); const valid=state(); mode='empty';ctx.captureRoad();const empty=state();mode='valid';ctx.captureRoad();mode='throw';ctx.captureRoad();const failed=state();console.log(JSON.stringify({valid,empty,failed},null,2));
+assert.equal(valid.visible,true);assert.ok(valid.href.startsWith('data:image/png;base64,'));assert.equal(empty.visible,false);assert.equal(empty.href,null);assert.equal(empty.img,null);assert.equal(empty.toast,'Snapshot unavailable in this browser');assert.equal(failed.visible,false);assert.equal(failed.href,null);assert.equal(failed.img,null);assert.equal(failed.toast,'Snapshot unavailable in this browser');
