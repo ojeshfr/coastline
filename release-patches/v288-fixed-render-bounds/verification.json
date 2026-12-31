@@ -1,0 +1,57 @@
+{
+  "productionBefore": "dpl_7YDrMGQyoCjra2eDYLQ2mtvgvNFa",
+  "renderResolutionBaseSHA256": "1e2e539a774465d67eaddf1b1b52f6176a8d2eb1cf4cd72e5f1bbed57bc6c67a",
+  "renderResolutionCandidateSHA256": "f4fd5dfe1394748410c787a24099166075efb9b381b791e1592944bbfb571fdd",
+  "fallbackBaseSHA256": "fe9cacfc3c3492c6af8b29c5eff01f299b5f1ca6df2294b61fb818458efa0c04",
+  "fallbackCandidateSHA256": "4e7bcdfba5e46f4ede52691c87b75d3f65e44cf83f28f9edcb6c31d274c96d40",
+  "pureTests": {
+    "baselineNegative": 8,
+    "candidatePositive": 8,
+    "grid": 3564,
+    "invalidParity": 21,
+    "adaptive": 17,
+    "fallbackBaselineNegative": 4,
+    "fallbackPositive": 4,
+    "fallbackParity": 1080
+  },
+  "browser": {
+    "engine": "headless Chromium with exact deployed Three.js module/core",
+    "syntheticCases": 6,
+    "passedRendererChecks": 12,
+    "baselineNegativeRendererChecks": 8,
+    "examples": {
+      "4k720": {
+        "before": [
+          1344,
+          756
+        ],
+        "after": [
+          1280,
+          720
+        ]
+      },
+      "8k1080": {
+        "before": [
+          2688,
+          1512
+        ],
+        "after": [
+          1920,
+          1080
+        ]
+      },
+      "portrait720": {
+        "before": [
+          756,
+          1344
+        ],
+        "after": [
+          720,
+          1280
+        ]
+      }
+    },
+    "fullGameFPSClaim": false
+  },
+  "fallbackPatchApplySHA256": "4e7bcdfba5e46f4ede52691c87b75d3f65e44cf83f28f9edcb6c31d274c96d40"
+}

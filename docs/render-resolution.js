@@ -141,7 +141,7 @@ export function renderPixelRatio({
     const shortSide = mode === '1080' ? 1080 : 720;
     const maxWidth = landscape ? longSide : shortSide;
     const maxHeight = landscape ? shortSide : longSide;
-    return clampRatio(Math.min(maxWidth / width, maxHeight / height));
+    return Math.min(3, maxWidth / width, maxHeight / height);
   }
   const cap = quality === 'low' ? (mobile ? .90 : .94) : (mobile ? 1.25 : 1.65);
   return clampRatio(Math.min(positive(devicePixelRatio), cap) * positive(adaptiveScale));
