@@ -117,7 +117,11 @@ vec3 roadLightStreaks(vec3 world,float puddle){
 // Count is zero by day, on Low and in the garage.
 export const roadLightStreakApplyGLSL=`
   if(uStreakCount>0)outgoingLight+=roadLampSpill(vWetWorld,diffuseColor.rgb)*uRoadRetroStrength;
-  if(uStreakCount>0&&wetFilm+wetPuddle>.001){
-    outgoingLight+=roadLightStreaks(vWetWorld,wetPuddle)*clamp(wetFilm*.16+wetPuddle*.84,0.,1.)*uRoadRetroStrength;
+  // Pressure-polished tracks expose a thin liquid film even when the
+  // rest of the lane is dry powder. Suppress glints on packed snow.
+  float trackFilm=snowSlushWet*(1.-snowPackMatte)*.38;
+  if(uStreakCount>0&&wetFilm+wetPuddle+trackFilm>.001){
+    float shine=clamp(wetFilm*.16+wetPuddle*.84+trackFilm,0.,1.);
+    outgoingLight+=roadLightStreaks(vWetWorld,wetPuddle)*shine*uRoadRetroStrength;
   }
 `;

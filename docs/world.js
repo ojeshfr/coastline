@@ -733,6 +733,20 @@ if(cliffStrength>.007){
  bedrock=mix(bedrock,bedrock*vec3(.75,1.02,.64),damp);
  diffuseColor.rgb=mix(diffuseColor.rgb,bedrock*slate,cliffStrength*.90);
  if(seaFace>.5)diffuseColor.rgb=mix(diffuseColor.rgb,bedrock*slate,.39*cliffStrength);
+ else if(distCoast<118.){
+  // Scoured horizontal bedding crosses the steep cut. Catch snow on the
+  // upwind lip only, exposing the darker wet fracture immediately below.
+  float pocket=swardNoise(cliffUV*vec2(.73,1.25));
+  float seam=vCoastP.y*.65+vCoastP.z*.043+.49*pocket+.90*macro.g+.36*layer.r;
+  float openJoint=abs(fract(seam)-.5);
+  float shelf=1.-smoothstep(.026,.112,openJoint);
+  float exposure=cliffStrength*(1.-smoothstep(45.,118.,distCoast));
+  float breakUp=smoothstep(.46,.85,pocket+.72*layer.g);
+  diffuseColor.rgb*=1.-exposure*(.39*shelf+.14*(1.-pocket));
+  float crust=(1.-smoothstep(.026,.174,abs(fract(seam)-.592)))*breakUp;
+  vec3 frost=vec3(.54,.59,.65)*clamp(.64+layer.g*2.,.58,1.23);
+  diffuseColor.rgb=mix(diffuseColor.rgb,frost,uCoastSnow*exposure*crust*.84);
+ }
 }
 // Shaded woodland humus/moss deepening and sun-oriented canopy dapple.
 // Strictly gated to the woodland corridor; leaves every other region untouched.
@@ -776,6 +790,13 @@ if(uCoastSnow>.001){
  vec3 snClean=mix(vec3(.52,.54,.58),vec3(.67,.69,.73),clamp(.35*snMacro+.45*snPatch+.20*snGrain*snNear,0.,1.))*mix(1.,snRelief,.28);
  vec3 snTone=mix(snDirty,snClean,smoothstep(.28,.72,snAmount));
  diffuseColor.rgb=mix(diffuseColor.rgb,snTone,snAmount);
+ if(snShldr>.01&&snNear>.01){
+  // Granular snow gathers against the high edge of the ploughed verge.
+  float grit=swardNoise(vCoastP.xz*6.6+vec2(13.,9.));
+  float bank=smoothstep(.33,.69,snGrain*.56+snPatch*.44+grit*.17);
+  vec3 granular=mix(snDirty*.56,snClean*(.68+grit*.4),bank);
+  diffuseColor.rgb=mix(diffuseColor.rgb,granular,snShldr*snNear*uCoastSnow*.57);
+ }
 }
 `);
 s.fragmentShader=s.fragmentShader.replace('#include <tonemapping_fragment>',`
@@ -821,7 +842,7 @@ s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#in
    normal=normalize(mat3(ft*fi,fb*fi,normal)*fn);
  }
 `);
-};m.customProgramCacheKey=()=>'coast-terrain-strata-16-village-snow-slope';return m;}
+};m.customProgramCacheKey=()=>'coast-terrain-strata-17-glacial-shelves';return m;}
 /* Three-dimensional eroded coastal ranges. Three staggered nonuniform
    ridgelines, incised tributaries and wet marine terraces. World-coordinate
    functions with no source imagery or copied terrain; original geometry. */
@@ -1253,6 +1274,10 @@ function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(pL)*vec3(.90,.93,.97),uCoastSnow*.44);
     float pPatch=.5+.5*sin(vCoastStoneUv.x*1.7+vCoastStoneUv.y*1.3);
     float pSnow=isRoof?smoothstep(.25,.68,vPropUp)*(.78+.18*pPatch):isApron?(.12+.24*pPatch):smoothstep(.50,.84,vPropUp)*(.72+.20*pPatch);
+    if(vCoastStoneUv.z>2.12&&vCoastStoneUv.z<2.34){
+     float chip=clamp(pL*2.9+.52*pPatch,.08,.99);
+     pSnow=smoothstep(.21,.66,vPropUp+.16*chip)*(.76+.21*chip);
+    }
     vec3 pCol=isApron?mix(vec3(.30,.31,.33),vec3(.48,.50,.54),pPatch):mix(vec3(.50,.52,.56),vec3(.62,.64,.68),pPatch);
     diffuseColor.rgb=mix(diffuseColor.rgb,pCol,clamp(pSnow*uCoastSnow,0.,.86));
    }`);
@@ -1285,7 +1310,7 @@ function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
      totalEmissiveRadiance+=mix(vec3(.17,.081,.031),vec3(.62,.34,.138),lens)*mix(.60,1.,rim)*uHouseNight;
     }`);
  };
- m.customProgramCacheKey=()=>'coast-prop-surfaces-6-marker';return decorateStonegateShoulderMaterial(m);
+ m.customProgramCacheKey=()=>'coast-prop-surfaces-7-alpine';return decorateStonegateShoulderMaterial(m);
 }
 const terrainAt=(b,o,z)=>b.surface?b.surface(roadX(z)+o,z):ground(o,z);
 import {roadPoolsGLSL} from './pass-lights.js';
@@ -1841,6 +1866,92 @@ function planCoastalGroves(tile,blocked,surface){
  }
  return shifted.size?shifted:null;
 }
+// Broken slate fans at the foot of the alpine cut. Coordinates are in
+// road offsets, so even a long tilted shard stays behind the delineators.
+// Bake into the same High prop mesh as the rail, sharing its cliff scans,
+// normal map, slope-based snow cover and weather transition.
+function alpineTalus(batch,id,z0,blocked){
+ const r=rng(id,58931),rock=tint(0x77787a),oxide=tint(0x8b7965);
+ const stalk=tint(0x947b49),straw=tint(0xdbc590),olive=tint(0x6c7846);
+ const clear=(o,z,pad)=>{
+  if(z<z0+pad+.1||z>z0+L-pad-.1||blocked(o,z,pad))return false;
+  if(z<-9&&z>-551&&Math.abs(z+14-44*Math.round((z+14)/44))<pad+.60)return false;
+  if(Math.abs(z-z0-91)<pad+3||Math.abs(z-z0-104)<pad+2)return false;
+  return Math.abs((z-z0)%48-24)>pad+.36;
+ };
+ const stone=(o,z,w,d,h,n)=>{
+  if(!clear(o,z,d))return;
+  const base=batch.surface(roadX(z)+o,z);
+  if(!Number.isFinite(base)||Math.abs(base-roadY(z))>.58)return;
+  const tone=mult(blend(rock,oxide,.08+.68*r()),.70+.57*r());
+  const phi=r()*TAU,lean=(r()-.40)*.65,batter=.51+.22*r();
+  const skirt=[],rim=[],cap=[];
+  for(let j=0;j<n;j++){
+   const a=phi-TAU*(j+.32*r())/n,rad=.69+.31*r();
+   const dx=w*Math.cos(a)*rad,dz=d*Math.sin(a)*rad;
+   const point=(k,dy)=>{
+    const pz=z+k*dz;
+    return [roadX(pz)+o+dx*k,base+dy,pz];
+   };
+   const foot=point(1,0),groundY=batch.surface(foot[0],foot[2]);
+   foot[1]=Math.min(base,groundY)-.05;
+   const relief=h*(.63+.27*r()+lean*Math.cos(a)+.15*Math.sin(a));
+   skirt.push(foot);
+   rim.push(point(batter+.22*r(),relief*(.40+.28*r())));
+   cap.push(point(batter*(.42+.43*r()),relief));
+  }
+  const crown=[roadX(z)+o+.09*w,base+h*(.88+.18*r()),z];
+  for(let j=0;j<n;j++){
+   const k=(j+1)%n,a=skirt[j],b=skirt[k];
+   const plane=Math.abs(a[0]-b[0])>Math.abs(a[2]-b[2])?'xy':'zy';
+   const uv={plane,scale:1.75,tag:2.22};
+   if(w<.39){
+    batch.tri(a,b,crown,tone,uv);
+    continue;
+   }
+   const faceTone=mult(tone,.75+.23*r());
+   const p=batch.v(a,mult(faceTone,.27),null,batch.surfaceUV(a,uv));
+   batch.v(b,mult(faceTone,.27),null,batch.surfaceUV(b,uv));
+   batch.v(rim[k],faceTone,null,batch.surfaceUV(rim[k],uv));
+   batch.v(rim[j],faceTone,null,batch.surfaceUV(rim[j],uv));
+   batch.q(p,p+1,p+2,p+3);
+   batch.face(rim[j],rim[k],cap[k],cap[j],mult(tone,1.02+.18*r()),uv);
+   batch.tri(cap[j],cap[k],crown,tone,{plane:'xz',scale:1.75,tag:2.22});
+  }
+ };
+ function tussock(o,z,size){
+  if(!clear(o,z,size))return;
+  const x=roadX(z)+o,y=batch.surface(x,z);
+  if(Math.abs(y-roadY(z))>.48)return;
+  const pigment=blend(olive,stalk,.15+.8*r());
+  for(let j=0;j<12;j++){
+   const a=r()*TAU,dx=Math.cos(a),dz=Math.sin(a);
+   const spread=size*(.1+.83*r()),height=size*(.42+.74*r())*(1-.47*spread/size);
+   const px=x+dx*spread*.22,pz=z+dz*spread*.22,y0=y-.034;
+   const tx=x+dx*spread+.025,tz=z+dz*spread;
+   const w=.006+.013*r(),shade=mult(pigment,.26);
+   const p=batch.v([px+dz*w,y0,pz-dx*w],shade);
+   batch.v([px-dz*w,y0,pz+dx*w],shade);
+   batch.v([tx,y+height,tz],blend(pigment,straw,r()*.84));
+   batch.i.push(p,p+1,p+2);
+  }
+ }
+ for(let j=0;j<13;j++){
+  const z=z0+(j+.22+.56*r())*L/13;
+  // A few larger outcrops define the opening bends and the lamp pools.
+  const focus=id===-1&&j===12?-5.6:id===-1&&j===7?-80.2:z;
+  const cut=rightCut(focus),size=.43+.59*r(),o=Math.min(cut.toe-.83,9.58+r()*.91);
+  if(cut.weight<.22||!clear(o,focus,1.35))continue;
+  stone(o,focus,size*.94,size*1.42,size*(.66+.51*r()),9);
+  for(let k=0;k<5;k++){
+   const f=(k===0?.42:.07)+r()*(k===0?.17:.26);
+   const oz=focus+(k%2?-1:1)*(size*.82+r()*2.05);
+   const ox=Math.max(8.71+f,o-.27-r()*.99);
+   stone(ox,oz,f,f*(1.18+.72*r()),f*(.42+.51*r()),6);
+  }
+  for(let k=0;k<3;k++)tussock(8.53+1.5*r(),focus+(r()-.5)*7,.21+.30*r());
+ }
+}
 function makeTile(w,id){
 const mobile=w.quality==='low',z0=id*L,z1=z0+L, tile={id,mobile,feature:scenicKind(id),group:new THREE.Group(),foam:new Batch(),ground:new Batch(),road:new Batch(),prop:new Batch(!mobile),sign:new Batch(),plants:[],rocks:[]};
 const sg=w.stonegatePreview===true,bypass=sg&&isStonegateChunk(id);
@@ -1905,6 +2016,9 @@ if(!mobile&&tile.feature==='arch'){seaArch(props,zc,id);if(id===-5)tile.archLand
 if(!mobile&&tile.feature==='beacon'){const start=props.i.length;lighthouse(props,-cliffEdge(zc)+2.0,zc);cabin(props,-cliffEdge(zc)+4.7,zc+9,.72);const site=planBeacon(id,props.surface);if(site)tile.beaconCandidate={site,start,count:props.i.length-start};}
 if(!mobile&&tile.feature==='harbour')tile.yachtCandidate=harbour(props,zc,id);
 if(!mobile&&!bypass)tile.retainingSite=roadsideMasonry(props,id,z0,tile.feature);
+if(!mobile&&!bypass&&!tile.retainingSite&&(id===0||id===-1||id===-2||id===-6)){
+ alpineTalus(props,id,z0,blocked);
+}
 // Smaller sea-worn headlands scattered between the larger landmark islands.
 // The first coastal overlook has a visible offshore shoulder/headland beyond
 // its rail, while later outcrops vary in shape without cluttering the sea.

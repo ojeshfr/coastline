@@ -294,6 +294,13 @@ vec3 coastHighAtmosphere(vec3 d){
  vec3 warmBand=c*vec3(1.12,.83,.61)+sunColor*.055;
  c=mix(c,warmBand,skyWarm*(.32+.56*towards));
  c=mix(c,c*vec3(.89,.94,1.06),warm*boundary*smoothstep(.17,.68,y)*.46*(1.-storm));
+ // A cool upper sky above the sunlit haze. The horizon matches sea fog.
+ float amber=warm*day*(1.-storm)*boundary;
+ float upperBand=smoothstep(.04,.48,y);
+ float blueSky=day*(1.-warm)*(1.-storm)*upperBand;
+ c*=mix(vec3(1.),vec3(.54,.76,1.07),blueSky);
+ c*=mix(vec3(1.),vec3(.48,.61,.95),amber*upperBand);
+ c+=vec3(.22,.042,.008)*amber*(1.-upperBand)*(.56+.44*towards);
  float anti=1.-smoothstep(-.94,-.10,az);
  vec3 belt=mix(vec3(.31,.12,.20),cloudShade,.46);
  c=mix(c,c+belt*.09,anti*skyWarm*exp(-abs(y-.075)*8.)*.78);
@@ -353,11 +360,14 @@ vec3 coastHighAtmosphere(vec3 d){
  vec4 tufts=texture2D(cloudNoise,iceUV+warp*.45);
  vec2 turbulence=shear*iceUV*2.38+(tufts.br-.5)*.19;
  vec4 crests=texture2D(cloudNoise,turbulence+drift*.26);
- vec4 grains=texture2D(cloudNoise,turbulence*2.62+crests.rg*.14);
+ // Finer sheared cells break up the contour of the larger rolls.
+ vec4 grains=texture2D(cloudNoise,turbulence*3.16+crests.rg*.22);
+ float lobe=grains.b-.5;
+ float filamentNoise=(grains.g-.5)*.57+(crests.g-.5)*.29+(erosion.g-.5)*.14;
  float textureField=.46*tufts.g+.28*crests.r+.16*crests.g+.10*grains.b;
  float trim=textureField-.50;
  float threshold=mix(.737,.351,cloudCover);
- f+=trim*.58+(grains.g-.5)*.055;
+ f+=trim*.58+filamentNoise*.135;
  float nearCloud=smoothstep(.008,.062,y);
  // Sunlit detached marine banks can have crisp rounded elements and
  // darker relief. Retain the original full night/twilight, heavy rain,
@@ -407,6 +417,13 @@ vec3 coastHighAtmosphere(vec3 d){
  vec3 cloud=mix(cloudShade,cloudColor,cloudyLight);
  float rolling=smoothstep(-.12,.16,tufts.g-iceAhead+trim*.36);
  float bank=smoothstep(.02,.24,density);
+ // Light strikes the exposed caps and falls away into leeward folds.
+ float rollLight=smoothstep(-.17,.17,tufts.g-iceAhead+.75*filamentNoise+.26*lobe);
+ float fold=rollLight-.5;
+ float thickness=smoothstep(.03,.19,density-filamentNoise*.11);
+ cloud*=1.+day*(.34*fold-.14*thickness)*(1.-rain*.65);
+ float capLight=(1.-thickness)*(.4+.6*edgeFacing)*(.4+.6*rollLight);
+ cloud+=cloudColor*capLight*.18*day;
  cloud*=mix(.87,1.12,rolling)*(1.-.16*bank);
  cloud+=cloudColor*.12*(1.-bank)*rolling*day;
  cloud*=1.+.07*edgeFacing*(1.-storm);
@@ -414,6 +431,10 @@ vec3 coastHighAtmosphere(vec3 d){
  cloud+=sunColor*silver*(.52+.48*edgeFacing);
  float sideWarm=warm*day*(.14+.54*edgeFacing)*(.28+.72*towards)*(1.-storm);
  cloud=mix(cloud,cloud*vec3(1.12,.82,.68)+sunColor*.13,sideWarm);
+ // Warm, translucent rims bleed into a violet underside at low sun.
+ vec3 shaded=cloud*vec3(.75,.63,.89)+vec3(.051,.018,.069);
+ vec3 sunlit=cloud*vec3(1.04,.77,.52)+vec3(.36,.105,.022);
+ cloud=mix(cloud,mix(shaded,sunlit,clamp(.12+.68*cloudyLight+.30*fold,.0,1.)),amber*.87);
  cloud=mix(cloud,horizon,clamp(exp(-y*(10.5-2.*haze))*(.38+.50*haze),0.,.91));
 
  // Disconnected higher wisps: a different projected shell and anisotropic
@@ -421,14 +442,16 @@ vec3 coastHighAtmosphere(vec3 d){
  vec2 hiP=d.xz*(.094/(y+sqrt(y*y+.009))) - drift*.45 +vec2(.31,.48);
  vec2 streak=vec2(hiP.x*.69-hiP.y*.32,hiP.x*.76+hiP.y*2.45);
  vec4 cirrusA=texture2D(cloudNoise,streak);
- vec4 cirrusB=texture2D(cloudNoise,streak*2.23+vec2(.29,.38));
+ vec4 cirrusB=texture2D(cloudNoise,streak*vec2(3.82,6.14)+cirrusA.rb*.42+vec2(.29,.38));
  float veil=.71*cirrusA.g+.29*cirrusB.b;
  // Keep the high ice-cloud deck as fine filaments rather than broad
  // translucent smears. Existing two anisotropic samples and weather gate.
- float filament=veil+(cirrusA.r-.5)*.075+(cirrusB.g-.5)*.055;
+ float filament=veil+(cirrusA.r-.5)*.10+(cirrusB.g-.5)*.24;
  float wispShape=mix(smoothstep(.53,.77,veil),smoothstep(.56,.745,filament),sculpt*.75);
  float wisps=wispShape*smoothstep(.025,.14,y)*(.19+.105*cloudCover)*(1.-.93*storm);
+ wisps*=(.63+.56*crests.g)*(1.+.65*amber);
  vec3 cirrusColor=mix(cloudColor,sunColor,.15*day+.26*warm*day);
+ cirrusColor*=mix(vec3(1.),vec3(1.08,.69,.56),amber);
  cirrusColor=mix(cirrusColor,horizon,exp(-y*8.)*.43);
  // Behind the lower layer.
  c=mix(c,cirrusColor,wisps);
@@ -462,25 +485,36 @@ vec3 coastHighAtmosphere(vec3 d){
   vec2 globe=disc/(1.+sqrt(max(0.,1.-radius*radius)));
   vec4 surface=texture2D(cloudNoise,globe*.38+vec2(.47,.31));
   float maria=smoothstep(.38,.63,dot(surface.rgb,vec3(.35,.42,.23)));
-  float lunarLight=(.27+.65*maria+.36*surface.g)*(1.-.30*smoothstep(.44,1.,radius));
+  float lunarLight=(.13+.92*maria+.36*surface.g)*(1.-.36*smoothstep(.44,1.,radius));
+  lunarLight*=1.+.14*clamp(disc.x,-1.,1.);
   float frost=snow*(1.-rain);
   float arc=length(d-moonDir);
   float mistRing=exp(-arc*6.4)+1.6*exp(-arc*21.);
   vec4 vapor=texture2D(cloudNoise,streak*2.5+vec2(.71,.55));
-  float front=smoothstep(.37,.64,textureField+.065*(vapor.g-.50));
+  float front=smoothstep(.37,.64,textureField+.11*(vapor.g-.50));
   float broken=clamp(.56+.41*(1.-opacity)+.22*cirrusB.g-.55*front,.14,1.);
   float backlit=exp(-arc*3.75);
-  float rim=clamp(.28+rolling*.52+edgeFacing*.20,0.,1.)*(1.-bank*.77);
+  float rim=clamp(.19+rollLight*.48+rolling*.18+edgeFacing*.22,0.,1.)*(1.-bank*.72);
   // Dark inner condensate and soft, pale rims facing the moon.
   vec3 winterCloud=mix(vec3(.004,.009,.026),vec3(.048,.084,.144),rim);
-  winterCloud+=vec3(.070,.114,.18)*backlit*rim;
+  winterCloud+=vec3(.13,.24,.34)*backlit*rim;
+  // Ice crystals scatter the moon into a faint corona behind passing
+  // streamers. Thin edges catch more light than the dense foreground.
+  float threads=smoothstep(.18,.76,.63*vapor.g+.37*cirrusB.g);
+  float shafts=exp(-arc*8.6)*broken*(.26+.74*threads);
+  winterCloud+=vec3(.081,.137,.19)*shafts*rim;
+  winterCloud*=.82+.22*threads+.38*fold;
   float banks=smoothstep(.30,.66,textureField+.62*(f-.44));
   float frostDeck=clamp(.15+cloudCover,0.,1.)*(1.-.73*rain)*smoothstep(.01,.21,y);
   c=mix(c,winterCloud,night*frostDeck*(.41+.44*banks));
   c*=1.-.36*night*banks*frostDeck;
   vec3 scattering=vec3(.078,.165,.33)*mistRing*broken*(.69+.64*smoothstep(.19,.72,tufts.g));
+  scattering+=vec3(.21,.29,.41)*exp(-arc*37.)*(.50+.50*broken);
+  scattering+=vec3(.024,.038,.063)*shafts;
   scattering+=vec3(.029,.069,.127)*exp(-y*4.6)*(.48+crests.r);
-  float openSky=clamp((1.-.46*opacity)+frost*.22-.22*front,0.,1.)*(1.-.91*rain);
+  float openSky=clamp((1.-.46*opacity)+frost*.22-.22*front-.11*(1.-threads),0.,1.)*(1.-.91*rain);
+  // Preserve lunar surface detail through the near halo.
+  scattering*=1.-.73*moon*openSky;
   c+=night*smoothstep(.015,.135,y)*(scattering*(.62+.38*frost)*(1.-.84*rain)
      +vec3(.99,1.18,1.42)*moon*lunarLight*openSky);
   float lunarHalo=min(coastMie(moonDot,.88)*.00032,.025)+pow(max(moonDot,0.),31.)*.013;
