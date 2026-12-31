@@ -1,0 +1,56 @@
+{
+  "unchangedRuntimeFiles": 242,
+  "baselineMainSHA256": "2fac94b1cd97f6b52e2749e4064d09a6161de9839bef7fba3aeb33eda8e02c27",
+  "baseRecordCommit": "80ac9fc0ecc3350aa46e446e05ae3c0d3b8f517f",
+  "candidateMainSHA1": "83fdd037534aa31ab20fa613c2f5749e2ec25211",
+  "uninstrumentedCameraFlow": {
+    "modifiedPreserved": true,
+    "pageErrors": 0,
+    "mobileEmulated": true,
+    "desktop": true,
+    "ordinaryKeyAndButtonPreserved": true
+  },
+  "patchAppliesByteExactly": true,
+  "nodeCheck": true,
+  "syntheticCases": 9,
+  "physicalIPhoneVerified": false,
+  "candidateMainSHA256": "98f7916f4d65f39754ec0fb569dde652ee7ab7d8b55acfe52e68fbb98640753e",
+  "runtimeFiles": 243,
+  "candidateBytes": 64264,
+  "cases": [
+    "Ctrl+C",
+    "Ctrl+R",
+    "Cmd+C",
+    "Alt+R",
+    "editable C",
+    "composing R",
+    "C",
+    "R",
+    "repeat R"
+  ],
+  "actualBrowserCases": 9,
+  "candidateActions": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    0
+  ],
+  "actualBrowserPageErrors": 0,
+  "baselineActions": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0
+  ],
+  "baseDeployment": "dpl_4fFgBMPgi7AHYKhqDPS72R9VE6oG"
+}
