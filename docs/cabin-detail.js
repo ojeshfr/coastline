@@ -44,6 +44,26 @@ class Hardware {
   }
 }
 
+// The forward-only dashboard ends above the footwell. Close the body
+// behind it so a sideways glance cannot expose asphalt under the dash.
+// A single unlit batch keeps the dark lining out of the direct sun.
+export function addCabinLiner(host){
+  const trim=new Hardware();
+  trim.box(.265,-.63,-1.13,2.08,.90,.055,0x141923);
+  trim.box(.265,-.79,-.46,2.1,.05,1.52,0x0b1017);
+  trim.box(.265,-.60,-.91,1.93,.54,.13,0x10141b);
+  for(const [x,sign] of [[-.674,1],[1.20,-1]]){
+    trim.box(x,-.58,-.46,.08,.82,1.34,0x151c26);
+    trim.box(x+.06*sign,-.52,-.42,.064,.47,1.18,0x0c1119);
+    trim.box(x+.095*sign,-.352,-.46,.004,.008,1.03,0x414858);
+  }
+  trim.box(.79,-.432,-.78,.68,.126,.12,0x1a202a);
+  trim.box(.79,-.374,-.72,.49,.004,.006,0x313947);
+  trim.box(.79,-.406,-.72,.10,.014,.009,0x555e6c);
+  trim.box(.79,-.410,-.713,.093,.008,.003,0x11151a);
+  return trim.bake(host,'Footwell lining and glovebox',true);
+}
+
 function wheelTrim(pivot,color){
   const detail=new Hardware();
   // Double thread through the top grain. Follow the flattened upper rim.

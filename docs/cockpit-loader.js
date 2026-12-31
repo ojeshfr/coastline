@@ -4,7 +4,7 @@
  */
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
-import {fitCabinDetail} from './cabin-detail.js';
+import {addCabinLiner,fitCabinDetail} from './cabin-detail.js';
 import {refineCabinFinish} from './cabin-finish.js';
 import {createCockpitInstruments,updateCockpitInstruments,updateCockpitSteering,setCockpitInstrumentQuality,getCockpitPaintedReadout} from './cockpit-instruments.js';
 const ASSETS=Object.freeze({high:'./assets/cockpit/coastline-cockpit-high-v14.glb',low:'./assets/cockpit/coastline-cockpit-v6-low.glb'});
@@ -93,7 +93,7 @@ function select(state,level){
 export function createCockpitHost(typeId='gt',{fallback,assetPool=sharedPool,canvasFactory,allowLowAsset=true}={}){
  const host=new THREE.Group();host.name='coastlineCockpitHost';host.visible=false;
  const base=fallback?.isObject3D?fallback:new THREE.Group();base.name=base.name||'coastlineProceduralCockpit';host.add(base);
- const state={typeId,host,assetPool,canvasFactory,allowLowAsset:!!allowLowAsset,instances:new Map([['fallback',base]]),packs:new Map(),paintedPack:null,ownedMaterials:new Set(),visible:false,activeLevel:'fallback',requestedLevel:null,ticket:0,pending:null,lastError:null,instrumentError:null,disposed:false};
+ const state={typeId,host,liner:addCabinLiner(host),assetPool,canvasFactory,allowLowAsset:!!allowLowAsset,instances:new Map([['fallback',base]]),packs:new Map(),paintedPack:null,ownedMaterials:new Set(),visible:false,activeLevel:'fallback',requestedLevel:null,ticket:0,pending:null,lastError:null,instrumentError:null,disposed:false};
  host.userData.cockpitHostState=state;ensureFallbackMount(base);const pack=attachInstruments(base,state,'fallback');if(pack)state.packs.set('fallback',pack);return host;
 }
 /** Set only the requested active view/quality. Resolves true for a validated
@@ -133,4 +133,4 @@ export function cockpitHostPaintedReadout(host){const s=host?.userData?.cockpitH
 export function cockpitHostStatus(host){const state=host?.userData?.cockpitHostState;if(!state)return null;return {active:state.activeLevel,requested:state.requestedLevel,visible:state.visible,pending:!!state.pending,functional:state.packs.has(state.activeLevel),error:state.lastError,instrumentError:state.instrumentError};}
 /** Remove only host-owned instrument resources. Detailed GLB geometry and
  * static materials are shared by the asset pool, so never dispose those here. */
-export function disposeCockpitHost(host){const s=host?.userData?.cockpitHostState;if(!s||s.disposed)return;s.disposed=true;s.visible=false;s.ticket++;s.pending=null;s.details?.dispose();for(const pack of s.packs.values()){pack.removeFromParent();pack.traverse(o=>{if(!o.isMesh)return;o.geometry?.dispose?.();for(const m of Array.isArray(o.material)?o.material:[o.material]){m?.map?.dispose?.();m?.dispose?.();}});}s.packs.clear();s.paintedPack=null;for(const material of s.ownedMaterials)material.dispose();s.ownedMaterials.clear();for(const instance of s.instances.values())host.remove(instance);s.instances.clear();host.visible=false;host.removeFromParent();}
+export function disposeCockpitHost(host){const s=host?.userData?.cockpitHostState;if(!s||s.disposed)return;s.disposed=true;s.visible=false;s.ticket++;s.pending=null;s.details?.dispose();s.liner.removeFromParent();s.liner.geometry.dispose();s.liner.material.dispose();for(const pack of s.packs.values()){pack.removeFromParent();pack.traverse(o=>{if(!o.isMesh)return;o.geometry?.dispose?.();for(const m of Array.isArray(o.material)?o.material:[o.material]){m?.map?.dispose?.();m?.dispose?.();}});}s.packs.clear();s.paintedPack=null;for(const material of s.ownedMaterials)material.dispose();s.ownedMaterials.clear();for(const instance of s.instances.values())host.remove(instance);s.instances.clear();host.visible=false;host.removeFromParent();}

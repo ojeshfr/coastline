@@ -3,7 +3,7 @@ const KEY = { ArrowLeft:"left", KeyA:"left", ArrowRight:"right", KeyD:"right",
   ArrowUp:"gas", KeyW:"gas", ArrowDown:"brake", KeyS:"brake", Space:"brake" };
 const FALLBACK = { ArrowLeft:"ArrowLeft", ArrowRight:"ArrowRight", ArrowUp:"ArrowUp",
   ArrowDown:"ArrowDown", " ":"Space", Spacebar:"Space", Enter:"Enter",
-  a:"KeyA", d:"KeyD", w:"KeyW", s:"KeyS" };
+  a:"KeyA", d:"KeyD", w:"KeyW", s:"KeyS", j:"KeyJ", l:"KeyL" };
 const NAMES = ["left","right","gas","brake","handbrake"];
 const clamp = (v,lo,hi) => Math.max(lo, Math.min(hi,v));
 const RAD = Math.PI/180;
@@ -19,7 +19,7 @@ export class Controls {
     this.tiltEnabled = false;
     this._cal = null; this._angle = null; this._roll = 0; this._tiltAt = -Infinity;
     this.shift = 0;
-    this.padIndex = null;
+    this.padIndex = null; this.resetCameraInput();
     this.padReady = false;
     this.bumpers = 0;
     this._keys = new Map(); this._pointers = new Map(); this._pulses = new Map();
@@ -36,6 +36,11 @@ export class Controls {
           e.metaKey || e.ctrlKey || e.altKey || !this._inside(e.target)) return;
       const el = e.target?.closest?.("input,select,textarea,[contenteditable]:not([contenteditable=false]),button,a[href],[role=button]");
       const code = keyCode(e);
+      if (!el && (code === "KeyJ" || code === "KeyL")) {
+        if (!e.repeat) this._keys.set(code,code === "KeyJ" ? "lookLeft" : "lookRight");
+        e.preventDefault();
+        return;
+      }
       if (!el && (code === "KeyQ" || code === "KeyE")) {
         e.preventDefault();
         if (!e.repeat) this.queueShift(code === "KeyE" ? 1 : -1);
@@ -92,7 +97,7 @@ export class Controls {
     on(this.win,"pointercancel",release,{capture:true,passive:false});
     on(this.win,"gamepaddisconnected",event=>{
       if(event.gamepad.index === this.padIndex){
-        this.padIndex = null; this.padReady = false; this.shift = 0;
+        this.padIndex = null; this.padReady = false; this.shift = 0; this.resetCameraInput();
       }
     });
     on(this.win,"blur",()=>this.clear());
@@ -125,18 +130,37 @@ export class Controls {
     this.shift = 0;
     return direction;
   }
+  resetCameraInput(){
+    this.padGlance=0;this.padView=null;this.cycleView=false;
+  }
+  takeViewChange(){
+    const cycle=this.cycleView;
+    this.cycleView=false;
+    return cycle;
+  }
+  glance(){
+    if(!this.active||this.doc.hidden||this._disposed)return 0;
+    const left=this._down("lookLeft"),right=this._down("lookRight");
+    return left||right?Number(right)-Number(left):this.padGlance;
+  }
   readPad() {
     let pad;
     try {
       pad = Array.from(this.win.navigator.getGamepads?.() ?? []).find(item => item?.connected && item.mapping === "standard");
-    } catch { return null; }
+    } catch { this.resetCameraInput(); return null; }
     const index = pad?.index ?? null;
     if (this.padIndex !== index) {
-      this.padIndex = index;
+      this.padIndex = index; this.resetCameraInput();
       this.padReady = false;
       this.bumpers = 0;
     }
     if (!pad) return null;
+    const view=!!pad.buttons[3]?.pressed;
+    if(view&&this.padView===false)this.cycleView=true;
+    this.padView=view;
+    const look=clamp(Number(pad.axes[2])||0,-1,1);
+    const magnitude=Math.max(0,(Math.abs(look)-.18)/.82);
+    this.padGlance=Math.sign(look)*magnitude*(.45+.55*magnitude);
     const axis = clamp(Number(pad.axes[0]) || 0, -1, 1);
     const pedal = i => clamp((Number(pad.buttons[i]?.value) - .05) / .95 || 0, 0, 1);
     const gas = pedal(7), brake = pedal(6), handbrake=!!pad.buttons[0]?.pressed;
@@ -169,7 +193,7 @@ export class Controls {
   }
   recenterTilt() { this._cal=null; this._angle=null; this._roll=0; this._tiltAt=-Infinity; }
   clear() {
-    this.handTap=false;
+    this.handTap=false;this.resetCameraInput();
     this.shift = 0; this.padReady = false; this.bumpers = 0;
     this._keys.clear();
     const captured=[...this._pointers]; this._pointers.clear();

@@ -340,12 +340,12 @@ export class CanvasWorld {
     for(let a of [.56,Math.PI-.56,Math.PI/2])path(g,[[Math.cos(a-.08)*wr*.86,Math.sin(a-.08)*wr*.86],[Math.cos(a+.08)*wr*.86,Math.sin(a+.08)*wr*.86],[0,wr*.22],[-wr*.15,-wr*.07]],'#414a48');
     ellipse(g,0,0,wr*.36,wr*.30,'#222b2d');ellipse(g,0,-wr*.02,wr*.09,wr*.09,'#9db5ac');g.restore();
   }
-  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on',transmission=null,chaseStyle,driftAware=true,dt=1/60,first=false,weather=null,headlightMode='auto',playerBrake=false}={}){
+  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on',transmission=null,chaseStyle,driftAware=true,glance=0,dt=1/60,first=false,weather=null,headlightMode='auto',playerBrake=false}={}){
     if(!sim||!Number.isFinite(sim.z)||!Number.isFinite(sim.x))return;
     const g=this.ctx,w=this.w,h=this.h,cockpit=cameraMode==='cockpit';
     const heading=Number.isFinite(sim.heading)?sim.heading:Math.atan(roadSlope(sim.z)),spec=CARS[selected]||CARS.gt,aspect=clamp(w/h,.32,4),view=this.viewCamera;
     if(view.aspect!==aspect){view.aspect=aspect;view.updateProjectionMatrix();}
-    if(!this.viewRig.update(view,sim,{mode:cockpit?'cockpit':'chase',chaseStyle,driftAware,dt,first,reducedMotion:reducedMotion||cinematicMode==='off',aspect,carHeight:spec.h,carWidth:spec.w,carLength:spec.l}))return;
+    if(!this.viewRig.update(view,sim,{mode:cockpit?'cockpit':'chase',chaseStyle,driftAware,glance,dt,first,reducedMotion:reducedMotion||cinematicMode==='off',aspect,carHeight:spec.h,carWidth:spec.w,carLength:spec.l}))return;
     this.camX=view.position.x;this.camY=view.position.y;this.camZ=view.position.z;
     // Use the shared rig's actual position, lens and direction. Deliberately
     // omit procedural camera roll here: compatibility sprites and the simple

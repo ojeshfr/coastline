@@ -56,7 +56,7 @@
         <nav class="tools" aria-label="Drive controls">
           <div id="fpsBadge" class="fps-badge" aria-label="Live rendering frame rate"><output id="hudFps" aria-label="Frames per second" aria-live="off">–</output><span>FPS</span></div>
           <button id="garageBtn" type="button" aria-label="Garage" title="Garage" aria-controls="garage"><svg><use href="#i-garage"/></svg><span>Garage</span></button>
-          <button id="cameraBtn" type="button" aria-label="Switch camera" aria-keyshortcuts="V" title="Switch camera (V)"><svg><use href="#i-camera"/></svg><span>Camera</span></button>
+          <button id="cameraBtn" type="button" aria-label="Switch camera" aria-keyshortcuts="V" title="Switch camera (V) · Look left / right (J / L)"><svg><use href="#i-camera"/></svg><span>Camera</span></button>
           <button id="pauseBtn" type="button" aria-label="Pause drive" title="Pause drive" aria-controls="pause"><svg><use href="#i-pause"/></svg><span>Pause</span></button>
         </nav>
       </header>
@@ -155,8 +155,8 @@
             <label><span class="setting-copy">Resolution<small>Fits the display without stretching.</small></span><select id="resolutionSelect"><option value="auto" selected>Adaptive</option><option value="1080">1080p · FHD</option><option value="720">720p · HD</option></select></label>
             <label><span class="setting-copy">FPS counter<small>Show measured drive framerate.</small></span><select id="fpsCounterSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
             <label><span class="setting-copy">Performance inspector<small>Local drive metrics; nothing sent.</small></span><select id="performanceInspectorSelect"><option value="off" selected>Off</option><option value="on">On</option></select></label>
-            <label><span class="setting-copy">Follow camera<small>Close on wide screens; portrait keeps car in view.</small></span><select id="chaseStyleSelect"><option value="close" selected>Close</option><option value="wide">Wide</option></select></label>
-            <label><span class="setting-copy">Drift camera<small>Gently follows the direction of travel.</small></span><select id="driftCameraSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
+            <label><span class="setting-copy">Follow camera<small>V or gamepad Y changes view. Hold J / L or move the right stick to look around.</small></span><select id="chaseStyleSelect"><option value="close" selected>Close</option><option value="wide">Wide</option></select></label>
+            <label><span class="setting-copy">Drift camera<small>Keep the road ahead in view while the rear slides out.</small></span><select id="driftCameraSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
             <label><span class="setting-copy">HUD<small>Adaptive uses the in-car gauges.</small></span><select id="hudSelect"><option value="adaptive" selected>Adaptive</option><option value="full">Full</option><option value="minimal">Minimal</option><option value="immersive">Immersive</option></select></label>
             <label><span class="setting-copy">Color grade<small>Applies to High graphics in desktop chase view with cinematic effects on.</small></span><select id="colorGradeSelect"><option value="coastal" selected>Coastal</option><option value="neutral">Neutral</option></select></label>
             <label><span class="setting-copy">Cinematic effects<small>Speed cues and High desktop motion blur.</small></span><select id="cinematicSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
