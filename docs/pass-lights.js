@@ -1,0 +1,114 @@
+import * as T from './vendor/three.module.js';
+import {roadX,roadY} from './road.js';
+import {ground} from './offroad-surface.js';
+
+// The illuminated approach stops before the rock gallery. Shells are
+// batched by material. The nearest fitting also lights moving objects.
+const START=-14, STEP=44, COUNT=13;
+const site=i=>START-i*STEP;
+export const roadPoolsGLSL=`
+  float lampZ=-14.-44.*clamp(floor((-wetZ-14.)/44.+.5),0.,12.);
+  float nightPool=1.-smoothstep(-.15,.04,uRoadSunDir.y);
+  if(uPassLamps>.5&&nightPool>.001&&abs(wetZ-lampZ)<21.){
+    float xSite=25.*sin(lampZ/158.)+10.*sin(lampZ/73.)+65.*sin(lampZ/530.)+6.52;
+    vec2 delta=vWetWorld.xz-vec2(xSite,lampZ);
+    float r2=dot(delta*vec2(.121,.088),delta*vec2(.121,.088));
+    float beam=exp(-1.76*r2)*(1.-smoothstep(2.,3.35,r2));
+    vec3 amber=vec3(1.,.535,.197);
+    outgoingLight+=diffuseColor.rgb*amber*nightPool*beam*1.32;
+    vec3 eye=normalize(cameraPosition-vWetWorld);
+    vec3 reflected=reflect(-eye,normalize(vec3(0.,1.,-(.03125*sin(wetZ/240.)+.0125*sin(wetZ/160.)))));
+    vec3 L=normalize(vec3(-delta.x,6.3,-delta.y));
+    float glint=pow(max(0.,dot(reflected,L)),53.);
+    outgoingLight+=amber*glint*(.04+.37*wetFilm+.25*snowSlushWet)*nightPool*beam;
+  }
+  // Raised road studs along the double line. Fade before they alias.
+  float studGap=abs(mod(wetZ+4.,8.)-4.);
+  vec2 studOffset=vec2(wetOffset,studGap);
+  float footprint=max(fwidth(wetOffset),fwidth(wetZ));
+  float stud=(1.-smoothstep(.039,.069+footprint*.6,length(studOffset)))*(1.-smoothstep(.09,.55,footprint));
+  outgoingLight=mix(outgoingLight,vec3(1.,.62,.095)*(1.1+nightPool),stud);
+`;
+
+export class PassLights {
+  constructor(scene){
+    const group=this.group=new T.Group();
+    group.name='Alpine approach';
+    const positions=[],colors=[],halos=[];
+    const push=(geo,x,y,z,tint,angle=0)=>{
+      geo.rotateZ(angle);geo.translate(x,y,z);
+      const p=geo.attributes.position,idx=geo.index;
+      const col=new T.Color(tint);
+      for(let j=0;j<(idx?.count||p.count);j++){
+        const k=idx?idx.getX(j):j;
+        positions.push(p.getX(k),p.getY(k),p.getZ(k));colors.push(col.r,col.g,col.b);
+      }
+      geo.dispose();
+    };
+    const taper=(x,y,z,a,b,h,c,angle)=>push(new T.CylinderGeometry(a,b,h,10),x,y,z,c,angle);
+    const box=(x,y,z,w,h,d,c)=>push(new T.BoxGeometry(w,h,d),x,y,z,c);
+    const steel=0x647181,dark=0x323a46;
+    for(let i=0;i<COUNT;i++){
+      const z=site(i),x=roadX(z)+8.86,y=roadY(z);
+      const base=Math.min(y+.15,ground(8.86,z,true));
+      taper(x,(base+y+5.35)*.5,z,.058,.105,y+5.35-base,steel);
+      taper(x,base+.18,z,.154,.18,.46,dark);
+      taper(x,base+.48,z,.102,.15,.15,steel);
+      for(const v of [.82,1.05,4.78,5.31])taper(x,y+v,z,.11,.11,.067,v>2?dark:0xe8bc5e);
+      const arm=(a,b,r,c)=>{
+        const dx=b[0]-a[0],dy=b[1]-a[1];
+        taper(x+(a[0]+b[0])*.5,y+(a[1]+b[1])*.5,z,r,r,Math.hypot(dx,dy)+.03,c,Math.atan2(-dx,dy));
+      };
+      const path=[[0,5.34],[-.06,5.78],[-.23,6.08],[-.50,6.31],[-.92,6.43],[-2.32,6.43]];
+      for(let n=1;n<path.length;n++)arm(path[n-1],path[n],.052,steel);
+      arm([0,4.8],[-1.48,6.42],.027,dark);
+      box(x-2.34,y+6.38,z,1.10,.14,.42,dark);
+      box(x-2.34,y+6.47,z,.93,.054,.35,steel);
+      box(x-2.34,y+6.29,z,1.02,.064,.36,0xf3e0b2);
+      halos.push(x-2.34,y+6.255,z);
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.computeVertexNormals();
+    const casing=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,metalness:.34,roughness:.52}));
+    group.add(casing);
+    const glow=new T.InstancedBufferGeometry(),quad=new T.PlaneGeometry();
+    glow.setIndex(quad.index);glow.setAttribute('position',quad.attributes.position);
+    glow.setAttribute('origin',new T.InstancedBufferAttribute(new Float32Array(halos),3));
+    glow.instanceCount=COUNT;
+    this.night={value:0};
+    const lamps=new T.Mesh(glow,new T.ShaderMaterial({
+      uniforms:{power:this.night},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+      vertexShader:`attribute vec3 origin; varying vec2 p; varying float weight;
+        void main(){
+          vec4 eye=modelViewMatrix*vec4(origin,1.);
+          weight=(1.-smoothstep(135.,320.,-eye.z))*smoothstep(1.,4.,-eye.z);
+          p=position.xy*6.4;eye.xy+=p;eye.z+=.37;
+          gl_Position=projectionMatrix*eye;
+        }`,
+      fragmentShader:`uniform float power; varying vec2 p; varying float weight;
+        void main(){
+          float r=length(p);
+          float lens=exp(-dot(p*vec2(2.75,13.),p*vec2(2.5,10.)));
+          float air=exp(-r*1.65)*.20+exp(-r*5.)*.59;
+          float flare=exp(-abs(p.y)*44.-abs(p.x)*1.75)*.24;
+          vec3 light=vec3(1.,.55,.21)*(air+flare)+vec3(4.,2.76,1.59)*lens;
+          gl_FragColor=vec4(light*weight*power,1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    }));
+    lamps.frustumCulled=false;group.add(lamps);
+    this.bounce=new T.PointLight(0xffbf7e,0,16,2);
+    group.add(this.bounce);
+    scene.add(group);
+  }
+  present(z,state,high){
+    // Keep the light count stable when entering or leaving the approach.
+    this.group.visible=high;
+    this.night.value=state.night;
+    const i=Math.round((START-z)/STEP),p=site(i);
+    this.bounce.position.set(roadX(p)+6.52,roadY(p)+6.15,p);
+    this.bounce.intensity=i<0||i>=COUNT?0:94*state.night*(1-T.MathUtils.smoothstep(Math.abs(z-p),9,21.8));
+  }
+}

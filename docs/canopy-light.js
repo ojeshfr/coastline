@@ -17,5 +17,8 @@ export function setCanopyLight(color,sun,hemi,base,high){
  const l=.2126*r+.7152*g+.0722*b;
  // Preserve some neutral prelit photograph shading rather than recoloring
  // leaves super-saturated under an extreme sunset or blue night sky.
- return color.setRGB(bound(.87*r+.13*l,.035,1.16),bound(.87*g+.13*l,.035,1.16),bound(.87*b+.13*l,.035,1.16));
+ const daytime=bound((sun.intensity-.95)/1.55,0,1);
+ return color.setRGB(bound((.87*r+.13*l)*(1-.046*daytime),.035,1.16),
+  bound((.87*g+.13*l)*(1+.041*daytime),.035,1.16),
+  bound((.87*b+.13*l)*(1-.056*daytime),.035,1.16));
 }

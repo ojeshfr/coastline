@@ -98,12 +98,9 @@ export class CameraRig {
     const close=cut||motion===0?this._chaseStyle.snap(targetClose):this._chaseStyle.step(targetClose,9,dt);
 
 
-    // The road has metre-scale lane paint and the simulation advances in m/s.
-    // Do not fake extra optical flow by zooming at ordinary road speeds: keep
-    // the lens virtually steady through 50–100 km/h, then gently open the view
-    // for faster driving. At 50 km/h the camera travels 13.89 m/s; at 100 it
-    // travels 27.78 m/s. Expansion begins only above 50 and saturates at 300.
-    const expansion=smoothstep(50/3.6,300/3.6,speed);
+    // A wider chase lens builds through the power band. Keep the cockpit
+    // lens steady at ordinary speeds so instruments remain easy to read.
+    const expansion=cockpit?smoothstep(50/3.6,300/3.6,speed):smoothstep(36/3.6,215/3.6,speed);
     const travel=cap(speed/50,0,1),velocity=cap(speed/12,0,1);
     const push=cap(this._accel/7,0,1),brake=cap(-this._accel/11,0,1);
     const turn=cap(.53*steer-.47*this._rate/.85,-1,1)*velocity;
@@ -112,8 +109,10 @@ export class CameraRig {
     // during drift, while the body remains the main framing target. Bias is zero
     // at rest, in cockpit, without velocity data, or with reduced motion/off.
     const slip=Number.isFinite(sim.velocityHeading)?angle(sim.velocityHeading-heading):0;
-    const driftAllowed=!cockpit&&options.driftAware!==false&&motion>0&&(sim.driftActive===true||sim.drifting===true);
-    const driftTarget=driftAllowed?cap(slip*.38,-mix(.19,.135,close),mix(.19,.135,close))*smoothstep(.105,.58,Math.abs(slip))*smoothstep(4,13,speed)*motion*(1-.55*portrait-.12*narrow):0;
+    const driftAllowed=!cockpit&&options.driftAware!==false&&motion>0&&
+      (sim.driftActive===true||(sim.freeRoam&&!sim.reversing&&Math.abs(finite(sim.slipAngle))>.001));
+    const slide=driftAllowed?smoothstep(.05,.24,Math.abs(slip))*smoothstep(4,13,speed)*motion*(1-.55*portrait-.12*narrow):0;
+    const driftTarget=cap(slip*.84,-mix(.38,.34,close),mix(.38,.34,close))*slide;
     const driftBias=cut||cockpit||motion===0?this._drift.snap(driftTarget):this._drift.step(driftTarget,6.8,dt);
     const yawTarget=heading+driftBias;
     let yaw=heading;
@@ -133,15 +132,15 @@ export class CameraRig {
     const wideRange=7.05+.62*portrait+Math.max(0,carHeight-1.25)*.30+
       motion*(.62*expansion+.17*push-.12*brake+1.4*narrow);
     const closeRange=4.90+shapeAdjust+Math.max(0,carHeight-1.27)*.20+motion*(.34*expansion+.085*push-.05*brake);
-    const rangeTarget=cockpit?0:mix(wideRange,closeRange,close);
+    const rangeTarget=cockpit?0:mix(wideRange,closeRange+.40,close)+.70*slide;
     const wideHeight=2.63+.44*carHeight+motion*(-.43-.055*expansion-.063*push+.047*brake);
     const closeHeight=1.66+.28*(carHeight-1.27)+motion*(-.025*expansion-.036*push+.03*brake);
-    const heightTarget=cockpit?Math.max(1.08,carHeight*.83)+motion*(-.014*push+.014*brake):mix(wideHeight,closeHeight,close);
+    const heightTarget=cockpit?Math.max(1.08,carHeight*.83)+motion*(-.014*push+.014*brake):mix(wideHeight,closeHeight+.19,close)+.18*slide;
     // Keep the same moderate base lens in both chase views, and limit the extra
     // high-speed opening in close mode so its composition remains distinct.
     const baseFov=cockpit?62+10*portrait:55.8+10.2*portrait;
     const fovTarget=baseFov+motion*(cockpit?expansion*(1.9-.6*portrait)+.24*push-.18*brake:
-      expansion*mix(8.2-2.6*portrait,5.4,close)+mix(.78,.52,close)*push-mix(.40,.29,close)*brake+3.5*narrow);
+      expansion*mix(11.2-3.0*portrait,9.2,close)+mix(1.65,1.35,close)*push-.74*brake+3.5*narrow);
     const rollTarget=motion*(-turn*(cockpit?.34:1.25)*DEG);
     const pitchTarget=motion*(cockpit?(.009*push-.008*brake):(.065*push-.048*brake));
     const snap=cut||motion===0;

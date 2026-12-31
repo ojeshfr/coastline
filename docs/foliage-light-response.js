@@ -15,7 +15,8 @@ export function createLeafResponse(){
   uCoastLeafTransmission:{value:new T.Color(0,0,0)},
   uCoastValleyHaze:{value:new T.Vector4(0,0,0,0)},
   uCoastValleyHorizon:{value:new T.Color(.62,.72,.76)},
-  uCoastValleySun:{value:new T.Color(1,.95,.84)}
+  uCoastValleySun:{value:new T.Color(1,.95,.84)},
+  uCoastLeafSnow:{value:0}
  };
 }
 export function updateLeafResponse(u,sun,hemi,phase,direction,valley=null){
@@ -96,7 +97,7 @@ export function installLeafResponse(material,u){
  material.customProgramCacheKey=()=> 'coast-orthoview-leaf-response-v3-rooted-wind';
  material.onBeforeCompile=s=>{
   Object.assign(s.uniforms,u);
-  s.vertexShader='uniform vec3 uCoastLeafSunDirection; uniform vec4 uCoastLeafWind; varying float vCoastLeafBack; varying vec3 vCoastValleyWorld;\n'+s.vertexShader;
+  s.vertexShader='uniform vec3 uCoastLeafSunDirection; uniform vec4 uCoastLeafWind; varying float vCoastLeafBack,vCoastLeafY; varying vec3 vCoastValleyWorld;\n'+s.vertexShader;
   s.vertexShader=s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
    #ifdef USE_INSTANCING
     // The three local y=0..1 crossed cards share the same instance anchor and
@@ -123,6 +124,7 @@ export function installLeafResponse(material,u){
     coastValleyLocal=instanceMatrix*coastValleyLocal;
    #endif
    vCoastValleyWorld=(modelMatrix*coastValleyLocal).xyz;
+   vCoastLeafY=clamp(position.y,0.,1.);
    vec3 coastEye=-mvPosition.xyz;
    coastEye*=inversesqrt(max(dot(coastEye,coastEye),.000001));
    vec3 coastSunView=mat3(viewMatrix)*uCoastLeafSunDirection;
@@ -134,7 +136,7 @@ export function installLeafResponse(material,u){
     if(instanceColor.r<0.)gl_Position=vec4(2.,2.,2.,1.);
    #endif
   `);
-  s.fragmentShader='uniform vec3 uCoastLeafBounce,uCoastLeafTransmission,uCoastValleyHorizon,uCoastValleySun,uCoastLeafSunDirection; uniform vec4 uCoastValleyHaze; varying float vCoastLeafBack; varying vec3 vCoastValleyWorld;\n'+s.fragmentShader;
+  s.fragmentShader='uniform vec3 uCoastLeafBounce,uCoastLeafTransmission,uCoastValleyHorizon,uCoastValleySun,uCoastLeafSunDirection; uniform vec4 uCoastValleyHaze; uniform float uCoastLeafSnow; varying float vCoastLeafBack,vCoastLeafY; varying vec3 vCoastValleyWorld;\n'+s.fragmentShader;
   s.fragmentShader=s.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
    #ifdef USE_MAP
     // The original sampledDiffuseColor is from the existing map_fragment.
@@ -148,6 +150,16 @@ export function installLeafResponse(material,u){
     float coastLeafEdge=.40+.60*smoothstep(.43,.82,sampledDiffuseColor.a);
     diffuseColor.rgb*=vec3(1.0)+coastLeafMask*coastLeafShade*coastLeafEdge*
         (uCoastLeafBounce+vCoastLeafBack*uCoastLeafTransmission);
+    if(uCoastLeafSnow>.001){
+     float snL=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(snL)*vec3(.86,.89,.92),uCoastLeafSnow*.76);
+     float snNeedle=smoothstep(.014,.065,snL);
+     float snBough=.5+.5*sin(vCoastValleyWorld.x*1.35+vCoastValleyWorld.y*2.1+vCoastValleyWorld.z*1.05);
+     float snClump=.5+.5*cos(vCoastValleyWorld.x*.47-vCoastValleyWorld.z*.63+vCoastValleyWorld.y*.9);
+     float snCanopy=smoothstep(.16,.72,vCoastLeafY)*(.55+.45*snClump);
+     float snCap=clamp((snCanopy*.82+smoothstep(.52,.92,vCoastLeafY)*.35)*snNeedle*(.58+.42*snBough)*smoothstep(.43,.78,sampledDiffuseColor.a)*uCoastLeafSnow,0.,.86);
+     diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.56,.59,.64),vec3(.68,.71,.75),snBough),snCap);
+    }
    #endif
   `);
   s.fragmentShader=s.fragmentShader.replace('#include <tonemapping_fragment>',`

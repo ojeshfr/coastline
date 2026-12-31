@@ -55,11 +55,11 @@ export class CanvasWorld {
     const sun=Math.sin((phase-.25)*Math.PI*2), day=clamp((sun+.14)/.38,0,1), warm=clamp(1-Math.abs(sun)/.5,0,1)*day;
     this.day=day;this.warm=warm;this.sunY=sun;this.palette={};this.skyH=RGB([33,51,71],RGB([211,232,239],[248,199,154],warm*.88),day);
     this.top=RGB([9,20,42],RGB([74,140,184],[87,113,153],warm*.73),day);
-    this.fogScale=1;this.rain=0;this.roadNight=0;
+    this.fogScale=1;this.rain=0;this.snow=0;this.roadNight=0;
     if(weather?.colors?.horizon?.length===3&&weather?.colors?.zenith?.length===3){
       this.skyH=linearToRGB(weather.colors.horizon);this.top=linearToRGB(weather.colors.zenith);
-      this.day=clamp(weather.day*(1-.24*weather.mist-.12*weather.rain),0,1);this.warm=clamp(weather.warm,0,1);
-      this.sunY=weather.sunDir?.[1]??sun;this.fogScale=1+1.5*clamp(weather.mist,0,1);this.rain=clamp(weather.rain,0,1);this.roadNight=clamp(Number.isFinite(weather.roadRetroStrength)?weather.roadRetroStrength:0,0,1);
+      this.day=clamp(weather.day*(1-.24*weather.mist-.12*weather.rain-.08*clamp(weather.snow||0,0,1)),0,1);this.warm=clamp(weather.warm,0,1);
+      this.sunY=weather.sunDir?.[1]??sun;this.fogScale=1+1.5*clamp(weather.mist,0,1);this.rain=clamp(weather.rain,0,1);this.snow=clamp(weather.snow||0,0,1);this.roadNight=clamp(Number.isFinite(weather.roadRetroStrength)?weather.roadRetroStrength:0,0,1);
     }
     this.fogColor=this.skyH;this.fogCache=new Map();
   }
@@ -165,31 +165,38 @@ export class CanvasWorld {
     quad(g,loA,f(coastA,0),n(coastB,0),loB,this.tint('#978e76',dep,v));
     if(near){const sa=this.shore(zt,coastA-1.1,.64),sb=this.shore(zn,coastB-1.1,.64),ta=this.shore(zt,coastA-.2,.89),tb=this.shore(zn,coastB-.2,.89);quad(g,loA,sa,sb,loB,this.tint('#6a6b62',dep,v*.9));
       quad(g,sa,ta,tb,sb,this.tint('#b1a189',dep,v));}
-    quad(g,f(coastA,0),f(-8.0,0),n(-8.0,0),n(coastB,0),this.tint('#82916b',dep,v));
-    fill(-9.25,0,-7.5,0,this.tint('#b4af90',dep,v));
+    const snow=this.snow>0.05;
+    quad(g,f(coastA,0),f(-8.0,0),n(-8.0,0),n(coastB,0),this.tint(snow?'#b5c6d6':'#82916b',dep,v));
+    fill(-9.25,0,-7.5,0,this.tint(snow?'#c8d6e3':'#b4af90',dep,v));
     // Earth above and beside the road. Layered sandstone bluff catches the light.
-    quad(g,f(7.5,0),f(clA,0),n(clB,0),n(7.5,0),this.tint('#7f8761',dep,v));
+    quad(g,f(7.5,0),f(clA,0),n(clB,0),n(7.5,0),this.tint(snow?'#b9c9d8':'#7f8761',dep,v));
     const topA=f(clA+2.9,hA),topB=n(clB+2.9,hB);
     const footA=f(clA,.02),footB=n(clB,.02);
     const farTopA=f(clA+35,hA+9),farTopB=n(clB+35,hB+9);
-    quad(g,topA,farTopA,farTopB,topB,this.tint('#65794e',dep,v));
-    quad(g,footA,topA,topB,footB,this.tint('#8a7960',dep,v+Math.sin(zt*.49)*.10));
+    quad(g,topA,farTopA,farTopB,topB,this.tint(snow?'#bacad8':'#65794e',dep,v));
+    quad(g,footA,topA,topB,footB,this.tint(snow?'#6e7884':'#8a7960',dep,v+Math.sin(zt*.49)*.10));
     if(dep<300){
-      const strata=[0,.19,.35,.49,.66,.84,1],cols=['#786f5e','#91836c','#857861','#9b9076','#8b806a','#989075'];
+      const strata=[0,.19,.35,.49,.66,.84,1],cols=snow?['#5b6470','#6d7682','#646d79','#78828e','#69727e','#757f8b']:['#786f5e','#91836c','#857861','#9b9076','#8b806a','#989075'];
       for(let j=0;j<strata.length-1;j++){
         let l=strata[j],r=strata[j+1], x0=clA+2.9*l+Math.sin(zt*.058+j*1.7)*1.12,x1=clA+2.9*r+Math.sin(zt*.058+(j+1)*1.7)*1.12;
         let y0=clB+2.9*l+Math.sin(zn*.058+j*1.7)*1.12,y1=clB+2.9*r+Math.sin(zn*.058+(j+1)*1.7)*1.12;
         quad(g,f(x0,hA*l),f(x1,hA*r),n(y1,hB*r),n(y0,hB*l),this.tint(cols[j],dep,v+Math.sin(zt*.72+j*.49)*.05));
       }
     }
-    quad(g,f(clA+2.9,hA),f(clA+5,hA+1.2),n(clB+5,hB+1.2),n(clB+2.9,hB),this.tint('#76824e',dep,v));
-    fill(7.5,0,8.9,0,this.tint('#aaa486',dep,v));
+    quad(g,f(clA+2.9,hA),f(clA+5,hA+1.2),n(clB+5,hB+1.2),n(clB+2.9,hB),this.tint(snow?'#c6d4e2':'#76824e',dep,v));
+    fill(7.5,0,8.9,0,this.tint(snow?'#cad8e4':'#aaa486',dep,v));
     // The asphalt has a soft faint irregular grain, not harsh checkerboard bands.
     const bandZ=(zt+zn)*.5;
-    fill(-7.5,0,7.5,0,this.roadTint('#5f6564',dep,bandZ,this.roadLaneOffset,Math.sin(zt*.95)*.008+v*.16));
+    fill(-7.5,0,7.5,0,this.roadTint(snow?'#6a737a':'#5f6564',dep,bandZ,this.roadLaneOffset,Math.sin(zt*.95)*.008+v*.16));
+    if(snow){
+      fill(-7.5,.005,-6.42,.005,this.roadTint('#c7d5e2',dep,bandZ,-7.0,v*.18));
+      fill(6.42,.005,7.5,.005,this.roadTint('#c7d5e2',dep,bandZ,7.0,v*.18));
+      fill(-.34,.005,.34,.005,this.roadTint('#9aa8b6',dep,bandZ,0,v*.14));
+      if(dep<240)for(const tr of [-6.03,-4.47,-2.53,-.97,.97,2.53,4.47,6.03])fill(tr-.36,.007,tr+.36,.007,this.roadTint('#464e54',dep,bandZ,tr,v*.08));
+    }
     if(dep<180){
-      fill(-7.45,.006,-6.95,.006,this.roadTint('#777c78',dep,bandZ,-7.2,v*.25));
-      fill(6.95,.006,7.45,.006,this.roadTint('#777c78',dep,bandZ,7.2,v*.25));
+      fill(-7.45,.006,-6.95,.006,this.roadTint(snow?'#b5c4d2':'#777c78',dep,bandZ,-7.2,v*.25));
+      fill(6.95,.006,7.45,.006,this.roadTint(snow?'#b5c4d2':'#777c78',dep,bandZ,7.2,v*.25));
     }
     for(let off of [-7.03,7.03])fill(off-.06,.015,off+.06,.015,this.roadTint('#f1eee2',dep,bandZ,off,0,true));
     for(let off of [-.11,.11])fill(off-.047,.015,off+.047,.015,this.roadTint('#edcd73',dep,bandZ,off,0,true));
@@ -211,16 +218,18 @@ export class CanvasWorld {
   }
   tree(x,y,z,kind,big){
     const c=this.ctx,p=this.project(x,roadY(z)+y,z);if(p.d<1.6||p.x<-100||p.x>this.w+100||p.y>this.h+60)return;
-    const s=p.s,hi=big*s;if(hi<3)return;const wid=kind===0?hi*.26:hi*.59,light=this.tint('#4e683f',p.d),dark=this.tint('#304d38',p.d);
+    const s=p.s,hi=big*s;if(hi<3)return;const wid=kind===0?hi*.26:hi*.59,light=this.tint(this.snow>.1?'#485e54':'#4e683f',p.d),dark=this.tint(this.snow>.1?'#2e433c':'#304d38',p.d);
     ellipse(c,p.x+wid*.20,p.y,Math.max(1,wid*.68),Math.max(.8,hi*.045),'rgba(35,47,38,.19)');
     c.fillStyle=this.tint('#665744',p.d);c.fillRect(p.x-Math.max(.7,hi*.024),p.y-hi*.48,Math.max(1.1,hi*.048),hi*.48);
     if(kind===0){
       path(c,[[p.x,p.y-hi],[p.x-wid*.23,p.y-hi*.85],[p.x-wid*.50,p.y-hi*.42],[p.x-wid*.25,p.y-hi*.14],[p.x+wid*.3,p.y-hi*.17],[p.x+wid*.50,p.y-hi*.44],[p.x+wid*.24,p.y-hi*.84]],dark);
       path(c,[[p.x,p.y-hi],[p.x-wid*.24,p.y-hi*.46],[p.x-wid*.10,p.y-hi*.17],[p.x+wid*.09,p.y-hi*.25],[p.x+wid*.14,p.y-hi*.72]],light);
+      if(this.snow>.1)path(c,[[p.x,p.y-hi],[p.x-wid*.22,p.y-hi*.83],[p.x-.08*wid,p.y-hi*.74],[p.x+wid*.18,p.y-hi*.79],[p.x+wid*.22,p.y-hi*.85]],this.tint('#cddbe6',p.d));
     }else{
       for(let k=0;k<3;k++){
         let yy=p.y-hi*(.42+k*.185), ww=wid*(.9-k*.18);
         path(c,[[p.x,yy-hi*.39],[p.x-ww*.54,yy-hi*.08],[p.x-ww*.66,yy+hi*.085],[p.x+ww*.58,yy+hi*.06],[p.x+ww*.36,yy-hi*.07]],k===1?light:dark);
+        if(this.snow>.1)ellipse(c,p.x-ww*.06,yy-hi*.19,ww*.34,hi*.08,this.tint('#cddbe6',p.d));
       }
       ellipse(c,p.x-wid*.19,p.y-hi*.68,wid*.22,hi*.094,light);
     }
@@ -286,7 +295,7 @@ export class CanvasWorld {
     poly([[-.26+lean,-h*.91],[.26+lean,-h*.91],[.32+lean*.7,-h*.96],[-.28+lean*.7,-h*.96]],lit);
     poly([[-.48,-h*.56],[-.32,-h*.61],[.32,-h*.61],[.48,-h*.56],[.42,-h*.44],[-.42,-h*.44]],lit);
     poly([[-.43,-h*.40],[.43,-h*.40],[.46,-h*.23],[-.46,-h*.23]],paint);
-    const lamp=front?'#fff4d5':brake?'#ff4e39':'#d64634';if(ww>6){
+    const lamp=front?(isPlayer&&this.headlightMode==='off'?'#5e686b':'#fff4d5'):brake?'#ff4e39':'#d64634';if(ww>6){
       if(porsche&&front){ellipse(g,-.32,-h*.44,.098,h*.15,'#26343c');ellipse(g,.32,-h*.44,.098,h*.15,'#26343c');ellipse(g,-.32,-h*.44,.078,h*.12,lamp);ellipse(g,.32,-h*.44,.078,h*.12,lamp);}
       else if(porsche){r(-.422,-h*.378,.844,h*.043,lamp);r(-.415,-h*.355,.11,h*.07,lamp);r(.305,-h*.355,.11,h*.07,lamp);}
       else{let L=[[-.44,-h*.39],[-.17,-h*.39],[-.19,-h*.29],[-.43,-h*.27]],R=L.map(([x,y])=>[-x,y]);poly(L,lamp);poly(R,lamp);
@@ -331,7 +340,7 @@ export class CanvasWorld {
     for(let a of [.56,Math.PI-.56,Math.PI/2])path(g,[[Math.cos(a-.08)*wr*.86,Math.sin(a-.08)*wr*.86],[Math.cos(a+.08)*wr*.86,Math.sin(a+.08)*wr*.86],[0,wr*.22],[-wr*.15,-wr*.07]],'#414a48');
     ellipse(g,0,0,wr*.36,wr*.30,'#222b2d');ellipse(g,0,-wr*.02,wr*.09,wr*.09,'#9db5ac');g.restore();
   }
-  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on',transmission=null,chaseStyle,driftAware=true,dt=1/60,first=false,weather=null}={}){
+  render(sim,{trafficActors=[],phase=.58,cameraMode='chase',selected='gt',reducedMotion=false,cinematicMode='on',transmission=null,chaseStyle,driftAware=true,dt=1/60,first=false,weather=null,headlightMode='auto',playerBrake=false}={}){
     if(!sim||!Number.isFinite(sim.z)||!Number.isFinite(sim.x))return;
     const g=this.ctx,w=this.w,h=this.h,cockpit=cameraMode==='cockpit';
     const heading=Number.isFinite(sim.heading)?sim.heading:Math.atan(roadSlope(sim.z)),spec=CARS[selected]||CARS.gt,aspect=clamp(w/h,.32,4),view=this.viewCamera;
@@ -345,7 +354,7 @@ export class CanvasWorld {
     const yaw=Math.atan2(-this.viewDirection.x,-this.viewDirection.z),pitch=Math.asin(clamp(this.viewDirection.y,-1,1));this.cameraYaw=yaw;this.sin=Math.sin(yaw);this.cos=Math.cos(yaw);
     this.cosPitch=Math.cos(pitch);this.sinPitch=Math.sin(pitch);
     this.f=h/(2*Math.tan(view.fov*Math.PI/360));this.horizon=h*.5+this.f*Math.tan(pitch);
-    this.time=(globalThis.performance?.now?.()||Date.now())*.001;this.theme(Number.isFinite(phase)?phase:.58,weather);
+    this.time=(globalThis.performance?.now?.()||Date.now())*.001;this.theme(Number.isFinite(phase)?phase:.58,weather);this.headlightMode=headlightMode;if(headlightMode==='off')this.roadNight=0;else if(headlightMode==='on')this.roadNight=Math.max(.24,this.roadNight);
     this.roadLampDX=-Math.sin(heading);this.roadLampDZ=-Math.cos(heading);this.roadLampX=sim.x+this.roadLampDX*2;this.roadLampZ=sim.z+this.roadLampDZ*2;this.roadLaneOffset=clamp(sim.x-roadX(sim.z),-7.25,7.25);
     // Free roam can look back along the route; mirror the painter's ordering.
     const way=this.way=this.cos<0?-1:1;
@@ -359,7 +368,7 @@ export class CanvasWorld {
     // incorrectly paint over the bumper and tyres in close mode.
     if(!cockpit)props.push({z:sim.z+Math.cos(heading)*spec.l*.47+way*(Math.abs(Math.sin(heading))*spec.w*.5+.08),player:true});
     props.sort((a,b)=>(a.z-b.z)*way);
-    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,spec.color,false,true,Number.isFinite(sim.handbrake)&&sim.handbrake>.1,0,heading,sim.offroad&&Number.isFinite(sim.y)?sim.y:null);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir*way>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
+    const drawProp=p=>{if(p.player){this.car(sim.x,sim.z,selected,spec.color,false,true,playerBrake||(Number.isFinite(sim.handbrake)&&sim.handbrake>.1),0,heading,sim.offroad&&Number.isFinite(sim.y)?sim.y:null);return;}if(p.actor){const a=p.actor,type=a.model?.userData?.typeId||a.model?.userData?.type||'sedan';this.car(a.x,a.z,type,PAINTS[mod((a.i||0)*7+Math.floor((a.i||0)/3),PAINTS.length)],a.dir*way>0,false,a.brakeState,a.signalOn?a.signalSide:0);return;}this.prop(p.z,p.i);};
     // Terrain, lane paint and props are depth-ordered together. A nearer
     // sloped road band naturally obscures lower parts of a distant car or tree
     // beyond a crest instead of drawing the billboard through solid terrain.
@@ -374,6 +383,19 @@ export class CanvasWorld {
         const length=Math.min(24,h*.033)*(0.6+.6*hash(i+13));g.moveTo(x,y);g.lineTo(x-length*.2,y+length);
       }
       g.stroke();
+    }else if(this.snow>.025&&!reducedMotion){
+      const time=(sim.simSeconds||0)*.18;
+      const count=Math.floor(56*this.snow);
+      g.fillStyle='rgba(228,238,248,'+((.24+.28*this.day)*this.snow).toFixed(3)+')';
+      g.beginPath();
+      for(let i=0;i<count;i++){
+        const drift=Math.sin(time*2.2+i*1.7)*.015;
+        const x=mod(hash(i*13+5)-time*(.18+.10*hash(i+3))+drift,1)*w;
+        const y=mod(hash(i*19+31)+time*(.42+.28*hash(i+9)),1)*h;
+        const r=Math.max(1.2,Math.min(3.8,h*.0032*(.7+.8*hash(i+15))));
+        g.moveTo(x+r,y);g.arc(x,y,r,0,Math.PI*2);
+      }
+      g.fill();
     }
     if(cockpit)this.cockpit(sim,selected,transmission);
     // A restrained photographic vignette adds depth without concealing UI.

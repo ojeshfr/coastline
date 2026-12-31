@@ -84,6 +84,8 @@ void main(){
  sky=mix(sky,uTint*1.02,warmAz*.33);
  float storm=smoothstep(.45,.96,uCloud);
  vec3 body=mix(vec3(.011,.072,.084),vec3(.020,.058,.060),storm);
+ float openDay=smoothstep(.19,.52,uSolar.y)*(1.-storm)*(1.-uRain);
+ body=mix(body,vec3(.009,.104,.114),openDay*.70);
  body*=mix(.065,.75+.25*max(uSolar.y,0.),day);
  body*=.92+.12*a.a+.10*b.b;
  float crest=smoothstep(.60,.90,a.b)*smoothstep(.52,.82,b.b);
@@ -177,6 +179,8 @@ void main(){
  }
  float storm=smoothstep(.45,.96,uCloud);
  vec3 body=mix(vec3(.011,.072,.084),vec3(.020,.058,.060),storm);
+ float openDay=smoothstep(.19,.52,uSolar.y)*(1.-storm)*(1.-uRain);
+ body=mix(body,vec3(.009,.104,.114),openDay*.70);
  body*=mix(.065,.75+.25*max(uSolar.y,0.),day);
  body*=.92+.12*a.a+.10*b.b;
  float crest=smoothstep(.60,.90,a.b)*smoothstep(.52,.82,b.b);

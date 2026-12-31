@@ -2,7 +2,8 @@
    surface maps. No GIS tiles, runtime CDN hosts or external fetches.
    Metres, Y up, -Z ahead. See assets/environment/ATTRIBUTION.txt. */
 import {swardTag,createSwardUniforms,SWARD_FILES,SWARD_GLSL} from './sward-material.js';
-import { GroundCover, plantCover } from './groundcover.js';
+import {inTownSward,townHillsidePigment,townSlopeSward} from './town-hillside-pigment.js';
+import { GroundCover, plantCover, plantTownHillside } from './groundcover.js';
 import {FoliageViews} from './foliage-views.js';
 import {OliveHero,planOliveAnchor} from './olive-hero.js';
 import {HazelNear} from './hazel-near.js';
@@ -61,6 +62,8 @@ import { TownPhotorealProps, reorderTownPropIndices } from './town-photoreal-pro
 import { TownPeople } from './town-people.js';
 import {TownScanLamps,registerScanLampFallback} from './town-scan-lamps.js';
 import {ShoreBoulders} from './shore-boulder-model.js';
+import {ViaGritBin} from './via-grit-bin.js';
+import {BERM_SNOW_THRESHOLD,bermWeatherEase,createWinterBermMaterial,buildTileWinterBermGeometry} from './winter-berm.js';
 import {createInlandRockMaterial,inlandRockDesktop} from './inland-rock-material.js';
 import { LowLandDetail } from './low-land-detail.js';
 import * as THREE from './vendor/three.module.js';
@@ -246,15 +249,98 @@ function addRoadRetro(s,uniforms,world,uv){
  s.fragmentShader=s.fragmentShader.replace('#include <emissivemap_fragment>',
   '#include <emissivemap_fragment>\n #ifdef USE_MAP\n totalEmissiveRadiance+=roadRetroRadiance('+world+','+uv+',diffuseColor.rgb);\n #endif');
 }
+// Local winter road layer in world metres. Feather the ends across the
+// road using the same snow noise and wheel masks as the base materials.
+const roadSnowSectionGLSL=noise=>`
+// Thin ribbons of windblown snow between swept wheel paths. Keep the
+// packed stretch distinct and let rain wash this layer off first.
+float sweptSnow(float macroNoise,float mesoNoise,float track,float edge,float snow,float rain){
+ float depth=smoothstep(.20,.86,.65*macroNoise+.35*mesoNoise);
+ return (.41+.35*depth)*(1.-.84*track)*(1.-edge)
+       *smoothstep(.22,.83,snow)*(1.-smoothstep(.02,.18,rain));
+}
+float roadSnowSection(float z,float x,float macroNoise,float mesoNoise,float snow,float rain){
+ if(z<=-570.||z>=-180.)return 0.;
+ float distanceToEnd=min(z+570.,-180.-z);
+ float irregularEdge=1.+11.*macroNoise+6.*mesoNoise+5.*smoothstep(1.8,6.9,abs(x));
+ float taper=smoothstep(irregularEdge,irregularEdge+27.,distanceToEnd);
+ return taper*smoothstep(.12,.72,snow)*(1.-smoothstep(.02,.18,rain));
+}
+vec3 roadSnowSectionAlbedo(vec2 p,vec2 footprint,float meso,float track,
+                           out float grain,out float compaction){
+ vec2 patchScale=vec2(1.9,.46),grainScale=vec2(10.,6.);
+ vec2 patchPixels=footprint*patchScale,grainPixels=footprint*grainScale;
+ float patchFade=1.-smoothstep(.20,.80,max(patchPixels.x,patchPixels.y));
+ float grainFade=1.-smoothstep(.16,.68,max(grainPixels.x,grainPixels.y));
+ float crustNoise=.5;
+ grain=.5;
+ if(patchFade>0.)crustNoise=mix(.5,${noise}(p*patchScale+vec2(19.7,8.2)),patchFade);
+ if(grainFade>0.)grain=mix(.5,${noise}(p*grainScale+vec2(7.1,32.4)),grainFade);
+ float crust=smoothstep(.24,.76,.82*crustNoise+.18*meso);
+ compaction=track*(.28+.52*crust)+.18*crust;
+ vec3 powder=mix(vec3(.37,.40,.43),vec3(.59,.62,.65),1.-crust);
+ vec3 grit=mix(vec3(.155,.149,.140),vec3(.29,.285,.278),.60*grain+.40*meso);
+ return mix(powder,grit,compaction)*(.86+.28*grain);
+}
+`;
 function lowRoadMaterial(roadMap,uniforms){
  const mat=new THREE.MeshLambertMaterial({map:roadMap,color:roadMap?0xe4e4df:0x535657});
  mat.onBeforeCompile=s=>{
   s.vertexShader='varying vec3 vRetroWorld; varying vec2 vRetroUv;\n'+s.vertexShader;
   s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vRetroWorld=(modelMatrix*vec4(transformed,1.)).xyz;vRetroUv=uv;');
-  s.fragmentShader='varying vec3 vRetroWorld; varying vec2 vRetroUv;\n'+s.fragmentShader;
+  s.fragmentShader=`varying vec3 vRetroWorld; varying vec2 vRetroUv; uniform float uRoadSnow,uRoadRain;
+float lowRoadHash(vec2 p){p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
+float lowRoadNoise(vec2 p){
+ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(lowRoadHash(i),lowRoadHash(i+vec2(1.,0.)),f.x),mix(lowRoadHash(i+vec2(0.,1.)),lowRoadHash(i+1.),f.x),f.y);
+}
+${roadSnowSectionGLSL('lowRoadNoise')}
+`+s.fragmentShader;
+  s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+   if(uRoadSnow>.001){
+    vec3 snPaintBase=diffuseColor.rgb;
+    float snX=(vRetroUv.x-.5)*15.,snZ=vRetroWorld.z,snAbs=abs(snX);
+    float snMacro=lowRoadNoise(vec2(snX*.22,snZ*.028)+vec2(11.3,47.2));
+    float snMeso=lowRoadNoise(vec2(snX*.95,snZ*.16)+vec2(23.1,7.9));
+    float snLane=mod(snX+7.,3.5)-1.75;
+    float snWander=(snMacro-.5)*.22+(snMeso-.5)*.10;
+    float snWheel=abs(abs(snLane-snWander*.65)-.78);
+    float snClear=clamp(.62+.38*snMacro+.22*(snMeso-.5),0.,1.);
+    float snTrack=(1.-smoothstep(.18,.58+.12*snMeso,snWheel))*(1.-smoothstep(6.45,7.02,snAbs))*snClear;
+    float snPlowLine=6.32+.42*(snMacro-.5)+.24*(snMeso-.5);
+    float snPlowEdge=smoothstep(snPlowLine,snPlowLine+.85,snAbs);
+    float snMedPatch=smoothstep(.26,.78,.58*snMacro+.42*snMeso);
+    float snMed=(1.-smoothstep(.14,.68+.26*snMeso,snAbs))*(.22+.52*snMedPatch);
+    float snPatchGate=smoothstep(.28,.82,.62*snMacro+.38*snMeso);
+    float snCenterSlush=(1.-smoothstep(.16,.82+.22*snMeso,abs(snLane)))*(.14+.36*snPatchGate)*(1.-snTrack*.85);
+    float snDivSlush=(1.-smoothstep(.12,.56+.18*snMeso,abs(snAbs-3.5)))*(.12+.32*smoothstep(.34,.85,snMeso))*(1.-snTrack*.85);
+    float snThinDust=snPatchGate*snMeso*.16*(1.-snTrack*.90);
+    float snInterior=clamp(max(snMed,max(snCenterSlush,snDivSlush))+snThinDust,0.,.68)*(1.-snPlowEdge);
+    snInterior=max(snInterior,sweptSnow(snMacro,snMeso,snTrack,snPlowEdge,uRoadSnow,uRoadRain));
+    float snAccum=clamp(max(snPlowEdge*(.76+.20*snMeso),snInterior)*uRoadSnow,0.,.90);
+    float snMarkEdge=(1.-smoothstep(.065,.11,abs(snAbs-7.02)))*(1.-snPlowEdge*.55);
+    float snMarkCtr=(1.-smoothstep(.06,.10,abs(snAbs-.13)))*.85;
+    float snMarkDash=(1.-smoothstep(.057,.10,abs(snAbs-3.5)))*smoothstep(.735,.755,fract(vRetroUv.y*4.));
+    float snMark=clamp(max(snMarkEdge,max(snMarkCtr,snMarkDash)),0.,1.);
+    float snSnowMix=snAccum*mix(1.,.32,snMark);
+    diffuseColor.rgb*=1.-snTrack*(.45+.35*snMeso)*uRoadSnow*mix(.16,.04,snMark);
+    float snPack=smoothstep(.32,.78,snAccum);
+    vec3 slushCol=mix(vec3(.20,.195,.19),vec3(.31,.30,.295),snMeso)*(.88+.22*snMacro);
+    vec3 packCol=mix(vec3(.42,.45,.50),vec3(.55,.58,.63),.4*snMacro+.6*snMeso);
+    diffuseColor.rgb=mix(diffuseColor.rgb,mix(slushCol,packCol,snPack),snSnowMix);
+    float snSection=roadSnowSection(snZ,snX,snMacro,snMeso,uRoadSnow,uRoadRain);
+    vec2 sectionPoint=vec2(snX,snZ),sectionFootprint=fwidth(sectionPoint);
+    if(snSection>0.){
+     float grain,compaction;
+     vec3 sectionSnow=roadSnowSectionAlbedo(sectionPoint,sectionFootprint,snMeso,snTrack,grain,compaction);
+     float paint=max(snMark,1.-smoothstep(.065,.11,abs(snAbs-7.02)));
+     diffuseColor.rgb=mix(diffuseColor.rgb,sectionSnow,snSection*.96*(1.-.94*paint));
+     diffuseColor.rgb=mix(diffuseColor.rgb,snPaintBase,snSection*.65*paint);
+    }
+   }`);
   addRoadRetro(s,uniforms,'vRetroWorld','vRetroUv');
  };
- mat.customProgramCacheKey=()=>'coast-lambert-retro-1';return mat;
+ mat.customProgramCacheKey=()=>'coast-lambert-retro-4-swept';return mat;
 }
 // Desktop-only original wet asphalt. Existing photo/paint and measured
 // normal atlas remain unchanged; use GGX dielectric clear coat, no geometry
@@ -272,7 +358,7 @@ function wetRoadMaterial(roadMap,uniforms,retroUniforms,chipUniforms){
   s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vWetWorld=(modelMatrix*vec4(transformed,1.)).xyz; vWetUv=uv;');
   s.fragmentShader=`varying vec3 vWetWorld; varying vec2 vWetUv;
 uniform sampler2D uRoadChipMap;
-uniform float uRoadWetness,uRoadRain,uRoadMist,uRoadCloud,uRoadTime,uRoadChipMix;
+uniform float uPassLamps,uRoadWetness,uRoadRain,uRoadMist,uRoadCloud,uRoadTime,uRoadChipMix,uRoadSnow;
 uniform vec3 uRoadSkyHorizon,uRoadSkyZenith,uRoadSkySun,uRoadSunDir;
 ${WOOD_VALLEY_GLSL}
 float roadWetHash(vec2 p){p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
@@ -280,10 +366,12 @@ float roadWetNoise(vec2 p){
  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(roadWetHash(i),roadWetHash(i+vec2(1,0)),f.x),mix(roadWetHash(i+vec2(0,1)),roadWetHash(i+1.),f.x),f.y);
 }
+${roadSnowSectionGLSL('roadWetNoise')}
 float roadWetLine(float x,float pos,float width){return 1.-smoothstep(width*.5,width*.5+max(fwidth(x),.012),abs(x-pos));}
 ${roadLightStreakGLSL}
 `+s.fragmentShader;
   s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+ vec3 snPaintBase=diffuseColor.rgb;
  ${wetRoadMaskGLSL}
  float roadWood=coastWoodCorridor(wetZ);
  if(roadWood>.001){
@@ -295,15 +383,109 @@ ${roadLightStreakGLSL}
  ${dryRoadWearGLSL}
  ${roadDetailGLSL}
  ${roadStradaGLSL}
+ // Dry aggregate is cooler and darker than the adjacent dusty shoulder.
+ float drySun=smoothstep(.18,.54,uRoadSunDir.y)*(1.-smoothstep(.03,.35,uRoadWetness));
+ diffuseColor.rgb*=mix(vec3(1.),vec3(.79,.84,.90),drySun*(1.-wetPaint));
+ float snowTrackDark=0.,snowSlushWet=0.,snowPackMatte=0.;
+ float snowReliefHeight=0.,snowReliefMask=0.;
+ if(uRoadSnow>.001){
+  float snX=wetOffset,snZ=wetZ,snAbs=abs(snX);
+  float snMacro=roadWetNoise(vec2(snX*.22,snZ*.028)+vec2(11.3,47.2));
+  float snMeso=roadWetNoise(vec2(snX*.95,snZ*.16)+vec2(23.1,7.9));
+  float snNear=1.-smoothstep(45.,115.,length(cameraPosition-vWetWorld));
+  float snGrain=roadWetNoise(vec2(snX*3.4,snZ*1.45)+vec2(5.7,31.3));
+  float snLane=mod(snX+7.,3.5)-1.75;
+  float snWander=(snMacro-.5)*.22+(snMeso-.5)*.10;
+  float snWheel=abs(abs(snLane-snWander*.65)-.78);
+  float snClear=clamp(.62+.38*snMacro+.22*(snMeso-.5),0.,1.);
+  float snTrack=(1.-smoothstep(.18,.58+.12*snMeso,snWheel))*(1.-smoothstep(6.45,7.02,snAbs))*snClear;
+  float snPlowLine=6.32+.42*(snMacro-.5)+.24*(snMeso-.5);
+  float snPlowEdge=smoothstep(snPlowLine,snPlowLine+.85,snAbs);
+  float snMedPatch=smoothstep(.26,.78,.58*snMacro+.42*snMeso);
+  float snMed=(1.-smoothstep(.14,.68+.26*snMeso,snAbs))*(.22+.52*snMedPatch);
+  float snPatchGate=smoothstep(.28,.82,.62*snMacro+.38*snMeso);
+  float snCenterSlush=(1.-smoothstep(.16,.82+.22*snMeso,abs(snLane)))*(.14+.36*snPatchGate)*(1.-snTrack*.85);
+  float snDivSlush=(1.-smoothstep(.12,.56+.18*snMeso,abs(snAbs-3.5)))*(.12+.32*smoothstep(.34,.85,snMeso))*(1.-snTrack*.85);
+  float snThinDust=snPatchGate*snMeso*.16*(1.-snTrack*.90);
+  float snInterior=clamp(max(snMed,max(snCenterSlush,snDivSlush))+snThinDust,0.,.68)*(1.-snPlowEdge);
+  // Break up swept edges in world metres. Fade subpixel crystals before
+  // they can shimmer. Reuse the broad grain for exposed asphalt islands.
+  vec2 cell=vec2(snX*15.,snZ*8.);
+  vec2 pixel=fwidth(cell);
+  float clarity=1.-smoothstep(.19,.88,max(pixel.x,pixel.y));
+  float ice=mix(.5,roadWetNoise(cell+vec2(4.1,8.7)),clarity);
+  float clump=(snGrain-.5)*snNear+.52*(ice-.5);
+  float windRow=sweptSnow(snMacro,snMeso,snTrack,snPlowEdge,uRoadSnow,uRoadRain);
+  float patchy=windRow*(1.+clump*.91)*smoothstep(.03,.34,windRow+clump*.22);
+  // Granular washboard ridges, crossing plow scars and exposed asphalt.
+  vec2 granular=vec2(snX+snZ*.09,snZ);
+  float grit=roadWetNoise(granular*vec2(58.,43.));
+  float ridges=roadWetNoise(vec2(snX*19.+snWander*5.,snZ*1.8));
+  float plates=smoothstep(.22,.69,snMacro*.5+snMeso*.27+snGrain*.23);
+  float sand=(grit-.5)*(1.-smoothstep(.029,.095,max(fwidth(snX),fwidth(snZ))));
+  float piles=snNear*((ridges-.5)*.14+(ice-.5)*.41+sand*.38);
+  snInterior=clamp(max(snInterior,patchy)*(.19+.94*plates)+piles*(1.-snTrack*.72),0.,.93);
+  snInterior=mix(snInterior,smoothstep(.115,.83,snInterior)*.91,.54);
+  snowReliefHeight=snInterior*.014+sand*.002;
+  snowReliefMask=snNear*.66*uRoadSnow;
+  float snAccum=clamp(max(snPlowEdge*(.76+.20*snGrain*snNear+.10*(1.-snNear)),snInterior)*uRoadSnow,0.,.90);
+  float snMarkEdge=max(roadWetLine(snX,-7.02,.13),roadWetLine(snX,7.02,.13));
+  float snMarkCtr=max(roadWetLine(snX,-.13,.12),roadWetLine(snX,.13,.12));
+  float snMarkDash=smoothstep(.735,.755,fract(vWetUv.y*4.))*max(roadWetLine(snX,-3.5,.115),roadWetLine(snX,3.5,.115));
+  float snPaint=clamp(max(max(snMarkEdge*(1.-snPlowEdge*.55),snMarkCtr*.85),snMarkDash),0.,1.);
+  float snSnowMix=snAccum*mix(1.,.32,snPaint);
+  snowTrackDark=snTrack*(.45+.35*snGrain*snNear)*uRoadSnow;
+  snowSlushWet=clamp((snTrack*.65+smoothstep(.10,.42,snAccum)*(1.-smoothstep(.52,.82,snAccum))*.55)*uRoadSnow,0.,1.);
+  snowPackMatte=smoothstep(.45,.85,snAccum)*uRoadSnow;
+  float snAsphTex=clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))/.075,.74,1.24);
+  diffuseColor.rgb*=1.-snowTrackDark*mix(.16,.04,snPaint);
+  float snPack=smoothstep(.32,.78,snAccum);
+  float snTexDetail=.84+.28*snGrain*snNear+.14*(snMeso-.5)+.42*(ice-.5);
+  vec3 slushCol=mix(vec3(.20,.195,.19),vec3(.31,.30,.295),snMeso)*snTexDetail*mix(1.,snAsphTex,.42);
+  vec3 packCol=mix(vec3(.42,.45,.50),vec3(.55,.58,.63),.40*snMacro+.40*snMeso+.20*snGrain*snNear)*(.90+.14*snNear*snGrain);
+  packCol*=1.+.47*(ice-.5)+.65*sand;
+  diffuseColor.rgb*=1.+.36*sand;
+  diffuseColor.rgb=mix(diffuseColor.rgb,mix(slushCol,packCol,snPack),snSnowMix);
+  float snSection=roadSnowSection(snZ,snX,snMacro,snMeso,uRoadSnow,uRoadRain);
+  vec2 sectionPoint=vec2(snX,snZ),sectionFootprint=fwidth(sectionPoint);
+  if(snSection>0.){
+   float grain,compaction;
+   vec3 sectionSnow=roadSnowSectionAlbedo(sectionPoint,sectionFootprint,snMeso,snTrack,grain,compaction);
+   float paint=max(snPaint,snMarkEdge);
+   float sectionMix=snSection*(1.-.94*paint);
+   diffuseColor.rgb=mix(diffuseColor.rgb,sectionSnow,sectionMix*.96);
+   diffuseColor.rgb=mix(diffuseColor.rgb,snPaintBase,snSection*.65*paint);
+   snowTrackDark=mix(snowTrackDark,.34*compaction,sectionMix);
+   snowSlushWet=mix(snowSlushWet,.40*compaction,sectionMix);
+   snowPackMatte=mix(snowPackMatte,1.-.44*compaction,sectionMix);
+   snowReliefHeight=mix(snowReliefHeight,(grain-.5)*mix(.022,.008,compaction),sectionMix);
+   snowReliefMask=max(snowReliefMask,sectionMix)*(1.-paint);
+  }
+ }
 `);
   s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
  float dryRough=mix(.91,.76,wetPaint),filmRough=mix(.55,.44,wetPaint);
  // Under standing water the mirror is the water surface (coat below), not
  // the submerged stones; keep the base rough so highlights are not doubled.
  roughnessFactor=clamp(mix(mix(mix(dryRough,filmRough,wetFilm),.42,wetDamp),.46,wetPuddle)+chipRoughDelta,.078,1.);
+ if(uRoadSnow>.001){
+  roughnessFactor=mix(roughnessFactor,.46,snowSlushWet*.65);
+  roughnessFactor=mix(roughnessFactor,.90,snowPackMatte*.55);
+ }
 `);
   const normals=THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;','mapN.xy *= normalScale * mix(1.0,.80,wetFilm) * mix(1.0,.15,wetPuddle) * rdRelief * mix(1.0,.46,chipNormalBlend);');
-  s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',normals+roadStradaNormalGLSL);
+  s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',normals+roadStradaNormalGLSL+`
+  if(uRoadSnow>.12&&uRoadRain<.18){
+   vec2 dH=vec2(dFdx(snowReliefHeight),dFdy(snowReliefHeight));
+   vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+   if(snowReliefMask>0.){
+    vec3 rx=cross(dy,normal),ry=cross(normal,dx);
+    float det=dot(dx,rx);
+    vec3 tilt=(dH.x*rx+dH.y*ry)*sign(det)/max(abs(det),1.e-8);
+    normal=normalize(normal-tilt*min(1.,.18/max(length(tilt),.001))*snowReliefMask);
+   }
+  }
+`);
   s.fragmentShader=s.fragmentShader.replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>
  #ifdef USE_CLEARCOAT
  // A thin film follows the aggregate relief, so its sheen stays broken;
@@ -328,6 +510,10 @@ ${roadLightStreakGLSL}
  #ifdef USE_CLEARCOAT
  material.clearcoat=clamp(wetFilm*.26+wetDamp*.12+wetPuddle,0.,1.);
  material.clearcoatRoughness=clamp(mix(mix(.30,.20,wetDamp),.075,wetPuddle)+geometryRoughness,.0525,1.);
+ if(uRoadSnow>.001&&uRoadWetness<=.002){
+  material.clearcoat=max(material.clearcoat,snowTrackDark*.22+snowSlushWet*.12);
+  material.clearcoatRoughness=mix(material.clearcoatRoughness,.36,clamp(snowTrackDark+snowSlushWet,0.,1.));
+ }
  // F0=((1.333-1)/(1.333+1))^2 for a dielectric air-water interface.
  material.clearcoatF0=vec3(.0204);
  #endif
@@ -358,16 +544,17 @@ ${roadLightStreakGLSL}
     outgoingLight+=sky*fres*(wetFilm*.18+wetPuddle*.50);
   #endif
   ${roadLightStreakApplyGLSL}
+  ${roadPoolsGLSL}
   #include <opaque_fragment>
   gl_FragColor.rgb=coastWoodHaze(gl_FragColor.rgb,vWetWorld,uRoadSkyHorizon,uRoadSkySun,uRoadSunDir,uRoadMist,uRoadCloud);
   `);
   addRoadRetro(s,retroUniforms,'vWetWorld','vWetUv');
  };
- mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-3-retro-drywear-v46-detail-v48-strada-v51-worldchip-v179';return mat;
+ mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-7-swept';return mat;
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});
-m.onBeforeCompile=s=>{Object.assign(s.uniforms,{uWoodMist:{value:0},uWoodCloud:{value:0},uWoodSunDir:{value:new THREE.Vector3(-.65,.67,-.36).normalize()},uWoodHorizon:{value:new THREE.Color(0xc5d8de)},uWoodSun:{value:new THREE.Color(0xfff4dc)}},uniforms);s.vertexShader='attribute vec2 coastCliffTag; attribute vec2 coastBedTag; attribute vec2 coastFloorTag; attribute vec3 coastSwardTag; varying vec2 vCoastCliff,vCoastFloor,vCoastBed; varying vec3 vCoastSward; varying vec3 vCoastP; varying float vSeaward;\n'+s.vertexShader;s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastP = (modelMatrix * vec4(transformed,1.)).xyz; vCoastCliff=coastCliffTag; vCoastBed=coastBedTag; vCoastFloor=coastFloorTag; vCoastSward=coastSwardTag; float seaZ=vCoastP.z; vSeaward=step(vCoastP.x,25.*sin(seaZ/158.)+10.*sin(seaZ/73.)+65.*sin(seaZ/530.));');s.fragmentShader='varying vec3 vCoastP; varying vec2 vCoastCliff,vCoastFloor,vCoastBed; varying vec3 vCoastSward; varying float vSeaward; uniform sampler2D uCoastRock,uCoastGround,uCoastCliffAlbedo,uCoastCliffNormal,uCoastForest,uCoastMineral,uCoastForestNormal,uCoastMineralNormal,uCoastSwardColor,uCoastSwardNormal; uniform float uCoastPhotoMix,uCoastCliffMix,uCoastFloorMix,uCoastSwardMix,uWoodMist,uWoodCloud; uniform vec3 uWoodSunDir,uWoodHorizon,uWoodSun;\n'+WOOD_VALLEY_GLSL+SWARD_GLSL+s.fragmentShader;s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+m.onBeforeCompile=s=>{Object.assign(s.uniforms,{uWoodMist:{value:0},uWoodCloud:{value:0},uWoodSunDir:{value:new THREE.Vector3(-.65,.67,-.36).normalize()},uWoodHorizon:{value:new THREE.Color(0xc5d8de)},uWoodSun:{value:new THREE.Color(0xfff4dc)}},uniforms);s.vertexShader='attribute vec2 coastCliffTag; attribute vec2 coastBedTag; attribute vec2 coastFloorTag; attribute vec3 coastSwardTag; varying vec2 vCoastCliff,vCoastFloor,vCoastBed; varying vec3 vCoastSward; varying vec3 vCoastP; varying float vSeaward;\n'+s.vertexShader;s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastP = (modelMatrix * vec4(transformed,1.)).xyz; vCoastCliff=coastCliffTag; vCoastBed=coastBedTag; vCoastFloor=coastFloorTag; vCoastSward=coastSwardTag; float seaZ=vCoastP.z; vSeaward=step(vCoastP.x,25.*sin(seaZ/158.)+10.*sin(seaZ/73.)+65.*sin(seaZ/530.));');s.fragmentShader='varying vec3 vCoastP; varying vec2 vCoastCliff,vCoastFloor,vCoastBed; varying vec3 vCoastSward; varying float vSeaward; uniform sampler2D uCoastRock,uCoastGround,uCoastCliffAlbedo,uCoastCliffNormal,uCoastForest,uCoastMineral,uCoastForestNormal,uCoastMineralNormal,uCoastSwardColor,uCoastSwardNormal; uniform float uCoastPhotoMix,uCoastCliffMix,uCoastFloorMix,uCoastSwardMix,uCoastSnow,uWoodMist,uWoodCloud; uniform vec3 uWoodSunDir,uWoodHorizon,uWoodSun;\n'+WOOD_VALLEY_GLSL+SWARD_GLSL+s.fragmentShader;s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
 vec3 au=abs(normalize(cross(dFdx(vCoastP),dFdy(vCoastP))));
  float seaFace=vSeaward*step(.001,vCoastCliff.x);
 float distCoast=length(cameraPosition-vCoastP);
@@ -384,13 +571,33 @@ float legacyPurity=max(1.-smoothstep(.06,.32,floorBlend),smoothstep(.68,.94,floo
 float overlapGate=mix(1.,legacyPurity,smoothstep(.004,.035,legacyFloorStrength));
 float swardSide=mix(1.,(1.-smoothstep(.002,.045,vCoastCliff.x))*(1.-smoothstep(.01,.035,floorG)),step(.5,vSeaward));
 float swardLand=clamp(vCoastSward.x,0.,1.)*smoothstep(.48,.84,au.y)*uCoastSwardMix*overlapGate*swardSide;
+ // Leafy, irregular herbaceous cover on the open slopes beyond the town.
+ // Reuse the existing leaf/soil photo and two-sampler blend; do not add a
+ // third texture lookup or alter ground/road meshes.
+ float townHill=townHillMeadowGate(vCoastP,au.y,vCoastSward.x,vCoastCliff.x,floorG)*uCoastSwardMix;
+ vec3 hillField=vec3(.5);
+ if(townHill>.001){
+  float footprint=max(length(floorDx),length(floorDy));
+  hillField=townHillMeadowField(vCoastP.xz,footprint);
+  swardLand=max(swardLand,townHill*mix(.48,.86,hillField.x)*overlapGate);
+  swardClimate=mix(swardClimate,.60,townHill*.45);
+ }
+// The existing signed habitat channel carries the inland meadow only
+// on untagged ground. Steep ledges keep the photographed limestone.
+float roadsideMeadow=max(0.,-vCoastSward.z)*smoothstep(.24,.54,uWoodSunDir.y)*
+ smoothstep(.48,.81,au.y)*(1.-smoothstep(.04,.45,vCoastCliff.x))*uCoastSwardMix;
+if(roadsideMeadow>.001){
+ swardLand=max(swardLand,roadsideMeadow);
+ swardClimate=max(swardClimate,.72*roadsideMeadow);
+}
+ float hillScanGain=1.;
 // Coarse, biome-level variation remains legible beyond microtexture range.
 // Bridge-deck tags, road, overlook apron, shoulder, shore and cliff faces have zero swardLand.
 if(swardLand>.001){
  vec3 inlandPalette=mix(vec3(.96,.96,.81),vec3(.78,1.09,.78),swardClimate);
  diffuseColor.rgb*=mix(vec3(1.0),inlandPalette,swardLand*(.24+.51*smoothstep(45.,165.,distCoast))*(1.-smoothstep(230.,420.,distCoast)));
 }
-float swardStrength=swardLand*(1.-smoothstep(45.,185.,distCoast));
+float swardStrength=swardLand*mix(1.-smoothstep(45.,185.,distCoast),1.-smoothstep(105.,270.,distCoast),townHill);
 float swardBlend=swardStrength>.005?clamp(swardStrength/(swardStrength+legacyFloorStrength+.00001),0.,1.):0.;
 if(swardBlend>.001&&legacyFloorStrength<.005)swardBlend=1.;
 float floorStrength=max(legacyFloorStrength,swardStrength);
@@ -435,7 +642,13 @@ if(floorStrength>.005){
  // transition is the tiny feather between habitat bands. Keep at most
  // two diffuse samples per pixel in this floor branch, including the mask.
  if(swardBlend>0.){
-  vec3 grass=swardGrade(texture2DGradEXT(uCoastSwardColor,swardUV,swardDx,swardDy),swardClimate);
+  vec4 leafTexel=texture2DGradEXT(uCoastSwardColor,swardUV,swardDx,swardDy);
+  vec3 grass=swardGrade(leafTexel,swardClimate);
+  if(townHill>.001){
+   float photoLum=dot(leafTexel.rgb,vec3(.2126,.7152,.0722));
+   float footprint=max(length(floorDx),length(floorDy));
+   hillScanGain=mix(1.,clamp(photoLum/.205,.62,1.48),1.-smoothstep(.12,.65,footprint));
+  }
   if(swardBlend>=1.)realFloor=grass;
   else {vec3 baseSoil=floorBlend<.5?texture2DGradEXT(uCoastForest,floorF,floorDx*.5,floorDy*.5).rgb:texture2DGradEXT(uCoastMineral,floorM,floorDx*.3125,floorDy*.3125).rgb;
    realFloor=mix(baseSoil,grass,swardBlend);}
@@ -450,6 +663,21 @@ if(floorStrength>.005){
  vec3 palette=mix(vec3(1.0),clamp(diffuseColor.rgb/(localLum+.035),vec3(.65),vec3(1.35)),.20);
  diffuseColor.rgb=mix(diffuseColor.rgb,realFloor*palette*lit,floorStrength*mix(.89,.96,swardBlend));
 }
+
+ // Keep exposed soil warm at the fringes while broad living cover is green.
+ // It is a diffuse pigment field, not artificial tree shadows or emissive
+ // grass; existing sun, terrain normals, fog and weather still apply.
+ if(townHill>.001){
+  // Muted Mediterranean meadow tones in linear light. Larger organic
+  // islands use a coarser palette; the real scanned 2m microtexture retains
+  // its local scale without blowing up grass blades on a distant slope.
+  vec3 soilTone=vec3(.162,.140,.088),dryTone=vec3(.130,.171,.073),turfTone=vec3(.060,.122,.047);
+  vec3 hillPigment=mix(soilTone,dryTone,smoothstep(.12,.48,hillField.x));
+  hillPigment=mix(hillPigment,turfTone,smoothstep(.39,.98,hillField.x));
+  float broken=clamp(.84+.29*hillField.y+.23*(hillField.z-.5),.74,1.17);
+  float fade=1.-smoothstep(230.,390.,distCoast);
+  diffuseColor.rgb=mix(diffuseColor.rgb,hillPigment*broken*hillScanGain,townHill*fade*(.72+.19*hillField.x));
+ }
 // The final ground albedo retains broad organic/meadow pigment after
 // the photographed floor mix. Only actual post-placed habitat vertices
 // carry a nonzero third sward channel. No directional fake tree shadow,
@@ -471,6 +699,17 @@ if(habitatMacro>.001){
 }
 // Real CC0 sedimentary cliff and lichen pair; matched diffuse+GL normal
 // projection follows geological beds. Gate detail to the visible near cut.
+// Preserve the fine variations sampled by the existing sward/gravel mix.
+// This changes its broad albedo, not the exposure or the actual illumination.
+if(roadsideMeadow>.001){
+ float luma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+ // Straw remains at meadow fringes. Shaded growth takes a deeper green,
+ // retaining the existing grass scan's local light and dark structure.
+ vec3 meadowColor=mix(vec3(.174,.197,.084),vec3(.053,.147,.046),
+   smoothstep(.20,.80,roadsideMeadow));
+ float detail=clamp(luma/.20,.54,1.51);
+ diffuseColor.rgb=mix(diffuseColor.rgb,meadowColor*detail,roadsideMeadow*.97);
+}
 float cliffFace=smoothstep(.20,.65,1.-au.y)*vCoastCliff.x;
 // Erosion benches retain exposed limestone even when the face approaches
 // horizontal. The separately feathered bed mask ends at the dry toe, not
@@ -500,6 +739,40 @@ if(woodFloorMask>.001){
  float wGap=coastWoodDapple(vCoastP.xz,uWoodSunDir);
  vec3 wShade=mix(vec3(.56,.63,.55),vec3(1.12,1.06,.78),wGap);
  diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.70,.75,.68),wShade,wSunOpen),woodFloorMask*.90);
+}
+if(uCoastSnow>.001){
+ float snElev=smoothstep(-11.3,-9.8,vCoastP.y);
+ float snMacro=swardNoise(vCoastP.xz*.045+vec2(13.7,5.2));
+ float snPatch=swardNoise(vCoastP.xz*.21+vec2(41.3,17.9)+snMacro*1.3);
+ float snNear=1.-smoothstep(40.,130.,distCoast);
+ float snGrain=swardNoise(vCoastP.xz*1.35+vec2(7.4,29.1));
+ float snLedge=.5+.5*sin(vCoastP.y*1.45+vCoastP.z*.07+snMacro*3.1);
+ float snUp=au.y;
+ float cliffZ=vCoastP.z;
+ if(cliffZ>-577.&&cliffZ<-509.){
+  float roadCenter=25.*sin(cliffZ/158.)+10.*sin(cliffZ/73.)+65.*sin(cliffZ/530.);
+  float inlandOffset=vCoastP.x-roadCenter;
+  float villageSlope=smoothstep(-577.,-554.,cliffZ)*(1.-smoothstep(-524.,-509.,cliffZ))*
+    smoothstep(34.,40.,inlandOffset)*(1.-smoothstep(55.,62.,inlandOffset));
+  snUp=mix(snUp,abs(dot(normalize(vNormal),viewMatrix[1].xyz)),villageSlope);
+ }
+ float snFlat=smoothstep(.46,.84,snUp+(snMacro-.5)*.22+(snPatch-.5)*.12);
+ float snCliffDust=smoothstep(.22,.56,snUp)*smoothstep(.44,.86,snLedge)*.52;
+ float snCliffMask=smoothstep(.15,.65,vCoastCliff.x);
+ float snCover=mix(snFlat,max(snFlat*.80,snCliffDust),snCliffMask);
+ float snShldr=smoothstep(.05,.65,floorG);
+ float snScour=smoothstep(.24,.78,.55*snMacro+.45*snPatch);
+ float snPatchiness=mix(.55+.45*snScour,.22+.64*snScour,snShldr);
+ float snAmount=clamp(snCover*snElev*snPatchiness*(.78+.22*snGrain*snNear+.11*(1.-snNear))*uCoastSnow,0.,.88);
+ float snLuma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(snLuma)*vec3(.90,.93,.97),uCoastSnow*.54);
+ float snWetBorder=smoothstep(.10,.40,snAmount)*(1.-smoothstep(.45,.75,snAmount));
+ diffuseColor.rgb*=1.-.16*snWetBorder;
+ float snRelief=clamp(snLuma/.15,.76,1.18);
+ vec3 snDirty=vec3(.36,.37,.39)*mix(1.,snRelief,.55);
+ vec3 snClean=mix(vec3(.52,.54,.58),vec3(.67,.69,.73),clamp(.35*snMacro+.45*snPatch+.20*snGrain*snNear,0.,1.))*mix(1.,snRelief,.28);
+ vec3 snTone=mix(snDirty,snClean,smoothstep(.28,.72,snAmount));
+ diffuseColor.rgb=mix(diffuseColor.rgb,snTone,snAmount);
 }
 `);
 s.fragmentShader=s.fragmentShader.replace('#include <tonemapping_fragment>',`
@@ -545,11 +818,12 @@ s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#in
    normal=normalize(mat3(ft*fi,fb*fi,normal)*fn);
  }
 `);
-};m.customProgramCacheKey=()=>'coast-terrain-strata-11-sward-warp-beds-habitat';return m;}
+};m.customProgramCacheKey=()=>'coast-terrain-strata-16-village-snow-slope';return m;}
 /* Three-dimensional eroded coastal ranges. Three staggered nonuniform
    ridgelines, incised tributaries and wet marine terraces. World-coordinate
    functions with no source imagery or copied terrain; original geometry. */
 import {remoteCape,remoteIsletGuard,foldedCrest,remoteRangeOrigin} from './massif-shapes.js';
+import {RIDGE_BACK_COLUMN,RIDGE_COVERAGE_GLSL,ridgeIndex,WinterRidge} from './distant-impostor.js';
 import {massifRowKnots,massifSurfaceGradient,massifBedTone,massifDepthPigment} from './massif-lattice.js';
 const MASSIF_STEP=24,MASSIF_AHEAD=14,MASSIF_BACK=14;
 const foothill=tint(0x435b49),chaparral=tint(0x7b8764),drySlope=tint(0x938872),upland=tint(0x65796f),lithic=tint(0x92968c),slateRidge=tint(0x68767c),limestone=tint(0xaba99c),wetRidge=tint(0x525952);
@@ -642,6 +916,8 @@ function massifGeometry(zone,cache){
  const rowCount=rows.length-2,N=rows[0].m.xs.length;
  const pos=new Float32Array(rowCount*N*3),colors=new Float32Array(pos.length),normals=new Float32Array(pos.length);
  const indices=new Uint16Array((rowCount-1)*(N-1)*6);let ip=0;
+ const columns=new Uint8Array(rowCount*N);
+ for(let i=0;i<columns.length;i++)columns[i]=i%N;
  for(let row=1;row<rows.length-1;row++){
   const current=rows[row],{key,z,m,rx,ys}=current,prev=rows[row-1],next=rows[row+1];
   let ready=shaded.get(key);
@@ -679,17 +955,22 @@ function massifGeometry(zone,cache){
   }
  }
  const g=new THREE.BufferGeometry();
- g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(colors,3));g.setAttribute('normal',new THREE.BufferAttribute(normals,3));g.setIndex(new THREE.BufferAttribute(indices,1));g.computeBoundingSphere();
+ g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(colors,3));g.setAttribute('normal',new THREE.BufferAttribute(normals,3));g.setAttribute('massifColumn',new THREE.BufferAttribute(columns,1));
+ g.setIndex(new THREE.BufferAttribute(indices,1).setUsage(THREE.DynamicDrawUsage));g.computeBoundingSphere();
+ g.userData.setRidgeTrimmed=ridgeIndex(g,N);
  return g;
 }
 function massifMaterial(uniforms){
  const mat=new THREE.MeshLambertMaterial({vertexColors:true,fog:false});
  mat.onBeforeCompile=s=>{
   Object.assign(s.uniforms,uniforms);
-  s.vertexShader='varying vec3 vMassifWorld;\n'+s.vertexShader;
-  s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vMassifWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');
-  s.fragmentShader='varying vec3 vMassifWorld; uniform vec3 uMassifHorizon,uMassifZenith,uMassifSolar,uMassifSolarColor; uniform float uMassifNear,uMassifFar,uMassifMist,uMassifCloud,uMassifRain;\n'+s.fragmentShader;
-  s.fragmentShader=`float coastMassHash(vec2 p){
+  s.vertexShader='uniform float uRidgeWeight; attribute float massifColumn; varying float vMassifColumn; varying vec3 vMassifWorld;\n'+s.vertexShader;
+  s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.y-=uRidgeWeight*smoothstep(12.,16.,massifColumn)*smoothstep(-1750.,-1360.,position.z)*(1.-smoothstep(-1330.,-990.,position.z))*max(0.,position.y+12.)*.78; vMassifWorld=(modelMatrix*vec4(transformed,1.0)).xyz; vMassifColumn=massifColumn;');
+  s.fragmentShader='varying vec3 vMassifWorld; uniform vec3 uMassifHorizon,uMassifZenith,uMassifSolar,uMassifSolarColor; uniform float uMassifNear,uMassifFar,uMassifMist,uMassifCloud,uMassifRain,uMassifSnow;\n'+s.fragmentShader;
+  s.fragmentShader=`varying float vMassifColumn;
+${RIDGE_COVERAGE_GLSL}
+uniform sampler2D uMassifRock; uniform float uMassifRockMix;
+float coastMassHash(vec2 p){
  p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+21.19);return fract((p.x+p.y)*p.x);
 }
 float coastMassNoise(vec2 p){
@@ -734,22 +1015,67 @@ vec3 coastMassSurface(vec3 p,vec3 wn,out float bedHeight,out float bedReliefGate
  float reserve=smoothstep(184.,278.,isletDistance);
  float shore=smoothstep(2.,20.,p.y+11.6);
  float dist=length(cameraPosition-p);
- float surfaceGate=reserve*shore*(1.-smoothstep(900.,1650.,dist));
- // Bounded replacement, not another dark overlay. Keep the existing
- // material within a bounded factor of its old tone, even on rocky crests.
- vec3 target=clamp(clamp(zoned*gain,vec3(.64),vec3(1.68)),oldSurface*.62,oldSurface*1.50);
+ float surfaceGate=reserve*shore*(1.-smoothstep(1000.,1850.,dist));
+ // Distinguish contiguous lowland woods and scree. The tiny, rotated
+ // canopy pigment and scanned rock luminance break the broad smooth mesh
+ // colour without adding trees, polygons, texture loads or render passes.
+ float actualSlope=1.-clamp(wn.y,0.,1.);
+ float grove=smoothstep(.29,.68,.63*broad+.23*(1.-rib)+.14*finer)*
+  (1.-smoothstep(.15,.57,actualSlope))*(1.-smoothstep(150.,365.,p.y));
+ vec2 forestQ=vec2(.819*p.x+.574*p.z,-.574*p.x+.819*p.z);
+ float canopyGrain=mix(.5,coastMassNoise(forestQ*.16+vec2(7.,31.)),1.-smoothstep(1.1,5.2,footprint));
+ vec3 woodlandTone=mix(vec3(.40,.62,.43),vec3(.72,.89,.61),canopyGrain);
+ vec3 landscape=mix(zoned*gain,woodlandTone,grove*.86);
+ // Reuse one licensed sedimentary map as a macro fracture pigment.
+ // Horizontal projection covers rounded slopes, vertical projection covers
+ // sheer faces. Normal-based overlap prevents a stretched smear or hard
+ // change at the crest. At most two samples and no new texture allocation.
+ vec2 strataTop=mat2(.923880,.382683,-.382683,.923880)*p.xz*.040;
+ strataTop+=vec2(.35*sin(p.x*.021+p.z*.027),.28*cos(p.z*.023-p.x*.016));
+ vec2 strataFace=vec2(p.z*.037+.25*sin(p.x*.022+p.y*.027),
+                       p.y*.037+.21*cos(p.z*.016-p.x*.014));
+ vec2 topDx=dFdx(strataTop),topDy=dFdy(strataTop);
+ vec2 faceDx=dFdx(strataFace),faceDy=dFdy(strataFace);
+ float rockPhoto=smoothstep(.35,.85,rock)*surfaceGate*uMassifRockMix;
+ if(rockPhoto>.005){
+  float faceWeight=smoothstep(.28,.76,1.-abs(wn.y));
+  vec3 photo;
+  if(faceWeight<=.001)photo=texture2DGradEXT(uMassifRock,strataTop,topDx,topDy).rgb;
+  else if(faceWeight>=.999)photo=texture2DGradEXT(uMassifRock,strataFace,faceDx,faceDy).rgb;
+  else photo=mix(texture2DGradEXT(uMassifRock,strataTop,topDx,topDy).rgb,
+                 texture2DGradEXT(uMassifRock,strataFace,faceDx,faceDy).rgb,faceWeight);
+  float fracture=clamp(dot(photo,vec3(.2126,.7152,.0722))/.1133,.57,1.52);
+  landscape*=mix(1.,fracture,rockPhoto*.62);
+ }
+ vec3 target=clamp(clamp(landscape,vec3(.38),vec3(1.73)),oldSurface*.42,oldSurface*1.59);
  // Height uses the unfiltered ecotone, not screen derivatives from detail.
  float bedRock=smoothstep(-.10,.40,rock-forest);
  bedHeight=bedRock*(1.48*(layer-.5)+.70*(split-.5)+1.22*(rib-.5)+.85*(finer-.5));
  float worldFootprint=max(length(dFdx(p)),length(dFdy(p)));
  bedReliefGate=reserve*shore*(1.-smoothstep(3.,12.,worldFootprint))*(1.-smoothstep(850.,1550.,dist));
- return mix(oldSurface,target,surfaceGate*.68);
+ return mix(oldSurface,target,surfaceGate*.92);
 }
 `+s.fragmentShader;
   s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
    float massifBedHeight,massifReliefGate;
    vec3 massifWorldNormal=inverseTransformDirection(normal,viewMatrix);
    diffuseColor.rgb*=coastMassSurface(vMassifWorld,massifWorldNormal,massifBedHeight,massifReliefGate);
+   if(uMassifSnow>.001){
+    float mElev=smoothstep(8.,115.,vMassifWorld.y);
+    float mSlope=smoothstep(.62,.88,massifWorldNormal.y);
+    float mRidge=smoothstep(.42,.76,massifWorldNormal.y)*mElev;
+    float mDriftA=coastMassNoise(vMassifWorld.xz*.016+vec2(3.1,9.7));
+    float mDriftB=coastMassNoise(vMassifWorld.xz*.062+vec2(17.4,5.2));
+    float mShelf=smoothstep(-.6,.8,massifBedHeight);
+    float mCover=clamp((mSlope*.64+mRidge*.42)*(.45+.55*smoothstep(.24,.76,.65*mDriftA+.35*mDriftB))*(.78+.22*mShelf),0.,1.);
+    float mFoot=smoothstep(-8.,18.,vMassifWorld.y);
+    float mSnow=clamp(mCover*mFoot*uMassifSnow,0.,.84);
+    float mL=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(mL)*vec3(.78,.85,.91),uMassifSnow*.58);
+    diffuseColor.rgb*=mix(1.,.76+.24*smoothstep(.42,.82,massifWorldNormal.y),uMassifSnow);
+    vec3 mSnowCol=mix(vec3(.44,.47,.53),vec3(.67,.70,.75),clamp(.45*mDriftA+.35*mDriftB+.20*mElev,0.,1.));
+    diffuseColor.rgb=mix(diffuseColor.rgb,mSnowCol*clamp(.86+.28*mL,.78,1.12),mSnow);
+   }
    // A procedural scalar height and its surface gradient feed the real
    // Lambert light. Compute differentials before the optional relief gate;
    // no derivative of the screen-footprint LOD, texture read or extra light.
@@ -767,6 +1093,8 @@ vec3 coastMassSurface(vec3 p,vec3 wn,out float bedHeight,out float bedReliefGate
   // Coastal lowlands share the existing fog range. Taller mountain surfaces
   // emerge through the marine haze, then extinguish smoothly in distance.
   s.fragmentShader=s.fragmentShader.replace('#include <tonemapping_fragment>',`
+   if(uRidgeWeight>0. && vMassifColumn>=${RIDGE_BACK_COLUMN.toFixed(1)} &&
+      uRidgeWeight<1. && vMassifWorld.z>=-1344. && vMassifWorld.z<=576. && ridgeDither()<uRidgeWeight)discard;
    vec3 ray=vMassifWorld-cameraPosition;
    float d=max(length(ray),1.);
    vec3 dir=ray/d;
@@ -791,9 +1119,10 @@ vec3 coastMassSurface(vec3 p,vec3 wn,out float bedHeight,out float bedReliefGate
     meanDensity=clamp(meanDensity,0.,1.);
     layerDensity=mix(layerDensity,meanDensity,gate*(.16+.25*warm+.10*storm));
    }
-   float airDensity=.00037+.00135*mist;
+   float mMistScale=uMassifSnow>.001?mix(1.,.62,uMassifSnow):1.;
+   float airDensity=(.00037+.00135*mist)*mMistScale;
    float marineDepth=max(0.,d-uMassifNear);
-   float marineDensity=(.00059+.00130*mist)*layerDensity;
+   float marineDensity=(.00059+.00130*mist)*layerDensity*mMistScale;
    float airEnd=mix(2510.,1730.,mist);
    float visible=exp(-airDensity*max(0.,d-.64*uMassifNear)-marineDensity*marineDepth)
         *(1.-smoothstep(airEnd-620.,airEnd,d));
@@ -826,18 +1155,45 @@ vec3 coastMassSurface(vec3 p,vec3 wn,out float bedHeight,out float bedReliefGate
     }
     air=mix(air,atmosphereAir,gate*(.30+.36*warm+.10*storm));
    }
+   // Wind-scoured gullies keep detail in the mid-distance snow.
+   vec3 mp=vMassifWorld;
+   vec2 fault=vec2(mp.z*.071-mp.x*.062,mp.y*.107-mp.x*.019);
+   float folded=coastMassNoise(fault*.43);
+   float cleft=coastMassNoise(fault+folded*3.);
+   float talus=coastMassNoise(fault*vec2(3.84,2.)+cleft*2.5);
+   float drift=smoothstep(.40,.69,folded*.26+cleft*.36+talus*.38);
+   float iceLine=smoothstep(12.,128.,mp.y+31.*talus);
+   float cover=iceLine*drift*uMassifSnow*(1.-smoothstep(900.,1850.,d));
+   gl_FragColor.rgb*=1.-.24*drift*uMassifSnow;
+   gl_FragColor.rgb+=mix(vec3(.034,.058,.095),vec3(.19,.21,.24),day)*cover;
+   float marine=exp(-max(mp.y+11.,0.)*.036);
    gl_FragColor.rgb=mix(air,gl_FragColor.rgb,visible);
+   gl_FragColor.rgb+=vec3(.016,.033,.059)*marine*(1.-day);
+   // Distant warm windows follow the actual shoreline surface, so ridges
+   // hide them and parallax comes from the terrain itself.
+   if(day<.99&&mp.y<40.){
+     vec2 lot=vec2((mp.z-.92*mp.x)/5.5,mp.y/4.7-.033*mp.x);
+     vec2 delta=fract(lot)-.5;
+     float district=coastMassNoise(mp.xz*.007);
+     float inhabited=smoothstep(.38,.69,district)*(1.-smoothstep(.0,38.,mp.y));
+     float chance=coastMassHash(floor(lot));
+     float lit=smoothstep(.64,.82,chance)*inhabited;
+     float l=exp(-dot(delta,delta)*32.);
+     vec3 windows=mix(vec3(1.,.36,.069),vec3(1.,.81,.46),coastMassHash(floor(lot)+.17));
+     gl_FragColor.rgb+=windows*(1.-day)*(1.-smoothstep(1080.,1720.,d))*(lit*l*.81+inhabited*.005);
+   }
    #include <tonemapping_fragment>
   `);
  };
- mat.customProgramCacheKey=()=>'coast-massif-airlight-4-ecotones';return mat;
+ mat.customProgramCacheKey=()=>'coast-massif-airlight-7-winter-ridge';return mat;
 }
+const LIGHTHOUSE_GLASS_TAG=9;
 function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
  const m=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
  m.onBeforeCompile=s=>{Object.assign(s.uniforms,uniforms,cliffUniforms,houseUniforms);
-  s.vertexShader='attribute vec3 coastStoneUv; varying vec3 vCoastStoneUv;\n'+s.vertexShader;
-  s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastStoneUv=coastStoneUv;');
-  s.fragmentShader='varying vec3 vCoastStoneUv; uniform sampler2D uMasonryMap,uCoastCliffAlbedo,uCoastCliffNormal,uHousePlaster,uHouseRoof,uApronMap,uHamletStoneNormal; uniform float uMasonryMix,uCoastCliffMix,uHouseMix,uHouseNight,uApronMix,uApronWetness,uHamletNormalMix;\n'+s.fragmentShader;
+  s.vertexShader='attribute vec3 coastStoneUv; varying vec3 vCoastStoneUv; varying float vPropUp;\n'+s.vertexShader;
+  s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastStoneUv=coastStoneUv; vPropUp=normalize(mat3(modelMatrix)*objectNormal).y;');
+  s.fragmentShader='varying vec3 vCoastStoneUv; varying float vPropUp; uniform sampler2D uMasonryMap,uCoastCliffAlbedo,uCoastCliffNormal,uHousePlaster,uHouseRoof,uApronMap,uHamletStoneNormal; uniform float uMasonryMix,uCoastCliffMix,uHouseMix,uHouseNight,uApronMix,uApronWetness,uHamletNormalMix,uCoastSnow;\n'+s.fragmentShader;
   s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
    if(((vCoastStoneUv.z>.5&&vCoastStoneUv.z<1.5)||(vCoastStoneUv.z>6.5&&vCoastStoneUv.z<7.5))&&uMasonryMix>.001){
     vec3 ph=texture2D(uMasonryMap,vCoastStoneUv.xy).rgb;
@@ -862,6 +1218,16 @@ function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
     diffuseColor.rgb*=mix(vec3(1.),aggregate,.85)*mix(.51,.34,uApronWetness);
    } else if(vCoastStoneUv.z>4.5&&vCoastStoneUv.z<5.5){
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.58,.25,.065),uHouseNight*.85);
+   }
+   if(uCoastSnow>.001&&!(vCoastStoneUv.z>4.5&&vCoastStoneUv.z<5.5)){
+    bool isRoof=vCoastStoneUv.z>3.5&&vCoastStoneUv.z<4.5;
+    bool isApron=vCoastStoneUv.z>5.5&&vCoastStoneUv.z<6.5;
+    float pL=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(pL)*vec3(.90,.93,.97),uCoastSnow*.44);
+    float pPatch=.5+.5*sin(vCoastStoneUv.x*1.7+vCoastStoneUv.y*1.3);
+    float pSnow=isRoof?smoothstep(.25,.68,vPropUp)*(.78+.18*pPatch):isApron?(.12+.24*pPatch):smoothstep(.50,.84,vPropUp)*(.72+.20*pPatch);
+    vec3 pCol=isApron?mix(vec3(.30,.31,.33),vec3(.48,.50,.54),pPatch):mix(vec3(.50,.52,.56),vec3(.62,.64,.68),pPatch);
+    diffuseColor.rgb=mix(diffuseColor.rgb,pCol,clamp(pSnow*uCoastSnow,0.,.86));
    }`);
    s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
     vec3 rdp1=dFdx(-vViewPosition),rdp2=dFdy(-vViewPosition);vec2 rdu1=dFdx(vCoastStoneUv.xy),rdu2=dFdy(vCoastStoneUv.xy);
@@ -879,11 +1245,18 @@ function masonryMaterial(uniforms,cliffUniforms,houseUniforms){
      hn.xy*=amount;hn.z=max(hn.z,.80);normal=normalize(mat3(rt*ri,rb*ri,normal)*hn);
     }`);
    s.fragmentShader=s.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-    if(vCoastStoneUv.z>4.5&&vCoastStoneUv.z<5.5)totalEmissiveRadiance+=vec3(.94,.34,.075)*uHouseNight*.68;`);
+    if(vCoastStoneUv.z>4.5&&vCoastStoneUv.z<5.5)totalEmissiveRadiance+=vec3(.94,.34,.075)*uHouseNight*.68;
+    else if(uHouseNight>0.&&abs(vCoastStoneUv.z-${LIGHTHOUSE_GLASS_TAG}.0)<.5){
+     vec2 pane=vCoastStoneUv.xy;
+     float rim=smoothstep(.04,.23,min(pane.x,1.-pane.x));
+     float lens=1.-smoothstep(.10,.49,length((pane-vec2(.5,.57))*vec2(1.,1.3)));
+     totalEmissiveRadiance+=mix(vec3(.17,.081,.031),vec3(.62,.34,.138),lens)*mix(.60,1.,rim)*uHouseNight;
+    }`);
  };
- m.customProgramCacheKey=()=>'coast-prop-surfaces-4-hamlet';return decorateStonegateShoulderMaterial(m);
+ m.customProgramCacheKey=()=>'coast-prop-surfaces-5-lighthouse-glass';return decorateStonegateShoulderMaterial(m);
 }
 const terrainAt=(b,o,z)=>b.surface?b.surface(roadX(z)+o,z):ground(o,z);
+import {roadPoolsGLSL} from './pass-lights.js';
 import {addHighRail} from './rail-profile.js';
 function rail(batch,begin,end,off,mobile=false){const step=mobile?12:6,at=z=>off<0?off-10.9*lookoutWeight(z):off;if(!mobile){addHighRail(batch,{begin,end,off,at,roadX,roadY,terrainAt,sc,scenicKind,box,mult});return;}for(let z=begin;z<end-.01;z+=step){const z1=Math.min(z+step,end),x=roadX(z)+at(z),x1=roadX(z1)+at(z1),y=roadY(z),y1=roadY(z1);const a=[x,y+.64,z], b=[x1,y1+.64,z1], c=[x1,y1+.95,z1],d=[x,y+.95,z], sign=Math.sign(off),upper0=[x-.05*sign,y+.96,z],upper1=[x1-.05*sign,y1+.96,z1];const mid0=[x-.10*sign,y+.80,z],mid1=[x1-.10*sign,y1+.80,z1];batch.face(a,b,mid1,mid0,mult(sc.steel,.78));batch.face(mid0,mid1,c,d,sc.steel);batch.face(d,c,upper1,upper0,mult(sc.white,.88));const zp=z+1.2,railOff=at(zp),py=roadY(zp),onDeck=scenicKind(Math.floor(zp/L))==='viaduct'&&Math.abs(zp-(Math.floor(zp/L)+.5)*L)<=60&&Math.abs(railOff)<8.42,po=railOff+(onDeck?-.08:.11)*sign;
  const base=onDeck?py-.08:Math.min(py-.08,terrainAt(batch,po,zp)-.12),capY=py+.84;
@@ -897,9 +1270,74 @@ function cabin(b,o,z,s=1){if(b.stone){addRuralCabin(b,o,z,s,{roadX,roadSlope,ter
  let foot=y-.20*s;for(const dx of [-2.5*s,2.5*s])for(const dz of [-3.5*s,3.5*s])foot=Math.min(foot,terrainAt(b,x+dx-roadX(z+dz),z+dz)-.12);
  const top=y+2.85*s;box(b,x,(foot+top)*.5,z,5.0*s,top-foot,7*s,wall);box(b,x,y+2.95*s,z,6*s,.24*s,7.7*s,roof);for(let i=0;i<3;i++){box(b,x-2.51*s,y+1.7*s,z+(i-1)*1.95*s,.05*s,1.05*s,1.04*s,glass);}box(b,x+1.25*s,y+3.6*s,z+1.6*s,.52*s,1.2*s,.58*s,sc.shale);}
 function lighthouse(b,o,z){const x=roadX(z)+o,y=terrainAt(b,o,z),base=Math.min(-.65,...Array.from({length:12},(_,i)=>{const a=i*TAU/12,zz=z+1.25*Math.sin(a);return terrainAt(b,x+1.25*Math.cos(a)-roadX(zz),zz)-y-.10;})),rings=[[base,1.25,sc.white],[.4,1.17,sc.white],[6.5,.81,sc.white],[7,.84,sc.amber],[8.2,.81,sc.amber],[9,.78,sc.white],[9.25,1.05,sc.white],[9.47,1.05,sc.steel],[9.5,.77,sc.dark],[10.43,.76,sc.dark],[10.47,1.0,sc.amber],[11.28,.09,sc.amber]];for(let i=1;i<rings.length;i++)for(let k=0;k<12;k++){let a=k*TAU/12,e=(k+1)*TAU/12,p=(j,t)=>[x+Math.cos(t)*rings[j][1],y+rings[j][0],z+Math.sin(t)*rings[j][1]];b.face(p(i-1,e),p(i-1,a),p(i,a),p(i,e),rings[i][2]);}box(b,x,y+1.2,z+3.2,3.2,2.4,2.5,sc.white);box(b,x,y+2.37,z+3.2,3.6,.3,2.9,sc.amber);}
+// Detailed version of the recurring coastal beacon, in the existing prop
+// batch. All rings follow the original silhouette and buried foundation.
+function coastalLighthouse(b,o,z){
+ const x=roadX(z)+o,y=terrainAt(b,o,z);
+ const base=Math.min(-.65,...Array.from({length:12},(_,i)=>{
+  const a=i*TAU/12,zz=z+1.25*Math.sin(a);
+  return terrainAt(b,x+1.25*Math.cos(a)-roadX(zz),zz)-y-.10;
+ }));
+ const lime=tint(0xe0d8c2),stone=tint(0x8b8a79),red=tint(0xa75634);
+ const metal=tint(0x29383a),glass=tint(0x54777c),dark=tint(0x243638);
+ const roof=tint(0x8b512f),brass=tint(0xb48f55);
+ const rings=[[base,1.25],[.4,1.17],[6.5,.81],[7,.84],[8.2,.81],[9,.78],[9.25,1.05],[9.47,1.05],[9.5,.77],[10.43,.76],[10.47,1],[11.28,.09]];
+ const radius=h=>{
+  for(let i=1;i<rings.length;i++)if(h<=rings[i][0]){
+   const [h0,r0]=rings[i-1],[h1,r1]=rings[i];
+   return mix(r0,r1,(h-h0)/(h1-h0));
+  }
+  return rings.at(-1)[1];
+ };
+ for(let panel=0;panel<12;panel++){
+  const a=panel*TAU/12,e=(panel+1)*TAU/12;
+  const point=(u,h,depth=0,r=radius(h))=>[
+   x+mix(Math.cos(a),Math.cos(e),u)*(r-depth),y+h,
+   z+mix(Math.sin(a),Math.sin(e),u)*(r-depth)
+  ];
+  const strip=(lo,hi,c,l=0,r=1,d=0,uv=null)=>b.face(point(r,lo,d),point(l,lo,d),point(l,hi,d),point(r,hi,d),c,uv);
+  const pane=(lo,hi,col)=>{
+   const v0=(lo-9.61)/.70,v1=(hi-9.61)/.70;
+   b.mappedFace([point(.91,lo),point(.09,lo),point(.09,hi),point(.91,hi)],
+    col,[[1,v0],[0,v0],[0,v1],[1,v1]],LIGHTHOUSE_GLASS_TAG);
+  };
+  const weather=.90+.13*h2(Math.floor(z),panel,2381);
+  const wall=mult(lime,weather);
+  strip(base,.4,mult(stone,weather),0,1,0,panel%6<2?'zy':'xy');
+  const door=panel===0,smallWindow=panel===1||panel===11;
+  const opening=(lo,hi,l,r,finish)=>{
+   strip(lo,hi,wall,0,l);strip(lo,hi,wall,r,1);
+   strip(lo,hi,finish,l,r,.075);
+   const reveal=mult(stone,.81);
+   b.face(point(l,lo),point(l,lo,.075),point(l,hi,.075),point(l,hi),reveal);
+   b.face(point(r,lo,.075),point(r,lo),point(r,hi),point(r,hi,.075),reveal);
+   b.face(point(l,hi),point(l,hi,.075),point(r,hi,.075),point(r,hi),stone);
+   b.face(point(l,lo,.075),point(l,lo),point(r,lo),point(r,lo,.075),stone);
+  };
+  if(door){opening(.4,1.99,.08,.92,metal);strip(1.99,2.08,stone);strip(2.08,3.3,wall);}
+  else strip(.4,3.3,wall);
+  if(smallWindow){strip(3.3,3.39,stone);opening(3.39,4.02,.28,.72,glass);strip(4.02,4.12,stone);strip(4.12,6.5,wall);}
+  else{strip(3.3,4.12,wall);strip(4.12,6.5,mult(wall,1.025));}
+  strip(6.5,7,mult(red,weather));strip(7,8.2,mult(red,1.13*weather));
+  strip(8.2,9,wall);strip(9,9.25,mult(stone,1.11));strip(9.25,9.47,metal);
+  strip(9.47,9.5,metal);strip(9.5,9.61,metal);
+  strip(9.61,10.31,metal,0,.09);
+  pane(9.61,9.94,mult(glass,.67+.28*weather));
+  strip(9.94,9.98,metal,.09,.91);
+  pane(9.98,10.31,mult(glass,1.12*weather));
+  strip(9.61,10.31,metal,.91,1);
+  strip(10.31,10.43,metal);strip(10.43,10.47,brass);
+  strip(10.47,11.28,mult(roof,.82+.30*h2(Math.floor(z),panel,2382)));
+  const rail=(low,high,u0=0,u1=1)=>b.face(point(u1,low,0,1.01),point(u0,low,0,1.01),point(u0,high,0,1.01),point(u1,high,0,1.01),metal);
+  rail(9.72,9.754);rail(9.98,10.028);rail(9.47,10.028,0,.085);
+ }
+ box(b,x,y+1.2,z+3.2,3.2,2.4,2.5,lime,0,true);
+ box(b,x,y+2.37,z+3.2,3.6,.3,2.9,roof);
+}
 // An irregular sea stack, built as a weathered ring mesh rather than a sphere.
 // The same angular displacement runs through the rings so the strata line up.
 import {addSeaStack,addSeaArch} from './sea-landmark-shapes.js';
+import {addArchLandmark,isArchLandmarkReserved} from './arch-landmark.js';
 function seaStack(b,x,z,sx,sz,h,seed){
  if(b.stone){addSeaStack(b,x,z,sx,sz,h,seed,{rng,WATER,sc,mult,blend});return;}
  const R=rng(seed,840),n=16,taper=[1.16,1.03,.9,.81,.68,.52,.37],up=[-.22,.02,.22,.41,.64,.86,1.0],rs=Array.from({length:n},()=>.76+.44*R()),caps=Array.from({length:n},()=>.88+.17*R()),offset=(R()-.5)*1.05,skew=(R()-.5)*.34;let prev=[];
@@ -922,7 +1360,11 @@ function woodBench(b,o,z){
 function coastalHouse(b,o,z,w,d,h,wall,roof,seed,shop=false){
  const X=roadX(z)+o,Y=terrainAt(b,o,z),angle=-Math.atan(roadSlope(z)),ca=Math.cos(angle),sa=Math.sin(angle),p=(x,y,k)=>[X+x*ca+k*sa,Y+y,z-x*sa+k*ca];
  const bx=(x,y,k,a,c,e,col,tag=false)=>{const q=p(x,y,k);box(b,q[0],q[1],q[2],a,c,e,col,angle,tag);};
- const stone=tint(0xb0a796),trim=tint(0xe2d8c2),shadow=tint(0x394d50),glass=tint(0x6d8a91),roofDark=mult(roof,.75),wood=tint(0x6f7b72);
+ const stone=tint(0xa59d88),trim=tint(0xece0c7),shadow=tint(0x263739),glass=tint(0x54767b),wood=tint(0x535e54);
+ const coastalPalette=[0xe6cfaa,0xe6d4b7,0xc6d0be,0xd9b690];
+ wall=blend(wall,tint(coastalPalette[((seed%4)+4)%4]),.69);
+ roof=blend(roof,tint(0xb05634),.42);
+ const roofDark=mult(roof,.72);
  // Raised, stepped foundation conceals the natural hillside grade.
  let base=-1.12;for(const dx of [-w*.5-.26,w*.5+.26])for(const dz of [-d*.5-.275,d*.5+.275]){const q=p(dx,0,dz);base=Math.min(base,terrainAt(b,q[0]-roadX(q[2]),q[2])-Y-.10);}bx(0,(base+.265)*.5,0,w+.52,.265-base,d+.55,stone,true);bx(0,h*.5,0,w,h,d,wall,3);
  bx(0,h-.03,0,w+.19,.21,d+.16,trim);
@@ -934,7 +1376,11 @@ function coastalHouse(b,o,z,w,d,h,wall,roof,seed,shop=false){
  b.tri(p(w/2,h,d/2),p(0,peak-.07,d/2),p(-w/2,h,d/2),wall,{plane:'xy',scale:1,tag:3});
  bx(0,peak-.015,0,.115,.12,2*l,roofDark);
  // Rain gutters, flue and original roof seam bands.
- for(const side of [-1,1])bx(side*a,y-.04,0,.13,.11,2*l,roofDark);
+ for(const side of [-1,1]){
+  bx(side*a,y-.04,0,.13,.11,2*l,roofDark);
+  // Painted fascia sits entirely below the existing eave footprint.
+  bx(side*(a-.075),y-.145,0,.13,.108,2*l-.06,mult(trim,.79));
+ }
  for(let k=-l+.48;k<l-.3;k+=Math.max(1.2,d/6)){const c=mult(roof,1.08);b.face(p(-a,y+.024,k),p(0,peak+.024,k),p(0,peak+.024,k+.075),p(-a,y+.024,k+.075),c);}
  bx(w*.22,h+1.28,-d*.19,.55,1.55,.67,wall,3);bx(w*.22,h+2.03,-d*.19,.74,.16,.83,stone);
  function window(s,k,wy,ww=.98,wh=.90){
@@ -957,9 +1403,17 @@ function coastalHouse(b,o,z,w,d,h,wall,roof,seed,shop=false){
  bx(-w*.5-.153,1.03,d*.16+.33,.045,.095,.048,tint(0xbb9467));bx(-w*.5-.16,1.47,d*.16,.027,.61,.48,shadow,5);
  for(const k of [-d*.30,d*.39]){bx(-w*.5-.41,.18,k,.52,.41,.52,tint(0x98765a));bx(-w*.5-.41,.46,k,.45,.20,.45,sc.moss);}
 
- if(shop){bx(-w*.5-.72,2.47,0,1.63,.22,d*.82,roof);
+ if(shop){
+  // The shop keeps its existing footprint and posts. A sloping fabric
+  // awning behind the front beam gives the roadside facade a deeper edge.
+  const left=-w*.5-1.47,right=-w*.5-.13,span=d*.78;
+  const cloth=tint(seed%2?0x984935:0x426b59),stripe=tint(0xe3cfaa);
+  for(let i=0;i<12;i++){
+   const z0=span*(i/12-.5),z1=span*((i+1)/12-.5),color=i%3===0?stripe:cloth;
+   b.face(p(left,2.43,z0),p(right,2.82,z0),p(right,2.82,z1),p(left,2.43,z1),color);
+   b.face(p(left,2.28,z0),p(left,2.43,z0),p(left,2.43,z1),p(left,2.28,z1),mult(color,.80));
+  }
   for(const k of [-d*.35,0,d*.35])bx(-w*.5-1.38,1.25,k,.13,2.42,.13,wood);
-  for(const k of [-d*.28,d*.28])bx(-w*.5-1.46,2.68,k,.16,.34,d*.43,tint(seed%2?0xa85f45:0x52716a));
  }else if(h>4.6){bx(-w*.5-.43,h*.51,d*.12,.93,.19,2.72,stone);for(const k of [-1.24,-.62,0,.62,1.24])bx(-w*.5-.89,h*.51+.52,d*.12+k,.08,.91,.08,trim);bx(-w*.5-.89,h*.51+.98,d*.12,.095,.105,2.68,trim);}
 }
 // overlookSurface is imported from ./offroad-surface.js.
@@ -1098,7 +1552,7 @@ function viaduct(b,zc,mobile){
  rail(b,begin,end,8.38,mobile);
 }
 import {addPierDeck,addLandingBoards} from './harbour-pier.js';
-import {addMooredLaunch,addLandingSafety} from './harbour-dressing.js';
+import {addMooredLaunch,addLandingSafety,addQuayDressing} from './harbour-dressing.js';
 function harbour(b,zc,id){
  // A small working coastal pier, shoreline boathouses, and original hull
  // silhouettes. Geometry stays well outside the road and traffic lanes.
@@ -1124,6 +1578,7 @@ function harbour(b,zc,id){
  // Exact existing bollard sites from addPierDeck(). Mooring ropes
  // terminate on existing pier hardware, not a guessed floating point.
  const mainTop=y+.235,crossTop=y+.24;
+ addQuayDressing(b,{x,z,mainTop,crossTop},dressingCtx);
  const boat=(xx,zz,col,variant,dock)=>addMooredLaunch(b,{x:xx,z:zz,water:WATER,paint:tint(col),variant,dock},dressingCtx);
  boat(x-21.3,z-5.7,0x708b86,0,[x-21.83,mainTop+.37,z-1.67]);
  boat(x-32.6,z+7.3,0xa8684d,1,[x-30.62,crossTop+.37,z+4.37]);
@@ -1176,7 +1631,15 @@ function drawTerrain(tile,z0,mobile=false,sg=false){
   for(let n=0;n<os.length;n++){
    const o=os[n],vy=meshHeight(o,z,mobile,cut,row,sg),tag=mobile?[0,0]:cliffTag(o,z,cut,row);
    if(sg&&!mobile&&o>0)tag[0]*=1-stonegateBenchWeight(o,z);
-   const i=land.v([rx+o,vy,z],terrainAppearance(o,z,vy,mobile,cut,tag,row));
+   let color=terrainAppearance(o,z,vy,mobile,cut,tag,row);
+   if(!mobile&&inTownSward(o,z)&&!reservedScenery(o,z)&&row.bridge<=.14&&tag[0]<=.045){
+    const rise=vy-row.roadY;
+    if(rise>4){
+     const grade=Math.abs(meshHeight(o+.65,z,false,cut,row,sg)-meshHeight(o-.65,z,false,cut,row,sg))/1.3;
+     color=townSlopeSward(townHillsidePigment(color,o,z,rise,grade,noise),o,z,rise,grade,noise);
+    }
+   }
+   const i=land.v([rx+o,vy,z],color);
    if(!mobile){land.cliff.push(...tag);
     // At the existing plateau/toe stations, UV feather and bed coverage
     // meet across the same shared streamed rows. No extra surface cells.
@@ -1269,11 +1732,88 @@ function heroSites(tile,z0){
  }
  return out;
 }
+// Reuse spare values in the existing terrain attribute. Positive values
+// belong to woodland, while the negative band describes open inland grass.
+function tagDaylightMeadow(tile,z0,blocked){
+ if(z0>=-64||z0+L<=-970)return;
+ const land=tile.ground;
+ for(let i=0;i<land.p.length;i+=3){
+  const y=land.p[i+1],z=land.p[i+2],o=land.p[i]-roadX(z);
+  if(o<8.6||o>89||z<=-970||z>=-64||y<=WATER+1.2)continue;
+  const index=i/3;
+  if(land.cliff[index*2]>.31||blocked(o,z,1.5)||bridgeWeight(z)>.12)continue;
+  const field=noise(o*.062,z*.041,2341);
+  const edge=8.6+1.2*noise(o*.021,z*.092,2342);
+  const weight=sm(edge,edge+2.2,o)*(1-sm(54,89,o))*sm(-970,-860,z)*(1-sm(-158,-64,z));
+  const cover=weight*mix(.33,.99,sm(.21,.77,field));
+  if(cover<=0||land.habitat?.[index]>0)continue;
+  if(!land.habitat)land.habitat=new Float32Array(land.p.length/3);
+  land.habitat[index]=-cover;
+ }
+}
+// Re-compose existing foliage instances for one inland coastal stretch.
+function planCoastalGroves(tile,blocked,surface){
+ const {id,plants,rocks}=tile;
+ if(id < -3||id > -1)return null;
+ const shifted=new Map();
+ const z0=id*L,original=plants.map(([s,x,y,z])=>({s,x,z,o:x-roadX(z)}));
+ const stems=original.filter(p=>p.s<5);
+ const eligible=original.map((p,i)=>({p,i})).filter(({p})=>
+  p.s>=5&&p.o>=16&&p.o<34&&!blocked(p.o,p.z,1.8));
+ let next=0;
+ const sites=[];
+ for(let group=0;group<6&&next<eligible.length;group++){
+  const center=z0+L*(group+.48)/6+(h2(id,group,2371)-.5)*14;
+  if(bridgeWeight(center)>.12)continue;
+  for(let j=0;j<21&&next<eligible.length;j++){
+   const v=eligible[next],src=plants[v.i];
+   const z=center+(h2(id,j+group*31,2372)-.5)*22;
+   if(z<z0+2||z>z0+L-2||bridgeWeight(z)>.12)continue;
+   const toe=rightCut(z).toe, o=clamp(toe-1.45+(h2(id,j+group*31,2373)-.5)*6.0,10.2,22);
+   const x=roadX(z)+o,y=surface(x,z);
+   const h=Math.min(2.15,src[5]*(1.12+.94*h2(id,j+group*31,2374)));
+   const width=Math.min(2.85,h*(src[0]===5?1.47:1.25));
+   if(o-width*.72<=8.35||blocked(o,z,width*.68)||y<WATER+.65)continue;
+   const slope=Math.hypot(surface(x+.42,z)-surface(x-.42,z),surface(x,z+.42)-surface(x,z-.42))/.84;
+   if(slope>.85)continue;
+   if(stems.some(p=>Math.hypot(p.x-x,p.z-z)<.65)||
+     rocks.some(r=>Math.hypot(r[0]-x,r[2]-z)<Math.max(r[4],r[5])*.65)||
+     sites.some(p=>Math.hypot(p[0]-x,p[1]-z)<.56))continue;
+   sites.push([x,z]);
+   const vigor=h2(id,j+group*31,2375);
+   shifted.set(v.i,[[src[0],x,y-.05,z,width,h,src[6],src[7]],[.76+.20*vigor,.90+.13*vigor,.69+.27*vigor]]);
+   next++;
+  }
+ }
+ // Layer irregular small crowns above the existing rock cut, keeping the
+ // original trunk/hero anchors untouched in the base planting inventory.
+ const borrowed=original.map((p,i)=>({p,i})).filter(({p})=>p.s<5&&p.s!==0&&p.o>60);
+ const canopy=[];
+ for(let group=0;group<6&&canopy.length<borrowed.length;group++){
+  const center=z0+L*(group+.6)/6+(h2(id,group,2376)-.5)*12;
+  for(let j=0;j<32&&canopy.length<borrowed.length&&canopy.length<12;j++){
+   const z=center+(h2(id,group*37+j,2377)-.5)*27;
+   if(z<=z0+5||z>=z0+L-5||bridgeWeight(z)>.12)continue;
+   const o=Math.max(26,rightCut(z).toe+11)+13*h2(id,group*37+j,2378);
+   const x=roadX(z)+o,y=surface(x,z);
+   if(y-roadY(z)<7.5||blocked(o,z,3.5))continue;
+   const slope=Math.hypot(surface(x+.55,z)-surface(x-.55,z),surface(x,z+.55)-surface(x,z-.55))/1.1;
+   if(slope>.87||stems.some(p=>Math.hypot(p.x-x,p.z-z)<4)||
+      canopy.some(p=>Math.hypot(p[0]-x,p[1]-z)<4)||
+      rocks.some(r=>Math.hypot(r[0]-x,r[2]-z)<Math.max(r[4],r[5])*.75))continue;
+   const {i}=borrowed[canopy.length],src=plants[i],r=h2(id,j+group*47,2379);
+   const h=3.4+3.7*r,w=h*(src[0]<3?1.08:.74);
+   canopy.push([x,z]);
+   shifted.set(i,[[src[0],x,y-.05,z,w,h,src[6],src[7]],[.78+.20*r,.88+.10*r,.75+.16*r]]);
+  }
+ }
+ return shifted.size?shifted:null;
+}
 function makeTile(w,id){
 const mobile=w.quality==='low',z0=id*L,z1=z0+L, tile={id,mobile,feature:scenicKind(id),group:new THREE.Group(),foam:new Batch(),ground:new Batch(),road:new Batch(),prop:new Batch(!mobile),sign:new Batch(),plants:[],rocks:[]};
 const sg=w.stonegatePreview===true,bypass=sg&&isStonegateChunk(id);
 // Scenery reserve: the shared one, plus the bypass corridor on its two preview tiles.
-const blocked=(o,z,r=0)=>reservedScenery(o,z)||bypass&&stonegateReserved(o,z,r);
+const blocked=(o,z,r=0)=>reservedScenery(o,z)||(!mobile&&id===-5&&isArchLandmarkReserved(o,z,r))||bypass&&stonegateReserved(o,z,r);
 drawTerrain(tile,z0,mobile,sg);const foam=tile.foam;tile.prop.surface=(x,z)=>tileSurface(tile,z0,x,z);
 if(bypass)tile.stonegate=buildStonegateGeometry(tile,id,mobile);
 if(!mobile){let prev=-1;
@@ -1306,7 +1846,7 @@ for(let i=0;i<4;i++){let z=z0+(i+.5)*48,x=roadX(z)+8.45,y=terrainAt(props,8.45,z
  if(tile.feature==='viaduct'&&Math.abs(z-(z0+L*.5))<60||bypass&&stonegateReserved(8.45,z,.2))continue;box(props,x,y+.48,z,.13,.96,.15,sc.white,-Math.atan(sl));box(props,x,y+.82,z+.08,.09,.12,.045,sc.amber,-Math.atan(sl));}
 const harbourEntry=!mobile&&id===-13&&tile.feature==='harbour';
 if((mobile?((id%5)+5)%5===0:regionEntry(id))&&!harbourEntry&&!(bypass&&stonegateReserved(10.2,z0+91,2.3)))districtSign(props,tile.sign,id,z0+(tile.feature==='viaduct'?22:91),mobile);
-if(((id%16)+16)%16===14&&tile.feature!=='overlook'&&tile.feature!=='viaduct'){let z=z0+104,off=-cliffEdge(z)+2.6;lighthouse(props,off,z);}
+if(((id%16)+16)%16===14&&tile.feature!=='overlook'&&tile.feature!=='viaduct'){let z=z0+104,off=-cliffEdge(z)+2.6;if(mobile)lighthouse(props,off,z);else coastalLighthouse(props,off,z);}
 if(((id%13)+13)%13===9&&tile.feature!=='village'&&tile.feature!=='viaduct'){let z=z0+42;for(let k=0;k<3;k++){cabin(props,33+k*3.7,z+k*16,.88+pr()*.23);}}
 if(((id%8)+8)%8===6){const zz=z0+99,xx=roadX(zz)-72-pr()*55;
   stack(xx,zz,8+pr()*6,13+pr()*14,13+pr()*12,id*31-1);
@@ -1318,7 +1858,7 @@ const zc=z0+L*.5;
 if(tile.feature==='overlook')overlook(props,zc,mobile);
 if(tile.feature==='village'){tile.cottageCandidate=village(props,zc,mobile,id,tile.ground);if(props.hamletForecourt)tile.hamletForecourt=props.hamletForecourt;if(props.olivePress)tile.olivePress=props.olivePress;}
 if(tile.feature==='viaduct')viaduct(props,zc,mobile);
-if(!mobile&&tile.feature==='arch')seaArch(props,zc,id);
+if(!mobile&&tile.feature==='arch'){seaArch(props,zc,id);if(id===-5)tile.archLandmark=addArchLandmark(props,{id,roadX,roadY,roadSlope,surface:props.surface,box,tint,mult});}
 if(!mobile&&tile.feature==='beacon'){const start=props.i.length;lighthouse(props,-cliffEdge(zc)+2.0,zc);cabin(props,-cliffEdge(zc)+4.7,zc+9,.72);const site=planBeacon(id,props.surface);if(site)tile.beaconCandidate={site,start,count:props.i.length-start};}
 if(!mobile&&tile.feature==='harbour')tile.yachtCandidate=harbour(props,zc,id);
 if(!mobile&&!bypass)tile.retainingSite=roadsideMasonry(props,id,z0,tile.feature);
@@ -1462,6 +2002,9 @@ if(!mobile)tile.groundcover=plantCover({id,h2,surface:(x,z)=>tileSurface(tile,z0
   return true;
  }
 });
+if(!mobile&&id===-20)tile.groundcover.townHillside=plantTownHillside({id,h2,roadX,roadY,plants:tile.plants,rocks:tile.rocks,cover:tile.groundcover,
+ surface:(x,z)=>tileSurface(tile,z0,x,z),allowed:(o,z,width)=>!blocked(o,z,width*.58)&&bridgeWeight(z)<.13
+});
 if(!mobile)tile.landmarkGroves=createLandmarkGroves({id,z0,plants:tile.plants,groundcover:tile.groundcover,rocks:tile.rocks,retainingSite:tile.retainingSite,roadX,water:WATER,
  surface:(x,z)=>tileSurface(tile,z0,x,z),
  zoneAt:z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),village,bridge,cut:rightCut(z).weight};},
@@ -1472,7 +2015,7 @@ if(!mobile&&tile.landmarkGroves?.groups?.length)tile.successionCover=successionP
  zoneAt:z=>{const village=scenicWeight(z,'village',43,75),bridge=bridgeWeight(z);return {wood:woodlandPocket(z,village,bridge),r:coastRegion(z),village,bridge,cut:rightCut(z).weight};},
  allowed:(o,z)=>!blocked(o,z,1.5)
 });
-if(!mobile){const habitat=refineWoodlandSubstrate(tile,z0,roadX,WATER,(o,z)=>!blocked(o,z,1.5));if(habitat)tile.woodlandSubstrate=habitat;}
+if(!mobile){const habitat=refineWoodlandSubstrate(tile,z0,roadX,WATER,(o,z)=>!blocked(o,z,1.5));if(habitat)tile.woodlandSubstrate=habitat;if(!sg)tagDaylightMeadow(tile,z0,blocked);}
 // Bilateral tall woodland enclosure, dark undergrowth and mossy boulders near
 // the guardrail/bank toe. Stored separately and appended after appendGrovePool
 // so existing hero olive & hero hazel pool indices remain byte-for-byte intact.
@@ -1527,24 +2070,77 @@ if(bypass&&!mobile)tile.stonegateGreening=buildStonegateGreening(tile,{z0,surfac
 if(bypass&&!mobile)tile.stonegateUnderstory=buildStonegateUnderstory(tile,{z0,surface:props.surface,water:WATER,allowed:(o,z,pad)=>!blocked(o,z,pad)});
 tile.heroes=heroSites(tile,z0);
 if(!mobile&&id===-4&&tile.feature===''){const ctx={id,roadX,roadY,surface:props.surface,rightCut,cliffEdge,reservedScenery,plants:tile.plants,cover:tile.groundcover,rocks:tile.rocks,heroes:tile.heroes};const gallery=planRockfallGallery(props,ctx);if(gallery)tile.rockfallGallery=addRockfallGallery(props,gallery,{...ctx,tint,mult});}
-mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:w.landMat);mesh(tile.road,w.roadMat);mesh(tile.prop,mobile?w.propMat:w.propMatHigh);mesh(tile.sign,mobile?w.signMat:w.signMatHigh);delete tile.ground;delete tile.road;delete tile.prop;delete tile.sign;return tile;}
+if(!mobile&&!sg)tile.coastalGroves=planCoastalGroves(tile,blocked,props.surface);
+mesh(tile.foam,w.foamMat);delete tile.foam;mesh(tile.ground,mobile?w.landMatLow:w.landMat);mesh(tile.road,w.roadMat);mesh(tile.prop,mobile?w.propMat:w.propMatHigh);mesh(tile.sign,mobile?w.signMat:w.signMatHigh);delete tile.ground;delete tile.road;delete tile.prop;delete tile.sign;
+if(!mobile&&w.bermMat){
+ const bermGeo=buildTileWinterBermGeometry(THREE,{
+  tileId:id,z0,z1,feature:tile.feature,bypass,
+  hasRockfallGallery:!!tile.rockfallGallery,hasHarbourReserve:!!tile.harbourRockReserve,
+  roadX,roadY,cliffEdge,water:WATER,lookoutWeight,bridgeWeight,scenicWeight,
+  isTownChunk,isRidgeMarketChunk,
+  isReserved:(o,z,pad=0)=>blocked(o,z,pad),
+  surface:(x,z)=>tileSurface(tile,z0,x,z)
+ });
+ if(bermGeo){
+  const bermMesh=new THREE.Mesh(bermGeo,w.bermMat);
+  bermMesh.name='Winter snow plow berm';
+  bermMesh.castShadow=false;
+  bermMesh.receiveShadow=true;
+  bermMesh.visible=w._weather.snow>BERM_SNOW_THRESHOLD;
+  bermMesh.matrixAutoUpdate=false;
+  bermMesh.updateMatrix();
+  tile.group.add(bermMesh);
+  tile.winterBerm=bermMesh;
+ }
+}
+return tile;}
 import { CoastalCrags } from './coastal-crags.js';
 export class World{
  constructor(scene,quality='high'){
  this.scene=scene;this.quality=quality;this.tiles=new Map();
- this._disposed=false;this._weather={wetness:0,rain:0,mist:0,cloudCover:0,wind:[.012,.0038]};this._massif=null;this._massifUniforms=null;this._massifSky=null;this._roadRequested=false;this._terrainRequested=false;this._cliffRequested=false;this._cliffAttached=false;this._photoAttached=false;this._foliageRequested=false;this._foliagePhotoAttached=false;this._roadNormalRequested=false;this._roadNormalAttached=false;this._roadChipRequested=false;this._roadChipAttached=false;this._roadChipUniforms={uRoadChipMap:{value:null},uRoadChipMix:{value:0}};this._masonryRequested=false;this._masonryAttached=false;this._hamletNormalRequested=false;this._hamletNormalAttached=false;this._masonryUniforms={uMasonryMap:{value:null},uMasonryMix:{value:0},uHamletStoneNormal:{value:null},uHamletNormalMix:{value:0}};
+ this._disposed=false;this._snowUniform={value:0};this._weather={wetness:0,rain:0,mist:0,cloudCover:0,snow:0,wind:[.012,.0038]};this._massif=null;this._massifUniforms=null;this._massifSky=null;this._roadRequested=false;this._terrainRequested=false;this._cliffRequested=false;this._cliffAttached=false;this._photoAttached=false;this._foliageRequested=false;this._foliagePhotoAttached=false;this._roadNormalRequested=false;this._roadNormalAttached=false;this._roadChipRequested=false;this._roadChipAttached=false;this._roadChipUniforms={uRoadChipMap:{value:null},uRoadChipMix:{value:0}};this._masonryRequested=false;this._masonryAttached=false;this._hamletNormalRequested=false;this._hamletNormalAttached=false;this._masonryUniforms={uMasonryMap:{value:null},uMasonryMix:{value:0},uHamletStoneNormal:{value:null},uHamletNormalMix:{value:0}};
  this._heroRequested=false;this._heroAsset=null;this.heroes=null;this._houseRequested=false;this._houseAttached=false;this._houseUniforms={uHousePlaster:{value:null},uHouseRoof:{value:null},uHouseMix:{value:0},uHouseNight:{value:0}};
- this._assetTextures=new Set();this._photoUniforms={...createSwardUniforms(),uCoastRock:{value:null},uCoastGround:{value:null},uCoastPhotoMix:{value:0},uCoastCliffAlbedo:{value:null},uCoastCliffNormal:{value:null},uCoastCliffMix:{value:0},uCoastForest:{value:null},uCoastMineral:{value:null},uCoastForestNormal:{value:null},uCoastMineralNormal:{value:null},uCoastFloorMix:{value:0}};this.root=new THREE.Group();this.root.name='Coastal road and Highlands';scene.add(this.root);
+ this._assetTextures=new Set();this._photoUniforms={...createSwardUniforms(),uCoastRock:{value:null},uCoastGround:{value:null},uCoastPhotoMix:{value:0},uCoastCliffAlbedo:{value:null},uCoastCliffNormal:{value:null},uCoastCliffMix:{value:0},uCoastForest:{value:null},uCoastMineral:{value:null},uCoastForestNormal:{value:null},uCoastMineralNormal:{value:null},uCoastFloorMix:{value:0},uCoastSnow:this._snowUniform};this.root=new THREE.Group();this.root.name='Coastal road and Highlands';scene.add(this.root);
  this.roadMap=asphalt();this.foliageMap=floraAtlas();this.signMap=signTexture();this.signMapHigh=quality==='high'?createWayfindingAtlas(makeCanvas):null;
- this._roadWetUniforms={uRoadWetness:{value:0},uRoadRain:{value:0},uRoadMist:{value:0},uRoadCloud:{value:0},uRoadTime:{value:0},
+ this._roadWetUniforms={uPassLamps:{value:0},uRoadWetness:{value:0},uRoadRain:{value:0},uRoadMist:{value:0},uRoadCloud:{value:0},uRoadTime:{value:0},uRoadSnow:this._snowUniform,
    uRoadSkyHorizon:{value:new THREE.Color(0xd0e6ee)},uRoadSkyZenith:{value:new THREE.Color(0x4d90c3)},uRoadSkySun:{value:new THREE.Color(0xfff3dc)},uRoadSunDir:{value:new THREE.Vector3(-.65,.67,-.36).normalize()}};
  Object.assign(this._masonryUniforms,{uApronMap:{value:this.roadMap},uApronMix:{value:this.roadMap?1:0},uApronWetness:this._roadWetUniforms.uRoadWetness});
  Object.assign(this._photoUniforms,{uWoodMist:this._roadWetUniforms.uRoadMist,uWoodCloud:this._roadWetUniforms.uRoadCloud,uWoodSunDir:this._roadWetUniforms.uRoadSunDir,uWoodHorizon:this._roadWetUniforms.uRoadSkyHorizon,uWoodSun:this._roadWetUniforms.uRoadSkySun});
- this._roadRetroUniforms={uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0}};
- // Read only by the High wet-road shader; filled by setVehicleLights.
+ this._roadRetroUniforms={uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0},uRoadSnow:this._snowUniform,uRoadRain:this._roadWetUniforms.uRoadRain};
+ // Read only by the High road shader; filled by setVehicleLights.
  Object.assign(this._roadWetUniforms,createStreakUniforms(THREE.Vector4));
- const coastWater=createCoastalWater(this._roadWetUniforms);this.foamMat=coastWater.surf;this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms,this._roadChipUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this._lowLandDetail=new LowLandDetail();this.landMatLow=this._lowLandDetail.material;this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});this.propMatHigh=masonryMaterial(this._masonryUniforms,this._photoUniforms,this._houseUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});this.signMatHigh=new THREE.MeshLambertMaterial({map:this.signMapHigh,color:this.signMapHigh?0xffffff:0x315846,side:THREE.DoubleSide});
+ const coastWater=createCoastalWater(this._roadWetUniforms);this.foamMat=coastWater.surf;this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms,this._roadChipUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this._lowLandDetail=new LowLandDetail();this._lowLandDetail.uniforms.uLowLandSnow=this._snowUniform;this.landMatLow=this._lowLandDetail.material;this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+ this.propMat.onBeforeCompile=s=>{s.uniforms.uPropSnow=this._snowUniform;s.vertexShader='varying float vLowPropUp;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+  #ifdef USE_INSTANCING
+   vLowPropUp=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal).y;
+  #else
+   vLowPropUp=normalize(mat3(modelMatrix)*objectNormal).y;
+  #endif`);
+  s.fragmentShader='varying float vLowPropUp; uniform float uPropSnow;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+   if(uPropSnow>.001){float pl=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(pl)*vec3(.90,.93,.97),uPropSnow*.40);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.56,.58,.62),clamp(smoothstep(.45,.82,vLowPropUp)*.82*uPropSnow,0.,.85));}`);};
+ this.propMat.customProgramCacheKey=()=>'coast-low-prop-snow-1';
+ this.propMatHigh=masonryMaterial(this._masonryUniforms,this._photoUniforms,this._houseUniforms);this.signMat=new THREE.MeshLambertMaterial({map:this.signMap,color:this.signMap?0xffffff:0x315846,side:THREE.DoubleSide});this.signMatHigh=new THREE.MeshLambertMaterial({map:this.signMapHigh,color:this.signMapHigh?0xffffff:0x315846,side:THREE.DoubleSide});
+ this._bermEaseUniform={value:0};this.bermMat=createWinterBermMaterial(THREE,this._snowUniform,this._bermEaseUniform);
  this.foliageMat=new THREE.MeshBasicMaterial({map:this.foliageMap,side:THREE.DoubleSide,alphaTest:.43,color:this.foliageMap?0xffffff:0x55684a});this.foliageMat.forceSinglePass=true;
+ this.foliageMat.onBeforeCompile=s=>{s.uniforms.uFoliageSnow=this._snowUniform;s.vertexShader='varying float vFoliageY; varying vec3 vFoliageWorld;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+  vFoliageY=clamp(position.y,0.,1.);
+  vec4 fWorld=vec4(transformed,1.);
+  #ifdef USE_INSTANCING
+   fWorld=instanceMatrix*fWorld;
+  #endif
+  vFoliageWorld=(modelMatrix*fWorld).xyz;`);
+  s.fragmentShader='varying float vFoliageY; varying vec3 vFoliageWorld; uniform float uFoliageSnow;\n'+s.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
+   if(uFoliageSnow>.001){
+    float fl=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(fl)*vec3(.86,.89,.92),uFoliageSnow*.76);
+    float fNeedle=smoothstep(.014,.065,fl);
+    float fBough=.5+.5*sin(vFoliageWorld.x*1.35+vFoliageWorld.y*2.1+vFoliageWorld.z*1.05);
+    float fClump=.5+.5*cos(vFoliageWorld.x*.47-vFoliageWorld.z*.63+vFoliageWorld.y*.9);
+    float fCanopy=smoothstep(.16,.72,vFoliageY)*(.55+.45*fClump);
+    float fCap=clamp((fCanopy*.82+smoothstep(.52,.92,vFoliageY)*.35)*fNeedle*(.58+.42*fBough)*uFoliageSnow,0.,.86);
+    diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.56,.59,.64),vec3(.68,.71,.75),fBough),fCap);
+   }`);};
+ this.foliageMat.customProgramCacheKey=()=>'coast-foliage-snow-1';
  this._foliageViews=new FoliageViews();this._oliveHero=new OliveHero(this);this._hazelNear=new HazelNear(this);this._groundCover=new GroundCover();this.foliage=[];this.foliageHigh=[];this.foliageLow=[];for(let s=0;s<8;s++){const hi=planeAtlas(s),lo=s<5?planeAtlas(s,2):null;this.foliageHigh.push(hi);this.foliageLow.push(lo);const im=new THREE.InstancedMesh(quality==='low'&&lo?lo:hi,this.foliageMat,s<5?400:1250);im.count=0;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.frustumCulled=false;this.root.add(im);this.foliage.push(im);}
  this.rockHigh=stoneGeometry();this.rockLow=stoneGeometry(0);this.rockMatHigh=createInlandRockMaterial(this.propMat,this._photoUniforms);this._inlandRockDesktop=inlandRockDesktop();this.rocks=new THREE.InstancedMesh(quality==='low'?this.rockLow:this.rockHigh,this.propMat,450);this.rocks.count=0;this.rocks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.rocks.frustumCulled=false;this.root.add(this.rocks);
  const wg=new THREE.PlaneGeometry(5400,5400);wg.rotateX(-PI/2);
@@ -1557,7 +2153,7 @@ export class World{
  this.waterGeoLow.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
  this.waterMat=coastWater.water;this.waterMatLow=new THREE.MeshBasicMaterial({vertexColors:true,color:0xffffff});
  this.water=new THREE.Mesh(quality==='low'?this.waterGeoLow:wg,quality==='low'?this.waterMatLow:this.waterMat);this.water.position.y=WATER;this.water.name='Pacific swell';this.root.add(this.water);
- this._crags=new CoastalCrags(this,{roadX,h2,rightCut:z=>this.stonegatePreview===true&&isStonegateChunk(Math.floor(z/L))?{...rightCut(z),weight:0}:rightCut(z)});this._cottage=new CottageHero(this);this._beacon=new LighthouseHero(this);this._yacht=new YachtHero(this);this._townProps=new TownPhotorealProps(this);this._townPeople=new TownPeople(this);this._townScanLamps=new TownScanLamps(this);this._shoreBoulders=new ShoreBoulders(this);this.obj=new THREE.Object3D();this.col=new THREE.Color();this.elapsed=0;this.zone=Infinity;this.sun=null;this._pendingTextures=0;this._textureWaiters=[];this._configureQuality();this.update(0,0,.57);this._loadRoadPhoto();this._loadFoliagePhoto();if(this.quality==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadRoadChip();this._loadMasonryPhoto();this._loadCliffPhotos();this._loadHousePhotos();this._loadHero();}
+ this._crags=new CoastalCrags(this,{roadX,h2,rightCut:z=>this.stonegatePreview===true&&isStonegateChunk(Math.floor(z/L))?{...rightCut(z),weight:0}:rightCut(z)});this._cottage=new CottageHero(this);this._beacon=new LighthouseHero(this);this._yacht=new YachtHero(this);this._townProps=new TownPhotorealProps(this);this._townPeople=new TownPeople(this);this._townScanLamps=new TownScanLamps(this);this._shoreBoulders=new ShoreBoulders(this);this._viaGritBin=new ViaGritBin(this);this.obj=new THREE.Object3D();this.col=new THREE.Color();this.elapsed=0;this.zone=Infinity;this.sun=null;this._pendingTextures=0;this._textureWaiters=[];this._configureQuality();this.update(0,0,.57);this._loadRoadPhoto();this._loadFoliagePhoto();if(this.quality==='high'){this._loadTerrainPhotos();this._loadRoadNormal();this._loadRoadChip();this._loadMasonryPhoto();this._loadCliffPhotos();this._loadHousePhotos();this._loadHero();}
  }
  _beginTextureLoad(){
   this._pendingTextures++;let done=false;
@@ -1811,7 +2407,8 @@ export class World{
  _configureQuality(){
  this._lowLandDetail?.setQuality(this.quality);
  if(this.quality==='low'){this._oliveHero.suspend();this._hazelNear.suspend();this._crags.sync(this.zone);}
- const mobile=this.quality==='low';if(!mobile&&!this.signMapHigh){this.signMapHigh=createWayfindingAtlas(makeCanvas);this.signMatHigh.map=this.signMapHigh;this.signMatHigh.color.setHex(this.signMapHigh?0xffffff:0x315846);this.signMatHigh.needsUpdate=true;}if(mobile){this._photoUniforms.uCoastFloorMix.value=0;this._photoUniforms.uCoastSwardMix.value=0;}if(mobile){this._cottage?.suspend();this._beacon?.suspend();this._yacht?.suspend();this._townProps?.suspend();this._townPeople?.suspend();this._townScanLamps?.suspend();this._shoreBoulders?.suspend();}if(this.heroes){this.heroes.visible=!mobile;if(mobile)this.heroes.count=0;}if(mobile)this._clearMassif();if(mobile)for(const tile of this.tiles.values())for(const mesh of tile.group.children){mesh.castShadow=false;if(mesh.material===this.propMatHigh)mesh.material=this.propMat;if(mesh.material===this.landMat){mesh.material=this.landMatLow;mesh.receiveShadow=false;}}
+ const mobile=this.quality==='low';if(!mobile&&!this.signMapHigh){this.signMapHigh=createWayfindingAtlas(makeCanvas);this.signMatHigh.map=this.signMapHigh;this.signMatHigh.color.setHex(this.signMapHigh?0xffffff:0x315846);this.signMatHigh.needsUpdate=true;}if(mobile){this._photoUniforms.uCoastFloorMix.value=0;this._photoUniforms.uCoastSwardMix.value=0;}if(mobile){this._cottage?.suspend();this._beacon?.suspend();this._yacht?.suspend();this._townProps?.suspend();this._townPeople?.suspend();this._townScanLamps?.suspend();this._shoreBoulders?.suspend();this._viaGritBin?.suspend();}if(this.heroes){this.heroes.visible=!mobile;if(mobile)this.heroes.count=0;}if(mobile)this._clearMassif();if(mobile)for(const tile of this.tiles.values())for(const mesh of tile.group.children){mesh.castShadow=false;if(mesh.material===this.propMatHigh)mesh.material=this.propMat;if(mesh.material===this.landMat){mesh.material=this.landMatLow;mesh.receiveShadow=false;}}
+ for(const tile of this.tiles.values())if(tile.winterBerm)tile.winterBerm.visible=!mobile&&this._weather.snow>BERM_SNOW_THRESHOLD;
  const nextRoad=mobile?this.roadMatLow:this.roadMatHigh;if(nextRoad!==this.roadMat){const oldRoad=this.roadMat;for(const tile of this.tiles.values())for(const mesh of tile.group.children)if(mesh.material===oldRoad){mesh.material=nextRoad;mesh.receiveShadow=!mobile;}this.roadMat=nextRoad;}
  this._roadChipUniforms.uRoadChipMix.value=!mobile&&this._roadChipAttached?1:0;
  for(let s=0;s<this.foliage.length;s++){const m=this.foliage[s];m.geometry=mobile&&this.foliageLow[s]?this.foliageLow[s]:this.foliageHigh[s];m.visible=!mobile||s<5;m.castShadow=!mobile&&s<5;}
@@ -1820,6 +2417,7 @@ export class World{
  for(const t of [this.roadMap,this.foliageMap,this.signMap])if(t&&t.anisotropy!==(mobile?1:4)){t.anisotropy=mobile?1:4;t.needsUpdate=true;}
  }
  _clearMassif(){
+  this._winterRidge?.dispose();this._winterRidge=null;
   this._massifCache=null;
   if(!this._massif)return;
   this.root.remove(this._massif);this._massif.geometry.dispose();this._massif.material.dispose();
@@ -1828,7 +2426,10 @@ export class World{
  _rebuildMassif(id){
   const g=massifGeometry(id,this._massifCache||(this._massifCache={raw:new Map(),shaded:new Map()}));
   if(this._massif){const old=this._massif.geometry;this._massif.geometry=g;old.dispose();return;}
-  this._massifUniforms={uMassifHorizon:{value:new THREE.Color(0xd0e6ee)},uMassifZenith:{value:new THREE.Color(0x4d90c3)},uMassifNear:{value:150},uMassifFar:{value:1050},uMassifMist:{value:this._weather.mist},uMassifSolar:this._roadWetUniforms.uRoadSunDir,uMassifSolarColor:this._roadWetUniforms.uRoadSkySun,uMassifCloud:this._roadWetUniforms.uRoadCloud,uMassifRain:this._roadWetUniforms.uRoadRain};
+  this._massifUniforms={uMassifHorizon:{value:new THREE.Color(0xd0e6ee)},uMassifZenith:{value:new THREE.Color(0x4d90c3)},uMassifNear:{value:150},uMassifFar:{value:1050},uMassifMist:{value:this._weather.mist},uMassifSolar:this._roadWetUniforms.uRoadSunDir,uMassifSolarColor:this._roadWetUniforms.uRoadSkySun,uMassifCloud:this._roadWetUniforms.uRoadCloud,uMassifRain:this._roadWetUniforms.uRoadRain,uMassifSnow:this._snowUniform,uMassifRock:this._photoUniforms.uCoastCliffAlbedo,uMassifRockMix:this._photoUniforms.uCoastCliffMix};
+  const ridgeWeight={value:0};
+  this._massifUniforms.uRidgeWeight=ridgeWeight;
+  this._winterRidge=new WinterRidge(THREE,this.root,this._massifUniforms,ridgeWeight);
   this._massif=new THREE.Mesh(g,massifMaterial(this._massifUniforms));
   this._massif.name='Across-bay massif / marine haze';this._massif.castShadow=false;this._massif.receiveShadow=false;this._massif.matrixAutoUpdate=false;this._massif.updateMatrix();this.root.add(this._massif);
  }
@@ -1839,28 +2440,45 @@ export class World{
   const sky=this._massifSky?.material.uniforms;
   if(sky){u.uMassifHorizon.value.copy(sky.horizon.value);u.uMassifZenith.value.copy(sky.zenith.value);}
   else if(fog?.color){u.uMassifHorizon.value.copy(fog.color);u.uMassifZenith.value.copy(fog.color);}
-  if(fog?.isFog){u.uMassifNear.value=fog.near;u.uMassifFar.value=fog.far;}
+  if(fog?.isFog){
+   const daylight=sm(.31,.57,u.uMassifSolar.value.y);
+   const clear=(1-sm(.12,.32,this._weather.mist))*(1-sm(.47,.86,this._weather.cloudCover))*
+    (1-sm(.016,.15,this._weather.rain))*(1-sm(.04,.25,this._weather.wetness));
+   // Keep far extinction in the existing shader. Shift only the High
+   // near fog start, enough to separate ridges under clear daytime light.
+   const separation=Math.min(365,Math.max(0,(fog.far-fog.near)*.48));
+   u.uMassifNear.value=fog.near+separation*daylight*clear;
+   u.uMassifFar.value=fog.far;
+  }
  }
  // Same actual world-space lamp and target as the renderer. No per-frame
  // allocation, no new light, and no change to road geometry/physics.
- setHeadlight(position,target){
+ setHeadlight(position,target,enabled=true){
   const u=this._roadRetroUniforms;
   if(!position?.isVector3||!target?.isVector3||
      !Number.isFinite(position.x+position.y+position.z+target.x+target.y+target.z)||
      position.distanceToSquared(target)<.001)return false;
   u.uRoadLampPosition.value.copy(position);
-  u.uRoadLampDirection.value.copy(target).sub(position).normalize();
+  if(enabled)u.uRoadLampDirection.value.copy(target).sub(position).normalize();else u.uRoadLampDirection.value.set(0,0,0);
   return true;
  }
- // Wet-night lamp reflections. Pass a null player (garage) for none.
+ // Night lamp spill and wet reflections. A null player clears the garage.
+ setPassLighting(enabled){this._roadWetUniforms.uPassLamps.value=enabled?1:0;}
  setVehicleLights(player,actors){
   return packVehicleLights(this._roadWetUniforms,player,actors,this.quality==='high'&&
-   this._weather.wetness>.002&&this._roadRetroUniforms.uRoadRetroStrength.value>0);
+   this._roadRetroUniforms.uRoadRetroStrength.value>0);
  }
  // Optional weather contract; deterministic owner-supplied state, no fetch.
  setWeather(state={}){
   if(Number.isFinite(state.roadRetroStrength))this._roadRetroUniforms.uRoadRetroStrength.value=clamp(state.roadRetroStrength,0,1);
-  for(const key of ['wetness','rain','mist','cloudCover'])if(Number.isFinite(state[key]))this._weather[key]=clamp(state[key],0,1);
+  for(const key of ['wetness','rain','mist','cloudCover','snow'])if(Number.isFinite(state[key]))this._weather[key]=clamp(state[key],0,1);
+  if(!Number.isFinite(state.snow))this._weather.snow=0;
+  this._snowUniform.value=this._weather.snow;
+  this._bermEaseUniform.value=bermWeatherEase(this._weather.snow);
+  const showBerms=this.quality!=='low'&&this._weather.snow>BERM_SNOW_THRESHOLD;
+  for(const tile of this.tiles.values())if(tile.winterBerm)tile.winterBerm.visible=showBerms;
+  this._viaGritBin?.syncSnow?.(this._weather.snow);
+  if(this._foliageViews?.light?.uCoastLeafSnow)this._foliageViews.light.uCoastLeafSnow.value=this._weather.snow;
   if(Array.isArray(state.wind)&&state.wind.length>=2&&Number.isFinite(state.wind[0])&&Number.isFinite(state.wind[1])){this._weather.wind[0]=clamp(state.wind[0],-.10,.10);this._weather.wind[1]=clamp(state.wind[1],-.10,.10);}
   if(this._massifUniforms)this._massifUniforms.uMassifMist.value=this._weather.mist;
   const road=this._roadWetUniforms;
@@ -1879,7 +2497,7 @@ export class World{
  let id=Math.floor(z/L),mobile=this.quality==='low',far=mobile?3:6,back=mobile?1:2,pending=0;
  const lo=id-(facing<0?back:far),hi=id+(facing<0?far:back);
  this._oliveHero.beginRefill();this._hazelNear.beginRefill();this._shoreBoulders?.beginRefill();
- for(const [i,t] of this.tiles){if(t.mobile!==mobile||i<lo||i>hi){this._cottage?.beforeEvict(t);this._beacon?.beforeEvict(t);this._yacht?.beforeEvict(t);this._townProps?.beforeEvict(t);this._townScanLamps?.beforeEvict(t);this.root.remove(t.group);for(const m of t.group.children)m.geometry.dispose();this.tiles.delete(i);}}
+ for(const [i,t] of this.tiles){if(t.mobile!==mobile||i<lo||i>hi){this._cottage?.beforeEvict(t);this._beacon?.beforeEvict(t);this._yacht?.beforeEvict(t);this._townProps?.beforeEvict(t);this._townScanLamps?.beforeEvict(t);this._viaGritBin?.beforeEvict(t);this.root.remove(t.group);for(const m of t.group.children)m.geometry.dispose();this.tiles.delete(i);}}
  for(let k=0;k<=hi-lo;k++){const i=facing>0&&budget!==Infinity?hi-k:lo+k;if(this.tiles.has(i))continue;if(budget--<=0){pending++;continue;}const t=makeTile(this,i);this.tiles.set(i,t);this.root.add(t.group);}
  if(!mobile)this._rebuildMassif(id);
  for(const m of this.foliage)m.count=0;this.rocks.count=0;
@@ -1887,10 +2505,15 @@ export class World{
   // Only nearby solid architectural batches and mature tree silhouettes
   // contribute to the desktop shadow pass. No grass/rock/terrain casters.
   for(const m of t.group.children)m.castShadow=!mobile&&d<=1&&m.material===this.propMatHigh;
-   for(let j=0;j<t.plants.length;j++){const [s,x,y,z0,w,h,a,k]=t.plants[j],m=this.foliage[s];if(m.count>=m.instanceMatrix.count)continue;
+   for(let j=0;j<t.plants.length;j++){
+    // Use the same seeded arrangement whenever this distance tier is active.
+    const alternate=!mobile&&d<=2?t.coastalGroves?.get(j):null;
+    const [s,x,y,z0,w,h,a,k]=alternate?.[0]??t.plants[j],m=this.foliage[s];if(m.count>=m.instanceMatrix.count)continue;
    if(mobile&&(s>=5||d>1||j%3!==0))continue;
    if(!mobile&&s>=5&&d>2)continue;if(!mobile&&s<5&&(d===4&&j%4===3||d>=5&&j%2!==0))continue;
-   this.obj.position.set(x,y,z0);this.obj.rotation.set(0,a,0);this.obj.scale.set(w,h,w);this.obj.updateMatrix();m.setMatrixAt(m.count,this.obj.matrix);this.col.setRGB(k,k*.994,k*.981);m.setColorAt(m.count++,this.col);if(olive?.plantIndex===j)this._oliveHero.register(olive,m.count-1);}
+   this.obj.position.set(x,y,z0);this.obj.rotation.set(0,a,0);this.obj.scale.set(w,h,w);this.obj.updateMatrix();m.setMatrixAt(m.count,this.obj.matrix);const shade=alternate?.[1];
+   this.col.setRGB(shade?k*shade[0]:k,shade?k*shade[1]:k*.994,shade?k*shade[2]:k*.981);
+   m.setColorAt(m.count++,this.col);if(olive?.plantIndex===j)this._oliveHero.register(olive,m.count-1);}
    for(let ri=0;ri<t.rocks.length;ri++){if(mobile&&(d>1||ri%4!==0))continue;const [x,y,zz,w,h,len,a,q]=t.rocks[ri],m=this.rocks;this.obj.position.set(x,y,zz);this.obj.rotation.set(q*.36,a,q*.27);this.obj.scale.set(w,h,len);this.obj.updateMatrix();m.setMatrixAt(m.count++,this.obj.matrix);if(this._shoreBoulders?.eligible())this._shoreBoulders.register(t.rocks[ri],m.count-1,roadX(zz),WATER);}
  }
  appendGrovePool(this,id);
@@ -1923,11 +2546,18 @@ export class World{
    const id=Math.floor(zz/L),t=this.tiles.get(id),x=roadX(zz)+o,half=w*.58;
    if(!t?.vergeTerrain||reservedScenery(o,zz)||t.stonegate&&stonegateReserved(o,zz,half)||isTownReserved(o,zz,half)||isRidgeMarketReserved(o,zz,half)||Math.abs(o)<7.9+half||o < -cliffEdge(zz)+.5+half||!galleryVergeClear(t.rockfallGallery,x,zz,w))return null;
    const y=tileSurface(t,id*L,x,zz),s=tileSurface(t,id*L,x+half,zz),r=tileSurface(t,id*L,x-half,zz);
-   return y>WATER+.6&&Math.abs(s-r)<half*.9?[x,y]:null;
+   const f=tileSurface(t,id*L,x,zz+half),b=tileSurface(t,id*L,x,zz-half);
+   if(y<=WATER+.6||Math.abs(s-r)>=half*.9||Math.abs(f-b)>=half*.9)return null;
+   const floorY=Math.min(y,s,r,f,b),seatedY=Math.min(y,floorY+half*.22);
+   const tiltZ=clamp((s-r)/(2*half)*.55,-.24,.24),tiltX=clamp(-(f-b)/(2*half)*.55,-.24,.24);
+   return [x,seatedY,tiltX,tiltZ];
   });
  }
- this.vergeDetail?.update(z,this.quality==='high');this._oliveHero.sync(z);this._hazelNear.sync(z);this._cottage.sync(z);this._beacon.sync(z);this._yacht.sync(z,this.elapsed);this._townProps.sync(z);this._townPeople?.sync(z);this._townScanLamps?.sync(z,phase);this._shoreBoulders?.sync(z);
- if(this._massif)this._updateMassifAir();
+ this.vergeDetail?.update(z,this.quality==='high');this._oliveHero.sync(z);this._hazelNear.sync(z);this._cottage.sync(z);this._beacon.sync(z);this._yacht.sync(z,this.elapsed);this._townProps.sync(z);this._townPeople?.sync(z);this._townScanLamps?.sync(z,phase);this._shoreBoulders?.sync(z);this._viaGritBin?.sync(z,this._weather.snow);
+ if(this._massif){
+  this._updateMassifAir();
+  this._winterRidge.update(z,this._weather,dt,this._massif.geometry.userData.setRidgeTrimmed);
+ }
  const photoTarget=this.quality==='high'&&this._photoUniforms.uCoastRock.value&&this._photoUniforms.uCoastGround.value?1:0;
  const elapsedDelta=Math.min(.12,Math.max(0,dt));this._lowLandDetail?.update(elapsedDelta);
  this._photoUniforms.uCoastPhotoMix.value=mix(this._photoUniforms.uCoastPhotoMix.value,photoTarget,1-Math.exp(-3.7*(elapsedDelta||1/60)));
@@ -1950,9 +2580,9 @@ export class World{
  if(this.quality==='high')this._foliageViews.updateLight(sun,this._canopyHemi,phase,u.uSun.value,{mist:this._weather.mist,cloud:this._weather.cloudCover,horizon:this.scene.fog?.color,sun:this._roadWetUniforms?.uRoadSkySun?.value});
  if(this.quality==='low')this.waterMatLow.color.setScalar(clamp(light*.84,.22,.93));
  }
- dispose(){if(this._disposed)return;this._disposed=true;this._pendingTextures=0;if(this._textureWaiters?.length){const waiters=this._textureWaiters.splice(0);for(const resolve of waiters)resolve();}this._oliveHero.dispose();this._hazelNear.dispose();this._foliageViews.sync({...this,quality:'low'});this._foliageViews.dispose();this._groundCover.dispose(this);this._cottage.dispose();this._beacon.dispose();this._yacht.dispose();this._townProps.dispose();this._townPeople?.dispose();this._townScanLamps?.dispose();this._shoreBoulders?.dispose();this._lowLandDetail?.dispose();this._crags.dispose();this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
+ dispose(){if(this._disposed)return;this._disposed=true;this._pendingTextures=0;if(this._textureWaiters?.length){const waiters=this._textureWaiters.splice(0);for(const resolve of waiters)resolve();}this._oliveHero.dispose();this._hazelNear.dispose();this._foliageViews.sync({...this,quality:'low'});this._foliageViews.dispose();this._groundCover.dispose(this);this._cottage.dispose();this._beacon.dispose();this._yacht.dispose();this._townProps.dispose();this._townPeople?.dispose();this._townScanLamps?.dispose();this._shoreBoulders?.dispose();this._viaGritBin?.dispose();this._lowLandDetail?.dispose();this._crags.dispose();this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
  for(const t of this._assetTextures)t.dispose();this._assetTextures.clear();this._photoUniforms.uCoastRock.value=null;this._photoUniforms.uCoastGround.value=null;this._photoUniforms.uCoastCliffAlbedo.value=null;this._photoUniforms.uCoastCliffNormal.value=null;this._photoUniforms.uCoastCliffMix.value=0;this._photoUniforms.uCoastFloorMix.value=0;this._photoUniforms.uCoastSwardMix.value=0;this._photoUniforms.uCoastSwardColor.value=this._photoUniforms.uCoastSwardNormal.value=null;for(const k of ['uCoastForest','uCoastMineral','uCoastForestNormal','uCoastMineralNormal'])this._photoUniforms[k].value=null;this._masonryUniforms.uMasonryMap.value=null;this._masonryUniforms.uMasonryMix.value=0;this._masonryUniforms.uHamletStoneNormal.value=null;this._masonryUniforms.uHamletNormalMix.value=0;this._masonryUniforms.uApronMap.value=null;this._masonryUniforms.uApronMix.value=0;this._houseUniforms.uHousePlaster.value=null;this._houseUniforms.uHouseRoof.value=null;this._houseUniforms.uHouseMix.value=0;this._roadChipUniforms.uRoadChipMap.value=null;this._roadChipUniforms.uRoadChipMix.value=0;this._roadChipAttached=false;
  const geometries=new Set([...this.foliageHigh,...this.foliageLow,this.rockHigh,this.rockLow,this.waterGeo,this.waterGeoLow]);
  this.root.traverse(m=>{if(m.geometry)geometries.add(m.geometry);if(m.isInstancedMesh)m.dispose();});for(const g of geometries)g?.dispose();
- for(const a of [this.landMat,this.landMatLow,this.foamMat,this.roadMatLow,this.roadMatHigh,this.propMat,this.propMatHigh,this.rockMatHigh,this.signMat,this.signMatHigh,this.foliageMat,this.waterMat,this.waterMatLow,this.roadMap,this.foliageMap,this.signMap,this.signMapHigh])a?.dispose();this.tiles.clear();}
+ for(const a of [this.landMat,this.landMatLow,this.foamMat,this.roadMatLow,this.roadMatHigh,this.propMat,this.propMatHigh,this.rockMatHigh,this.signMat,this.signMatHigh,this.foliageMat,this.waterMat,this.waterMatLow,this.bermMat,this.roadMap,this.foliageMap,this.signMap,this.signMapHigh])a?.dispose();this.tiles.clear();}
 }

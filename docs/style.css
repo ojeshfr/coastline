@@ -62,6 +62,14 @@ button svg,.scene-info svg{width:1.2rem;height:1.2rem;fill:none;stroke:currentCo
 .speed-rail::after{transform:scaleX(clamp(0,var(--speed-meter,0),1));transform-origin:left center;background:var(--accent)}
 .trip{display:flex;align-items:center;gap:.65rem;margin-top:.52rem;font-variant-numeric:tabular-nums;font-size:.77rem}
 .trip-stat{display:inline-flex;align-items:baseline;gap:.32rem;white-space:nowrap}
+#flowRunHud{--flow-accent:#b5eae1;--flow-time:0%;margin-top:.34rem;padding-top:.34rem;border-top:1px solid rgba(181,234,225,.28);font-size:.73rem;line-height:1.2;font-variant-numeric:tabular-nums;color:#e5f6f2}
+#flowRunHud[data-tone="pass"]{--flow-accent:#a1f5d4}
+#flowRunHud[data-tone="break"]{--flow-accent:#ffd5a9}
+.flow-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.12rem .45rem;font-weight:650}
+#flowRunScore,#flowRunMessage{color:var(--flow-accent)}
+#flowRunMessage{margin:.16rem 0 .22rem;min-height:1.2em}
+.flow-track{height:2px;border-radius:2px;background:linear-gradient(90deg,var(--flow-accent) var(--flow-time),rgba(181,234,225,.18) var(--flow-time))}
+@media (forced-colors:active){#flowRunHud{border-color:CanvasText;color:CanvasText}.flow-track{display:none}}
 .trip-stat>span{font-weight:450;color:var(--muted)}
 .trip-stat strong{font-weight:600;color:var(--ink)}
 .near-stat{padding-left:.65rem;border-left:1px solid var(--stroke)}
@@ -93,7 +101,13 @@ kbd{font:580 .68rem/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;bo
 .touch.handbrake{min-width:3.2rem;min-height:3.6rem;padding:.3rem .36rem;background:rgba(38,31,24,.88);border-color:rgba(232,168,120,.42);color:#f3cfa8}.touch.handbrake svg{width:1.25rem;height:1.25rem}.touch.handbrake span{font-size:.68rem;letter-spacing:.01em}
 .touch.brake{min-width:3.75rem;background:rgba(30,33,39,.88)}
 .touch.gas{min-width:4.05rem;min-height:4.5rem;background:var(--accent);color:var(--accent-ink);border-color:rgba(255,255,255,.32)}
-.drift-indicator{position:absolute;top:calc(var(--cap) + 3.25rem);left:var(--left);display:flex;align-items:center;gap:.38rem;padding:.34rem .56rem;color:#f6d4af;background:rgba(36,28,20,.88);border:1px solid rgba(232,168,120,.45);border-radius:var(--radius-chip);font-size:.7rem;font-weight:620;text-transform:uppercase;letter-spacing:.08em;text-shadow:none}.drift-indicator span{width:.38rem;height:.38rem;border-radius:50%;background:var(--warn)}#driveView[data-hud-mode="immersive"] .drift-indicator{display:none}
+.vehicle-switches{position:absolute;left:var(--left);top:calc(var(--cap) + 3.25rem);display:flex;gap:.35rem;pointer-events:auto;z-index:2}
+.vehicle-switches button{min-height:2.75rem;min-width:2.75rem;display:flex;align-items:center;justify-content:center;gap:.35rem;padding:.25rem .65rem;border:1px solid var(--stroke);border-radius:var(--radius-control);background:rgba(14,18,23,.84);color:var(--ink);font-size:.76rem;font-weight:600;touch-action:manipulation}
+.vehicle-switches button[aria-pressed=true],.vehicle-switches button[data-mode=on]{color:var(--accent);border-color:rgba(140,199,184,.55)}
+.vehicle-switches button[data-mode=off],.vehicle-switches button[aria-pressed=false]{color:#f0ad9e}
+.vehicle-switches button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-height:420px){.vehicle-switches{top:calc(var(--cap) + 3.05rem)}.vehicle-switches button{padding:.1rem .45rem;font-size:.7rem}}
+.drift-indicator{position:absolute;top:calc(var(--cap) + 6.25rem);left:var(--left);display:flex;align-items:center;gap:.38rem;padding:.34rem .56rem;color:#f6d4af;background:rgba(36,28,20,.88);border:1px solid rgba(232,168,120,.45);border-radius:var(--radius-chip);font-size:.7rem;font-weight:620;text-transform:uppercase;letter-spacing:.08em;text-shadow:none}.drift-indicator span{width:.38rem;height:.38rem;border-radius:50%;background:var(--warn)}#driveView[data-hud-mode="immersive"] .drift-indicator{display:none}
 .touch:active,.touch.active,.touch.is-active,.touch.is-held,.touch.pressed,.touch[aria-pressed="true"]{background:#eef4f2;color:var(--accent-ink);box-shadow:inset 0 0 0 2px var(--accent);transform:translateY(1px)}
 
 /* Focal modal UI — the single surface with restrained neutral slate glass. */
@@ -157,7 +171,7 @@ select option{background:#181c22;color:var(--ink)}
 
 #toast,.no-script{position:absolute;left:50%;transform:translateX(-50%);z-index:12;display:flex;align-items:center;justify-content:center;gap:.5rem;background:rgba(16,20,25,.9);border:1px solid var(--stroke-strong);border-radius:var(--radius-control);color:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.36)}
 .no-script{top:45%;padding:.9rem 1.1rem;max-width:calc(100% - 2rem);text-align:center;font-size:.95rem}
-#toast{top:calc(var(--cap) + 3.25rem);padding:.5rem .85rem;width:max-content;max-width:calc(100% - var(--left) - var(--right));pointer-events:none;font-size:.85rem;line-height:1.35;text-align:center}
+#toast{top:calc(var(--cap) + 6.25rem);padding:.5rem .85rem;width:max-content;max-width:calc(100% - var(--left) - var(--right));pointer-events:none;font-size:.85rem;line-height:1.35;text-align:center}
 #toast[data-tone="warning"]{border-color:rgba(232,168,120,.55);color:#f7d9be}#toast[data-tone="positive"]{border-color:rgba(140,199,184,.58);color:#d7f1e9}#toast:empty{display:none}
 body:has(.overlay:not([hidden])) .hud{visibility:hidden}
 @keyframes panel-appear{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
@@ -310,3 +324,8 @@ body:has(.overlay:not([hidden])) .hud{visibility:hidden}
 .fps-badge{display:flex;align-items:baseline;justify-content:center;align-self:center;gap:.24rem;white-space:nowrap;padding:.34rem .5rem;color:rgba(242,245,247,.78);font-variant-numeric:tabular-nums;font-size:.66rem;letter-spacing:.03em;background:rgba(14,18,23,.74);border:1px solid rgba(255,255,255,.08);border-radius:var(--radius-chip);pointer-events:none}
 .fps-badge output{min-width:1.7ch;text-align:right;font-size:.84rem;font-weight:600;color:var(--ink)}.fps-badge[hidden],#driveView[data-hud-mode="immersive"] .fps-badge{display:none}
 @media(max-width:480px){.fps-badge{padding:.22rem .28rem;gap:.16rem;font-size:.58rem}.fps-badge output{font-size:.72rem}}
+
+/* Small dedicated shift row above the right-hand touch pedals. */
+.touch.gear-shift{position:absolute;bottom:4.3rem;right:0;min-width:2.75rem;min-height:2.75rem}
+.touch.gear-shift[hidden]{display:none}
+#gearDown{right:3rem}

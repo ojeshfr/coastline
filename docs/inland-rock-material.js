@@ -24,6 +24,7 @@ export function createInlandRockMaterial(base,owner){
  material.onBeforeCompile=shader=>{
   shader.uniforms.uInlandRockMap=owner.uCoastCliffAlbedo;
   shader.uniforms.uInlandRockMix=owner.uCoastCliffMix;
+  shader.uniforms.uInlandRockSnow=owner.uCoastSnow;
   shader.vertexShader='varying vec3 vInlandRockP,vInlandRockCenter; varying float vInlandRockWeight;\n'+shader.vertexShader;
   shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
   vInlandRockWeight=0.;vInlandRockP=vec3(0.);vInlandRockCenter=vec3(0.);
@@ -35,7 +36,7 @@ export function createInlandRockMaterial(base,owner){
    float rr=1.60*max(length(instanceMatrix[0].xyz),max(length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz)));
    if(ro>12.+rr)vInlandRockWeight=1.-smoothstep(45.,120.,distance(vInlandRockCenter,cameraPosition));
   #endif`);
-  shader.fragmentShader='varying vec3 vInlandRockP,vInlandRockCenter; varying float vInlandRockWeight; uniform sampler2D uInlandRockMap; uniform float uInlandRockMix;\n'+shader.fragmentShader;
+  shader.fragmentShader='varying vec3 vInlandRockP,vInlandRockCenter; varying float vInlandRockWeight; uniform sampler2D uInlandRockMap; uniform float uInlandRockMix,uInlandRockSnow;\n'+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
   if(vInlandRockWeight>.001&&uInlandRockMix>.001){
    // Continuous radial weights, rather than polygon face normals, prevent
@@ -47,6 +48,14 @@ export function createInlandRockMaterial(base,owner){
    float lg=clamp(dot(ph,vec3(.2126,.7152,.0722))/.113397,.35,2.2);
    vec3 gain=mix(vec3(lg),clamp(ph/vec3(.134316,.109462,.090786),vec3(.35),vec3(2.2)),.16);
    diffuseColor.rgb*=mix(vec3(1.),gain,.82*vInlandRockWeight*uInlandRockMix);
+  }
+  vec3 irCross=cross(dFdx(vInlandRockP),dFdy(vInlandRockP));
+  vec3 irWorldN=irCross*inversesqrt(max(dot(irCross,irCross),1.e-8));
+  if(uInlandRockSnow>.001){
+   float irTop=smoothstep(.30,.72,abs(irWorldN.y))*smoothstep(-.2,.5,normalize(vInlandRockP-vInlandRockCenter+vec3(0.,.001,0.)).y)*uInlandRockSnow;
+   float irL=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(irL)*vec3(.84,.90,.99),uInlandRockSnow*.35);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.68,.77),clamp(irTop*.90,0.,.90));
   }`);
  };
  material.customProgramCacheKey=()=>'coast-inland-rock-photo-v177';

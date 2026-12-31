@@ -3,6 +3,7 @@
    prop drawRange for distance, failures and Economy. Exact local GLB only. */
 import * as THREE from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
+import {applyRoofSnow} from './winter-architecture.js';
 import {roadX,roadSlope} from './road.js';
 const L=192,MAX_BYTES=8*1024*1024,ENTER=225,LEAVE=280,PRELOAD=650;
 const URI=new URL('./assets/environment/cottage-hero.glb',import.meta.url);
@@ -127,6 +128,7 @@ export class CottageHero{
   if(meshes.length!==6||!(tri===14908||tri===14758)||bounds.min.x<BOUNDS.x[0]||bounds.max.x>BOUNDS.x[1]||
       bounds.min.y<BOUNDS.y[0]||bounds.max.y>BOUNDS.y[1]||bounds.min.z<BOUNDS.z[0]||bounds.max.z>BOUNDS.z[1]){
    disposeAsset(scene);return false;}
+  applyRoofSnow(meshes,'terracotta','Weathered fired terracotta',this.w._snowUniform);
   this.asset=scene;
   for(let i=0;i<meshes.length;i++){
    const m=meshes[i],p=new THREE.InstancedMesh(m.geometry,m.material,1);p.name='Coastal cottage hero material '+i;

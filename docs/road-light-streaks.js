@@ -1,7 +1,5 @@
-/* High-only analytic reflections of vehicle lamps on the wet road. No texture,
-   draw, render target or per-frame allocation. Only lamps that exist as lit
-   meshes are reflected: every vehicle has red tail lamps; only the player has
-   white headlamp meshes (traffic headlamps are unlit trim). */
+/* High-only road illumination for the player and the nearest three cars.
+   Diffuse lamp spill and a separate wet-surface reflection share positions. */
 export const STREAK_MAX=4;
 export const STREAK_RANGE=120;
 const TAIL=.22,BRAKE=.62,HEAD=1;
@@ -34,7 +32,7 @@ export function packVehicleLights(u,player,actors,enabled){
  const origin=player.position;
  if(!Number.isFinite(origin.x+origin.y+origin.z+player.rotation.y))return 0;
  const tail=player.userData.tailLights?.material;
- pack(u,0,player,tail?(tail.color.g>.9?BRAKE:TAIL):0,hasHeadlamps(player)?HEAD:0);
+ pack(u,0,player,tail?(tail.color.g>.9?BRAKE:TAIL):0,hasHeadlamps(player)&&player.userData.headlampsOff!==true?HEAD:0);
  let found=0;
  for(let i=0,n=actors?actors.length:0;i<n;i++){
   const a=actors[i];
@@ -48,15 +46,41 @@ export function packVehicleLights(u,player,actors,enabled){
   near[slot]=a;nearDistance[slot]=d;
   if(found<STREAK_MAX-1)found++;
  }
- for(let i=0;i<found;i++){pack(u,i+1,near[i].model,near[i].brakeState?BRAKE:TAIL,0);near[i]=null;}
+ for(let i=0;i<found;i++){pack(u,i+1,near[i].model,near[i].brakeState?BRAKE:TAIL,HEAD);near[i]=null;}
  return u.uStreakCount.value=found+1;
 }
 
-// At most five lobes per fragment: player front and rear, three traffic rears.
+// Up to four pairs of front and rear lobes on wet pavement.
 // Each lobe covers both lamps of a pair. No derivatives inside the branches.
 export const roadLightStreakGLSL=`
 uniform vec4 uStreakPos[4],uStreakAxis[4];
 uniform int uStreakCount;
+vec3 roadLampSpill(vec3 p,vec3 albedo){
+ vec3 sum=vec3(0.);
+ for(int i=0;i<4;i++){
+  if(i>=uStreakCount)break;
+  vec4 pos=uStreakPos[i],axis=uStreakAxis[i];
+  vec2 rel=p.xz-pos.xz;
+  if(dot(rel,rel)>840.||abs(p.y-pos.y)>2.)continue;
+  float along=dot(rel,axis.xy),side=abs(dot(rel,vec2(-axis.y,axis.x)));
+  float back=-along-pos.w;
+  if(back>-.35&&back<5.&&side<3.8){
+   float spread=.50+.32*max(back,0.);
+   float x=(side-.68)/spread;
+   float red=exp(-x*x)*smoothstep(-.35,.22,back)*(1.-smoothstep(.5,5.,back))/(1.+back*back*.61);
+   sum+=vec3(.96,.018,.006)*red*axis.z;
+  }
+  // Player has a real spotlight. Traffic projects twin short pools
+  // anchored to its heading, with a common soft falloff at distance.
+  float d=along-pos.w;
+  if(i>0&&d>0.&&d<26.&&side<6.){
+   float x=(side-.67)/(.47+.20*d);
+   float reach=smoothstep(.2,2.,d)*(1.-smoothstep(12.,26.,d));
+   sum+=vec3(1.,.91,.76)*exp(-x*x)*reach*axis.w*(1.75/(1.+.027*d*d));
+  }
+ }
+ return sum*clamp(albedo*1.6,vec3(.08),vec3(.68));
+}
 // end: lamp-pair centre on the road plane; facing: the way the lenses point.
 float roadStreakLobe(vec3 world,vec2 end,vec2 facing,float roadY,float lampHeight,float puddle){
  vec2 toCamera=cameraPosition.xz-end;
@@ -90,8 +114,9 @@ vec3 roadLightStreaks(vec3 world,float puddle){
 }
 `;
 
-// Count is zero when dry, by day, on Low and in the garage.
+// Count is zero by day, on Low and in the garage.
 export const roadLightStreakApplyGLSL=`
+  if(uStreakCount>0)outgoingLight+=roadLampSpill(vWetWorld,diffuseColor.rgb)*uRoadRetroStrength;
   if(uStreakCount>0&&wetFilm+wetPuddle>.001){
     outgoingLight+=roadLightStreaks(vWetWorld,wetPuddle)*clamp(wetFilm*.16+wetPuddle*.84,0.,1.)*uRoadRetroStrength;
   }

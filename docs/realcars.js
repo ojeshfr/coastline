@@ -1,3 +1,4 @@
+import {fitVela} from './vela-detail.js';
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import {
@@ -291,10 +292,10 @@ function physicalPaint(mat, tint) {
   const material = new THREE.MeshPhysicalMaterial({
     name: mat.name,
     color: tint || mat.color,
-    metalness: 0.39,
-    roughness: 0.255,
+    metalness: 0.48,
+    roughness: 0.225,
     clearcoat: 1,
-    clearcoatRoughness: 0.105,
+    clearcoatRoughness: 0.075,
     ior: 1.49,
     specularIntensity: 0.95,
     specularColor: new THREE.Color('#fffaf5'),
@@ -312,7 +313,7 @@ function physicalGlass(mat) {
     color: mat.color,
     roughness: 0.115,
     metalness: 0.02,
-    clearcoat: 0.58,
+    clearcoat: 0.88,
     clearcoatRoughness: 0.08,
     ior: 1.52,
     specularIntensity: 1,
@@ -579,6 +580,7 @@ function switchVisual(state) {
 function detach(group, state) {
   if (!state.detail) return;
   group.remove(state.detail.root);
+  state.detail.trimKit?.dispose();
   // Geometries and unmodified materials belong to the shared source.
   if (state.detail.variant === 'porsche-preview') disposePorschePreviewInstance(state.detail);
   else for (const mat of state.detail.ownedMaterials) mat.dispose();
@@ -680,7 +682,8 @@ function build(group, id, asset) {
   root.userData.detailVariant = asset.variant;
   root.userData.detailAssetKey = asset.assetKey;
   root.visible = false;
-  return {root, body, wheels, tailLamps, ownedMaterials, triangles: asset.triangles, meshes: asset.meshes, variant:asset.variant, assetKey:asset.assetKey};
+  const trimKit=asset.approved?.key==='apex-vela-v10'?fitVela(body):null;
+  return {root, body, trimKit, wheels, tailLamps, ownedMaterials, triangles: asset.triangles, meshes: asset.meshes, variant:asset.variant, assetKey:asset.assetKey};
 }
 
 /**
@@ -850,8 +853,15 @@ export function getDetailedCarPaintedReadout(group) {
   return getPorschePreviewPaintedReadout(detail);
 }
 
+// All listed source materials are exact exterior front-lamp identities.
+export function setDetailedHeadlamps(group,off=false){
+ const detail=cars.get(group)?.detail;if(!detail||detail.headlampsOff===off||(detail.headlampsOff===undefined&&!off))return;
+ if(!detail.headlampBase){detail.headlampBase=new Map();for(const mat of detail.ownedMaterials||[]){if(['light','headlight','mat_body_lamp_low'].includes(mat.name)&&Number.isFinite(mat.emissiveIntensity))detail.headlampBase.set(mat,mat.emissiveIntensity);}}
+ for(const [mat,base] of detail.headlampBase)mat.emissiveIntensity=off?0:base;
+ detail.headlampsOff=off;
+}
 export function updateDetailedCar(group, {
-  speed = 0, steer = 0, wheelSteer, dt = 0, brake = false,
+  speed = 0, steer = 0, wheelSteer, dt = 0, brake = false, coldStart = 0,
   acceleration = 0, lateralAcceleration = 0, suspensionActive = false, suspensionAttitude,
 } = {}) {
   const state = cars.get(group);
@@ -875,6 +885,7 @@ export function updateDetailedCar(group, {
     w.node.quaternion.copy(w.base).multiply(yawQ).multiply(rollQ);
   }
   animateBody(state.detail.body, acceleration, lateralAcceleration, safeDt, !!suspensionActive, suspensionAttitude);
+  state.detail.trimKit?.update(brake,safeSpeed,safeDt,coldStart);
   for (const lamp of state.detail.tailLamps) lamp.emissiveIntensity = brake ? 2.4 : 0.5;
 }
 

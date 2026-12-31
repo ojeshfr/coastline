@@ -18,6 +18,10 @@ export class Controls {
     this.active = true; this.handbrakeEnabled = false;
     this.tiltEnabled = false;
     this._cal = null; this._angle = null; this._roll = 0; this._tiltAt = -Infinity;
+    this.shift = 0;
+    this.padIndex = null;
+    this.padReady = false;
+    this.bumpers = 0;
     this._keys = new Map(); this._pointers = new Map(); this._pulses = new Map();
     this._unsub = []; this._request = 0; this._disposed=false;
 
@@ -32,6 +36,11 @@ export class Controls {
           e.metaKey || e.ctrlKey || e.altKey || !this._inside(e.target)) return;
       const el = e.target?.closest?.("input,select,textarea,[contenteditable]:not([contenteditable=false]),button,a[href],[role=button]");
       const code = keyCode(e);
+      if (!el && (code === "KeyQ" || code === "KeyE")) {
+        e.preventDefault();
+        if (!e.repeat) this.queueShift(code === "KeyE" ? 1 : -1);
+        return;
+      }
       let action = code==="Space"&&this.handbrakeEnabled?"handbrake":KEY[code];
       if (el) {
         if (el.matches("input,select,textarea,[contenteditable]:not([contenteditable=false])")) return;
@@ -66,7 +75,7 @@ export class Controls {
         this._paint();
       },{passive:false});
       on(b,"lostpointercapture",release,{passive:false});
-      on(b,"contextmenu",e => e.preventDefault());
+
       // VoiceOver/keyboard activation without low-level key or pointer events.
       on(b,"click",e => {
         if (e.detail !== 0 || !this.active || b.disabled || this.doc.hidden || (b.dataset.control==="handbrake"&&!this.handbrakeEnabled)) return;
@@ -80,6 +89,11 @@ export class Controls {
     }
     on(this.win,"pointerup",release,{capture:true,passive:false});
     on(this.win,"pointercancel",release,{capture:true,passive:false});
+    on(this.win,"gamepaddisconnected",event=>{
+      if(event.gamepad.index === this.padIndex){
+        this.padIndex = null; this.padReady = false; this.shift = 0;
+      }
+    });
     on(this.win,"blur",()=>this.clear());
     on(this.win,"pagehide",()=>this.clear());
     on(this.doc,"visibilitychange",()=>this.clear());
@@ -102,12 +116,48 @@ export class Controls {
       b.classList.toggle("is-held",pressed); b.setAttribute("aria-pressed",String(pressed));
     }
   }
+  queueShift(direction) {
+    if (this.active && !this.doc.hidden && this.doc.hasFocus()) this.shift = Math.sign(direction);
+  }
+  takeShift() {
+    const direction = this.shift;
+    this.shift = 0;
+    return direction;
+  }
+  readPad() {
+    let pad;
+    try {
+      pad = Array.from(this.win.navigator.getGamepads?.() ?? []).find(item => item?.connected && item.mapping === "standard");
+    } catch { return null; }
+    const index = pad?.index ?? null;
+    if (this.padIndex !== index) {
+      this.padIndex = index;
+      this.padReady = false;
+      this.bumpers = 0;
+    }
+    if (!pad) return null;
+    const axis = clamp(Number(pad.axes[0]) || 0, -1, 1);
+    const pedal = i => clamp((Number(pad.buttons[i]?.value) - .05) / .95 || 0, 0, 1);
+    const gas = pedal(7), brake = pedal(6);
+    const left = !!pad.buttons[4]?.pressed, right = !!pad.buttons[5]?.pressed;
+    const bumpers = Number(left) + Number(right) * 2;
+    if (!this.padReady) {
+      this.padReady = Math.abs(axis) <= .16 && !gas && !brake && !bumpers;
+      if (!this.padReady) return null;
+    }
+    if (bumpers === 1 || bumpers === 2) {
+      if (!(this.bumpers & bumpers)) this.queueShift(bumpers === 2 ? 1 : -1);
+    }
+    this.bumpers = bumpers;
+    return {steer: Math.sign(axis) * Math.max(0, (Math.abs(axis) - .16) / .84), gas, brake};
+  }
   sample() {
     if (!this.active || this.doc.hidden || this._disposed) return {steer:0,gas:0,brake:0,handbrake:0};
     const left=this._down("left"),right=this._down("right");
     const tilt=this.tiltEnabled && this._now()-this._tiltAt<800 ? this._roll : 0;
-    return { steer:left||right ? Number(right)-Number(left) : tilt,
-      gas:Number(this._down("gas")), brake:Number(this._down("brake")), handbrake:Number(this.handbrakeEnabled&&this._down("handbrake")) };
+    const pad = this.doc.hasFocus() ? this.readPad() : null;
+    return { steer:left||right ? Number(right)-Number(left) : pad?.steer || tilt,
+      gas:Math.max(Number(this._down("gas")),pad?.gas ?? 0), brake:Math.max(Number(this._down("brake")),pad?.brake ?? 0), handbrake:Number(this.handbrakeEnabled&&this._down("handbrake")) };
   }
   setHandbrakeEnabled(enabled) {
     if(this.handbrakeEnabled!==Boolean(enabled)){this.handbrakeEnabled=Boolean(enabled);this.clear();}
@@ -117,6 +167,7 @@ export class Controls {
   }
   recenterTilt() { this._cal=null; this._angle=null; this._roll=0; this._tiltAt=-Infinity; }
   clear() {
+    this.shift = 0; this.padReady = false; this.bumpers = 0;
     this._keys.clear();
     const captured=[...this._pointers]; this._pointers.clear();
     for (const [id,b] of captured) {

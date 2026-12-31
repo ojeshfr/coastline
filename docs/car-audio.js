@@ -11,6 +11,8 @@
 import {AUDIO_BANK} from './audio-assets.js';
 import {SYNTH_FALLBACK_META,SYNTH_ANCHORS,buildApproxSixCylBuffers,approxSynthWeights} from './engine-synth-fallback.js';
 import {GENERIC_ENGINE_SFX_META,hasGenericEngine,buildGenericEngineBuffers,genericEngineWeights} from './generic-engine-sfx.js';
+import {SNOW_ROLLING_ID,snowRollingTargets,buildSnowRollingBuffer} from './winter-road-sfx.js';
+export {snowRollingTargets};
 const cap=(v,a,b)=>Math.min(b,Math.max(a,v));
 const num=(v,f=0)=>Number.isFinite(v)?v:f;
 const unit=v=>cap(num(v),0,1);
@@ -113,7 +115,7 @@ export function effectTargets({sim={},transmission={},input={},weather={},camera
   const engineCurve=isPorsche?(.22+.54*load+.24*Math.sqrt(rev)):(.28+.48*load+.24*Math.sqrt(rev));
   const engine=rpm?FIRST_GAIN*engineCurve*shift*(cabin?.84:1):0;
   const slip=Math.abs(num(sim.slipAngle)),rear=Math.abs(num(sim.rearSlip)),front=Math.abs(num(sim.frontSlip)),grip=unit(num(sim.rearGrip,1));
-  const physicalSlip=sim.driftActive===true&&(sim.drifting===true||slip>.12||rear>.18||front>.21);
+  const physicalSlip=(sim.driftActive||sim.freeRoam)&&(sim.drifting===true||slip>.12||rear>.18||front>.21);
   // Handbrake alone, pedal pressure or ordinary steering never makes tyres
   // squeal. Require moving contact and actual body/axle slide telemetry.
   const slide=physicalSlip?Math.max(smooth(.10,.39,slip),smooth(.18,.5,rear)*(.56+.44*(1-grip)),smooth(.21,.48,front)*.65):0;
@@ -155,7 +157,7 @@ export class CarAudio {
       subtle=globalThis.crypto?.subtle,baseURL=import.meta.url,allowApproxSynth=false,onChange=()=>{}}={}){
     this.bank=validateAudioBank(bank);this.fetcher=fetcher;this.Context=Context;this.subtle=subtle;this.baseURL=baseURL;this.onChange=onChange;
     this.allowApproxSynth=allowApproxSynth===true;
-    this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.synthBuffers=new Map();this.synthVoices=new Map();
+    this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.synthBuffers=new Map();this.synthVoices=new Map();this.snowBuffer=null;this.snowVoices=new Map();
     this.failed=new Set();this.pendingClips=new Set();this.volume=.56;this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
     this.enabled=false;this.driving=false;this.hidden=false;this.loading=false;this.disposed=false;this.epoch=0;this.carId='default';this.frame=0;
     this.reason=this._idleReason();
@@ -281,33 +283,26 @@ export class CarAudio {
     this._stopVoices();this._syncMaster();this.reason=this.bank.count||this.allowApproxSynth?'Sound effects muted':'No verified recordings packaged';this._notify();
   }
   _stopVoices(){
-    for(const v of this.voices.values()){gainInstant(v.gain.gain,0,this.context?.currentTime||0);stop(v.source);disconnect(v.source);disconnect(v.gain);}
-    this.voices.clear();
-    for(const v of this.synthVoices.values()){gainInstant(v.gain.gain,0,this.context?.currentTime||0);stop(v.source);disconnect(v.source);disconnect(v.gain);}
-    this.synthVoices.clear();this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
+    const now=this.context?.currentTime||0;
+    for(const map of [this.voices,this.synthVoices,this.snowVoices]){
+      for(const v of map.values()){gainInstant(v.gain.gain,0,now);stop(v.source);disconnect(v.source);disconnect(v.gain);}
+      map.clear();
+    }
+    this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
   }
-  _voice(c){
-    if(!c||!this.buffers.has(c.path))return null;
-    if(this.voices.has(c.path))return this.voices.get(c.path);
-    const decoded=this.buffers.get(c.path),ctx=this.context;let source=null,gain=null;
+  _startLoopVoice(map,key,decoded){
+    if(!decoded)return null;
+    if(map.has(key))return map.get(key);
+    const ctx=this.context;let source=null,gain=null;
     try{
       source=ctx.createBufferSource();gain=ctx.createGain();source.buffer=decoded.buffer;source.loop=true;
       source.loopStart=decoded.start;source.loopEnd=decoded.end;gainInstant(gain.gain,0,ctx.currentTime);
       source.connect(gain);gain.connect(this.master);source.start(ctx.currentTime,decoded.start);
-      const voice={source,gain,silentSince:null};this.voices.set(c.path,voice);return voice;
+      const voice={source,gain,silentSince:null};map.set(key,voice);return voice;
     }catch{stop(source);disconnect(source);disconnect(gain);return null;}
   }
-  _synthVoice(id){
-    if(!this.synthBuffers.has(id))return null;
-    if(this.synthVoices.has(id))return this.synthVoices.get(id);
-    const decoded=this.synthBuffers.get(id),ctx=this.context;let source=null,gain=null;
-    try{
-      source=ctx.createBufferSource();gain=ctx.createGain();source.buffer=decoded.buffer;source.loop=true;
-      source.loopStart=decoded.start;source.loopEnd=decoded.end;gainInstant(gain.gain,0,ctx.currentTime);
-      source.connect(gain);gain.connect(this.master);source.start(ctx.currentTime,decoded.start);
-      const voice={source,gain,silentSince:null};this.synthVoices.set(id,voice);return voice;
-    }catch{stop(source);disconnect(source);disconnect(gain);return null;}
-  }
+  _voice(c){return c?this._startLoopVoice(this.voices,c.path,this.buffers.get(c.path)):null;}
+  _synthVoice(id){return this._startLoopVoice(this.synthVoices,id,this.synthBuffers.get(id));}
   _releaseVoiceMap(map,key,v,level,rate,now,tc=.045){
     if(!v)return;
     param(v.gain.gain,level,now,tc);if(Number.isFinite(rate))param(v.source.playbackRate,rate,now,.025);
@@ -320,7 +315,7 @@ export class CarAudio {
     if(this.disposed||!this.context||!this.enabled||!this.driving||this.hidden||this.context.state!=='running')return;
     this.frame+=cap(num(dt,1/60),0,.12);const id=own(this.bank.engines,state.carId)||(this.allowApproxSynth&&hasGenericEngine(state.carId))?state.carId:'default';
     if(id!==this.carId){this.carId=id;this._stopVoices();this.frame=.05;}
-    if(this.frame<.033&&(this.voices.size||this.synthVoices.size))return;this.frame=0;
+    if(this.frame<.033&&(this.voices.size||this.synthVoices.size||this.snowVoices.size))return;this.frame=0;
     this._syncMaster();const now=this.context.currentTime;
     const requested=this.bank.engines[id]||[];
     const enginePending=requested.length>0&&requested.some(c=>!this.buffers.has(c.path)&&this.pendingClips.has(c.path));
@@ -353,9 +348,20 @@ export class CarAudio {
       if(level>.0001)v=v||this._voice(c);
       this._voiceLevel(c.path,v,level,effects[name+'Rate'],now,.055);
     }
+    const snowTarget=this.allowApproxSynth?snowRollingTargets({...state,driving:true}):null;
+    const snowLevel=snowTarget?snowTarget.level:0;
+    let snowVoice=this.snowVoices.get(SNOW_ROLLING_ID)||null;
+    if(snowLevel>.0001){
+      if(!this.snowBuffer&&typeof this.context.createBuffer==='function'){try{this.snowBuffer=buildSnowRollingBuffer(this.context);}catch{}}
+      const isNew=!snowVoice&&!!this.snowBuffer;
+      if(isNew)snowVoice=this._startLoopVoice(this.snowVoices,SNOW_ROLLING_ID,this.snowBuffer);
+      this._releaseVoiceMap(this.snowVoices,SNOW_ROLLING_ID,snowVoice,snowLevel,snowTarget.rate,now,isNew?.085:.055);
+    }else if(snowVoice){
+      this._releaseVoiceMap(this.snowVoices,SNOW_ROLLING_ID,snowVoice,0,undefined,now,.055);
+    }
   }
   dispose(){
-    if(this.disposed)return;this.disable();this.disposed=true;this.epoch++;this.buffers.clear();this.synthBuffers.clear();this.failed.clear();disconnect(this.master);
+    if(this.disposed)return;this.disable();this.disposed=true;this.epoch++;this.buffers.clear();this.synthBuffers.clear();this.snowBuffer=null;this.failed.clear();disconnect(this.master);
     try{Promise.resolve(this.context?.close?.()).catch(()=>{});}catch{}this.master=null;this.context=null;
   }
 }

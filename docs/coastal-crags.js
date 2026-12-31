@@ -209,15 +209,23 @@ export class CoastalCrags{
     diffuseColor.rgb=mix(diffuseColor.rgb,field,cliffStrength*.76);`);};
   this.w.landMat.customProgramCacheKey=()=>'coast-land-strata-v12-'+this.hostKey.call(this.w.landMat);this.w.landMat.needsUpdate=true;
   this.mat=new THREE.MeshStandardMaterial({color:0xffffff,map:color,normalMap:normal,roughness:1,metalness:0,side:THREE.DoubleSide,envMapIntensity:.10});this.mat.normalScale.set(.62,.62);
-  this.mat.onBeforeCompile=s=>{Object.assign(s.uniforms,u);s.vertexShader='attribute float coastEmbed; varying float vEmbed; varying vec3 vCoastCragP;\n'+s.vertexShader;
-   s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vCoastCragP=(modelMatrix*vec4(transformed,1.)).xyz; vEmbed=coastEmbed;');
-   s.fragmentShader=bedGL+'varying float vEmbed; varying vec3 vCoastCragP; uniform sampler2D uCoastCliffAlbedo; uniform float uCoastCliffMix;\n'+s.fragmentShader;
+  this.mat.onBeforeCompile=s=>{Object.assign(s.uniforms,u);s.vertexShader='varying float vEmbed,vCragUp; varying vec3 vCoastCragP;\n'+s.vertexShader.replace('attribute float coastEmbed;','').replace('#include <begin_vertex>',`#include <begin_vertex>\n vCoastCragP=(modelMatrix*vec4(transformed,1.)).xyz; vEmbed=coastEmbed; vCragUp=normalize(mat3(modelMatrix)*objectNormal).y;`);
+   s.vertexShader='attribute float coastEmbed;\n'+s.vertexShader;
+   s.fragmentShader=bedGL+'varying float vEmbed,vCragUp; varying vec3 vCoastCragP; uniform sampler2D uCoastCliffAlbedo; uniform float uCoastCliffMix,uCoastSnow;\n'+s.fragmentShader;
    s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
     if(uCoastCliffMix>.001){vec3 p=vCoastCragP;vec2 uv=vec2(p.z+p.y*.075,p.y+p.x*.039)*.39;
      vec3 host=mix(texture2D(uCoastCliffAlbedo,uv).rgb,texture2D(uCoastCliffAlbedo,uv*.348+vec2(.31,.63)).rgb,.27);
      vec3 matched=vec3(.345,.323,.273)*clamp(host/vec3(.134,.10945,.0907),vec3(.34),vec3(2.3));
      vec3 field=vec3(.303,.287,.245)*clamp(coastBedColor(p)/vec3(.232,.227,.196),vec3(.33),vec3(2.34)); matched=mix(matched,field,.76);
      diffuseColor.rgb=mix(diffuseColor.rgb,matched,uCoastCliffMix*(1.-.74*smoothstep(.13,.82,vEmbed)));
+    }
+    if(uCoastSnow>.001){
+     float cLedge=smoothstep(.42,.78,vCragUp)*smoothstep(-10.8,-9.2,vCoastCragP.y);
+     float cNoise=.5+.5*sin(vCoastCragP.z*.45+vCoastCragP.y*1.2);
+     float cCap=clamp(cLedge*(.65+.35*cNoise)*uCoastSnow,0.,.88);
+     float crL=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(crL)*vec3(.84,.90,.99),uCoastSnow*.35);
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.60,.67,.76),cCap);
     }`);
    s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
     normal=normalize(mix(nonPerturbedNormal,normal,smoothstep(.14,.84,vEmbed)));

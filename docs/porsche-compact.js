@@ -48,7 +48,7 @@ export function buildPorscheCompactInstance(asset){
  const root=new THREE.Group(),model=asset.scene.clone(true);root.name='coastline-detailed-porsche-compact';root.add(model);
  const c=asset.box.getCenter(new THREE.Vector3());model.position.set(-c.x,-asset.box.min.y,-c.z);root.updateMatrixWorld(true);
  const wheels=wheelNames.map((name,i)=>{const node=model.getObjectByName(name);return {node,base:node.quaternion.clone(),radius:i<2?.336:.3535,front:i<2,angle:0};});
- const ownedMaterials=[],tailLamps=[],copies=new Map();model.traverse(n=>{if(!n.isMesh)return;const m=n.material;if(m.name==='tail'){if(!copies.has(m)){const copy=m.clone();copy.emissiveIntensity=.65;copies.set(m,copy);ownedMaterials.push(copy);tailLamps.push(copy);}n.material=copies.get(m);}n.castShadow=m.name==='paint';n.receiveShadow=m.name==='paint'||m.name==='tyre';});
+ const ownedMaterials=[],tailLamps=[],copies=new Map();model.traverse(n=>{if(!n.isMesh)return;const m=n.material;if(m.name==='tail'||m.name==='headlight'){if(!copies.has(m)){const copy=m.clone();if(m.name==='tail'){copy.emissiveIntensity=.65;tailLamps.push(copy);}copies.set(m,copy);ownedMaterials.push(copy);}n.material=copies.get(m);}n.castShadow=m.name==='paint';n.receiveShadow=m.name==='paint'||m.name==='tyre';});
  root.userData.detailVariant='porsche-compact';root.userData.detailAssetKey=asset.assetKey;root.visible=false;
  return {root,body:null,wheels,tailLamps,ownedMaterials,triangles:asset.triangles,meshes:asset.meshes,assetKey:asset.assetKey,variant:'porsche-compact'};
 }

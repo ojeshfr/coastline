@@ -29,13 +29,13 @@ export const POWERTRAIN_PROFILES=Object.freeze({
   gt:freezeProfile({radius:.345,ratios:[3.60,2.20,1.52,1.18,.97,.82],finalDrive:3.85,
     idle:780,redline:7000,stall:2550,lockSpeed:7.4,upLow:2200,upHigh:6500,
     downLow:1250,downHigh:3850,shiftSeconds:.160,shiftDepth:.18,hold:.44}),
-  apex:freezeProfile({radius:.345,ratios:[3.25,2.25,1.67,1.32,1.08,.93,.80],finalDrive:4.15,
+  apex:freezeProfile({radius:.345,ratios:[3.25,2.25,1.67,1.32,1.08,.91,.74],finalDrive:4.15,
     idle:900,redline:8400,stall:3300,lockSpeed:8.0,upLow:2500,upHigh:7850,
     downLow:1500,downHigh:4950,shiftSeconds:.115,shiftDepth:.16,hold:.38}),
   porsche:freezeProfile({radius:.345,ratios:[3.50,2.30,1.70,1.33,1.10,.91,.77,.64],finalDrive:4.10,
     idle:850,redline:7600,stall:2950,lockSpeed:7.5,upLow:2300,upHigh:7130,
     downLow:1400,downHigh:4350,shiftSeconds:.135,shiftDepth:.16,hold:.40}),
-  sedan:freezeProfile({radius:.325,ratios:[3.55,2.14,1.47,1.14,.96,.78],finalDrive:4.10,
+  sedan:freezeProfile({radius:.325,ratios:[3.55,2.14,1.47,1.14,.93,.74],finalDrive:4.10,
     idle:740,redline:6500,stall:2200,lockSpeed:6.5,upLow:2180,upHigh:6000,
     downLow:1220,downHigh:3400,shiftSeconds:.205,shiftDepth:.16,hold:.54}),
   suv:freezeProfile({radius:.385,ratios:[3.85,2.28,1.57,1.14,.92,.78],finalDrive:4.75,
@@ -88,7 +88,7 @@ export class Powertrain {
     if(gear===this._gear)return;
     const p=this._profile;
     this._from=this._gear;this._to=gear;this._elapsed=0;
-    this._duration=p.shiftSeconds+.035*Math.max(0,Math.abs(gear-this._gear)-1);
+    this._duration=p.shiftSeconds*(this._sport?.78:1)+.035*Math.max(0,Math.abs(gear-this._gear)-1);
     this._shiftCount++;this._lastReason=reason;
   }
   _choose(v,brake){
@@ -133,12 +133,12 @@ export class Powertrain {
   /** Mark one fixed simulation step; returns gas in [0,driverGas].
    * Never call twice for one driving tick. Brake still goes straight through
    * to the existing dynamics, which applies brake override as before. */
-  beginStep(car,speed,gas,brake,dt,sport=false){
+  beginStep(car,speed,gas,brake,dt,sport=false,manual=false,shift=0){
     const v=validSpeed(speed);gas=cap(finite(gas),0,1);brake=cap(finite(brake),0,1);
     dt=cap(finite(dt),0,MAX_DT);
     if(idFor(car)!==this._id)this.reset(car,v);
     if(dt===0)return gas;
-    if(Math.abs(v-this._lastV)>12)this._cancelShiftForCut(v);
+    if(!manual&&Math.abs(v-this._lastV)>12)this._cancelShiftForCut(v);
     this._lastV=v;this._clock+=dt;
     // Smooth only gear selection/slip, not user throttle or brake response.
     const demand=gas*(1-brake);
@@ -154,7 +154,15 @@ export class Powertrain {
     }
     this._demand+=(demand-this._demand)*(1-Math.exp(-10*dt));
     this._cooldown=Math.max(0,this._cooldown-dt);
-    if(v<.32&&demand<.13){
+    if(manual){
+      if(shift && this._duration===0){
+        const target=cap(this._gear+Math.sign(shift),1,this._profile.ratios.length);
+        if(lockedEngineRpm(this._profile,target,v)<=this._profile.redline)
+          this._startShift(target,'manual');
+      }
+      const rpm=lockedEngineRpm(this._profile,this._gear,v);
+      gas*=1-smooth(cap((rpm/this._profile.redline-.97)/.03,0,1));
+    }else if(v<.32&&demand<.13){
       this._gear=1;this._from=this._to=1;this._duration=this._elapsed=0;
     }else if(this._duration===0)this._choose(v,brake);
     let multiplier=1;

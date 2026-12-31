@@ -11,6 +11,7 @@
 import * as THREE from './vendor/three.module.js';
 import { roadX, roadSlope, roadY, roadGrade, roadMetric, roadPitch, roadRoll } from './road.js';
 import { createCar, CAR_TYPES, updateCarVisual, setTrafficVisualDistance, setTrafficHeadlamps } from './cars.js';
+import {applyTrafficDetail,trafficDetailIndicatorPose} from './traffic-detail.js';
 import {routeDirection} from './driving.js';
 import {describeSweptImpact} from './collision-response.js';
 import {BRANCH_Z_START,BRANCH_Z_END} from './town-route-graph.js';
@@ -27,7 +28,7 @@ import {curveAccel} from './traffic-curve-speed.js';
 
 const LANES = [-5.25, -1.75, 1.75, 5.25];
 const PAINTS = [0xe5e0d3,0x7b8a93,0x31475b,0xb5b4ab,0x914b41,0xe4e4dc,0x63775f,0x46505d,0xceaa78,0x818691];
-const FAR = 530, REAR = 146, TWO_PI = Math.PI * 2, MAX_TRAFFIC=18;
+const FAR = 530, REAR = 146, TWO_PI = Math.PI * 2, MAX_TRAFFIC=18;const NEAR_DETAIL_ENTRY=34,NEAR_DETAIL_EXIT=42,NEAR_DETAIL_BIAS=5;function resolveDetailMode(q,options){const raw=typeof options==='string'?options:(options&&(options.detail!==undefined?options.detail:options.detailMode));if(raw==='all'||raw===true)return 'all';if(raw==='bounded')return 'bounded';if(raw==='off'||raw===false)return 'off';return q==='high'?'all':'off';}
 const PASS = [false,true,true,false];
 // m/s, ordinary highway cruising, slower utility vehicles and more assertive
 // sport drivers. Rightmost (travel-relative) lane stays the default for vans.
@@ -122,7 +123,7 @@ function indicators(scene) {
 }
 
 export class Traffic {
-  constructor(scene,quality='high') {
+  constructor(scene,quality='high',options) {
     this.scene=scene; this.actors=[]; this.pool=this.actors;this._presentationVisible=true;
     this._seed=0x3458aba1; this._count=0; this._ready=false; this._z=0; this._facing=1; this._wetness=0;
     this._prevX=0; this._prevZ=0; this._playerValid=false; this._lastImpact=-10; this._time=0;
@@ -138,7 +139,7 @@ export class Traffic {
     this._indicatorMatrix=this._indicators?new THREE.Matrix4():null;
     this._indicatorTurn=this._indicators?new THREE.Matrix4():null;
     this._indicatorPoint=this._indicators?new THREE.Vector3():null;
-    this.setQuality(quality);
+    this._detailMode='off';this._detail=false;this.setQuality(quality,options);
     this.reset(0);
   }
   // Presentation only: headlamp glow follows the sky's night/rain state.
@@ -179,14 +180,16 @@ export class Traffic {
       const quat=a.model.quaternion,half=a.length*.5;
       const wrap=FRONT_WRAP[a.type]||0;
       for(let k=0;k<sides;k++)for(let end=-1;end<=1;end+=2){
-        const side=k?-a.signalSide:a.signalSide,lx=side*a.width*.335;
+        const side=k?-a.signalSide:a.signalSide;let lx=side*a.width*.335;
         let lz=end*(half+.046),yaw=0;
-        const ly=end<0?a.profile[8]-.049:a.profile[9]-.062;
+        let ly=end<0?a.profile[8]-.049:a.profile[9]-.062;
+        const detail=a.nearDetail?trafficDetailIndicatorPose(a.type,Math.sign(side),end):null;
         if(end<0&&!a.farLod&&wrap>0){
           const ffw=a.width*.415,u=cap(abs(lx)/ffw,0,1);
           lz=-half+wrap*u*u-.042;
           yaw=-side*Math.atan(2*wrap*abs(lx)/(ffw*ffw));
         }
+        if(detail){lx=detail.x;ly=detail.y;lz=detail.z;yaw=detail.yaw;}
         // Fully local to the fascia, not a yaw-only billboard: lamps stay on
         // the model when it pitches uphill or rolls across the slope.
         point.set(lx,ly,lz).applyQuaternion(quat).add(a.model.position);
@@ -197,6 +200,49 @@ export class Traffic {
       }
     }
     mesh.count=n;mesh.visible=this._presentationVisible&&n>0;mesh.instanceMatrix.needsUpdate=true;
+  }
+  // Presentation-only near bodywork selection: bounded mode limits detailed
+  // meshes to at most two closest active non-far actors with hysteresis.
+  _syncNearDetail() {
+    const mode=this._detailMode;
+    if(mode==='off'){
+      for(let i=0;i<this.actors.length;i++){
+        const a=this.actors[i];
+        if(a.nearDetail){a.nearDetail=false;applyTrafficDetail(a.model,false,a.farLod);}
+      }
+      return;
+    }
+    if(mode==='all'){
+      for(let i=0;i<this.actors.length;i++){
+        const a=this.actors[i];
+        const want=i<this._count&&a.active&&!a.farLod;
+        if(a.nearDetail!==want){a.nearDetail=want;applyTrafficDetail(a.model,want,a.farLod);}
+      }
+      return;
+    }
+    let best0=-1,score0=Infinity,best1=-1,score1=Infinity;
+    for(let i=0;i<this._count;i++){
+      const a=this.actors[i];
+      if(!a.active||a.farLod)continue;
+      const dist=abs(a.z-this._z);
+      const limit=a.nearDetail?NEAR_DETAIL_EXIT:NEAR_DETAIL_ENTRY;
+      if(!(dist<=limit))continue;
+      const score=a.nearDetail?dist-NEAR_DETAIL_BIAS:dist;
+      if(score<score0||(score===score0&&i<best0)){
+        best1=best0;score1=score0;
+        best0=i;score0=score;
+      }else if(score<score1||(score===score1&&i<best1)){
+        best1=i;score1=score;
+      }
+    }
+    for(let i=0;i<this.actors.length;i++){
+      const a=this.actors[i];
+      const want=i<this._count&&(i===best0||i===best1);
+      if(a.nearDetail!==want){
+        a.nearDetail=want;
+        applyTrafficDetail(a.model,want,a.farLod);
+      }
+    }
   }
   _rand() {
     let r=this._seed|0;r^=r<<13;r^=r>>>17;r^=r<<5;this._seed=r>>>0;
@@ -216,7 +262,7 @@ export class Traffic {
     let a={i,model,mesh:model,type,profile:CLASS[type]||CLASS.sedan,active:false,dir:i%2===0?-1:1,lane:0,target:0,
       z:0,x:0,y:0,v:0,desired:24,headway:1.3,maxAccel:2,acc:0,relax:3,
       laneTime:0,laneDuration:3.4,lateral:0,latV:0,roadV:0,yaw:0,pitch:0,roll:0,brain:0,drive:0,
-      signalLead:0,signalClock:0,signalSide:0,signalOn:false,farLod:false,
+      signalLead:0,signalClock:0,signalSide:0,signalOn:false,farLod:false,nearDetail:false,
       length:model.userData.length||(/truck|lorry|van|bus/i.test(kind)?5.6:4.55),
       width:model.userData.width||1.85,vis:{speed:0,steer:0,dt:0,brake:false},brakeState:null,touch:false,touched:false,
       counted:false,lastSide:0,lastLong:0,haveRelative:false,wheel:0,
@@ -225,32 +271,38 @@ export class Traffic {
     model.visible=false;this.scene.add(model);
     return a;
   }
-  setQuality(q='high') {
+  setQuality(q='high',options) {
     // Traffic density and renderer are independent. Lower graphics budgets can
     // still offer three visibly distinct traffic densities.
     const n=q==='sparse'?6:q==='low-normal'?8:q==='low-busy'?12:
       (q==='low'||q==='economy'||q==='mobile')?10:(q==='medium'||q==='balanced')?14:18;
-    if(this._count===n) return;
+    const detailMode=resolveDetailMode(q,options);const detail=detailMode==='all';const modeChanged=this._detailMode!==detailMode;this._detailMode=detailMode;
+    this._detail=detail;if(modeChanged){
+      // Mode transition handled below.
+      if(detailMode==='off')for(const a of this.actors){a.nearDetail=false;applyTrafficDetail(a.model,false,a.farLod);}
+    }
+    if(this._count===n&&!modeChanged) return;
     const old=this._count;this._count=n;
     while(this.actors.length<n)this.actors.push(this._new(this.actors.length));
     for(let i=0;i<this.actors.length;i++){
-      let a=this.actors[i];if(i>=n){a.active=false;a.model.visible=false;a.route=null;delete a.stonegate;a.commit=false;this._clearHit(a);}
+      let a=this.actors[i];if(i>=n){a.active=false;a.model.visible=false;a.route=null;delete a.stonegate;a.commit=false;this._clearHit(a);if(a.nearDetail){a.nearDetail=false;applyTrafficDetail(a.model,false,a.farLod);}}
       else if(i>=old && this._ready)this._place(a,this._z,0,0);
     }
-    this._syncShadows();this._syncIndicators();
+    if(this._ready)this._syncNearDetail();this._syncShadows();this._syncIndicators();
   }
   reset(playerZ=0) {
+    this._rearLead=null;
     this._ready=true;this._playerValid=false;this._z=Number.isFinite(playerZ)?playerZ:0;
     this._time=0;this._lastImpact=-10;this._seed=0x237a9037;
     this._prevPlayerSide=.915;this._prevPlayerLong=2.24;
-    for(let i=0;i<this.actors.length;i++){const a=this.actors[i];a.active=false;a.model.visible=false;a.route=null;delete a.stonegate;a.commit=false;this._clearHit(a);}
+    for(let i=0;i<this.actors.length;i++){const a=this.actors[i];a.active=false;a.model.visible=false;a.route=null;delete a.stonegate;a.commit=false;this._clearHit(a);if(a.nearDetail){a.nearDetail=false;applyTrafficDetail(a.model,false,a.farLod);}}
     for(let i=0;i<this._count;i++) {
       // Near traffic is visible straight away, but never drops on the driver's nose.
       let offset=i===0?-66:i===1?-99:i===2?-126:i===3?-159:
         (i===4?85:i===5?65:-195-(i-6)*23);
       this._place(this.actors[i],this._z,offset,0);
     }
-    this._syncShadows();this._syncIndicators();
+    if(this._ready)this._syncNearDetail();this._syncShadows();this._syncIndicators();
     const r=this._result;r.collision=false;r.nearby=0;r.nearMisses=0;if(r.impact)delete r.impact;
   }
   _clear(lane,z,self) {
@@ -259,7 +311,8 @@ export class Traffic {
   // offset==0: re-enter behind if actually driving away from the player; ahead
   // otherwise. Failed placements wait off-screen rather than stacking vehicles.
   _place(a,pz,offset,behind) {
-    a.active=false;a.model.visible=false;a.route=null;delete a.stonegate;a.commit=false;this._clearHit(a);
+    if(this._rearLead===a)this._rearLead=null;
+    a.active=false;a.model.visible=false;a.route=null;delete a.stonegate;a.commit=false;this._clearHit(a);if(a.nearDetail){a.nearDetail=false;applyTrafficDetail(a.model,false,a.farLod);}
     const laneBase=a.dir<0?2:0,profile=a.profile;
     let lane=-1,z=0;
     for(let k=0;k<36;k++) {
@@ -485,6 +538,7 @@ export class Traffic {
     const dist=abs(a.z-this._z);
     setTrafficVisualDistance(a.model,dist);
     a.farLod=a.farLod?dist>95:dist>=125;
+    if(this._detail){a.nearDetail=!a.farLod;applyTrafficDetail(a.model,true,a.farLod);}else if(a.nearDetail&&a.farLod){a.nearDetail=false;applyTrafficDetail(a.model,false,true);}
     const wheels=a.model.userData.wheels;
     if(wheels && dt>0 && abs(a.z-this._z)<88) {
       a.wheel=(a.wheel+a.v*dt/0.34)%TWO_PI;
@@ -494,11 +548,40 @@ export class Traffic {
     const braking=a.acc < -1.0 || a.drive < -2.4;
     if(a.brakeState!==braking){a.brakeState=braking;a.vis.brake=braking;updateCarVisual(a.model,a.vis);}
   }
+  resolveRearContact(player,body,oldX,oldZ) {
+    const a=this._rearLead;
+    if(!body||!a?.active||!a.touch||a.route||a.lastLong>=0||
+      abs(a.lastSide)>=(a.width+body.width)*.5){
+      this._rearLead=null;
+      return false;
+    }
+    const halfZ=(yaw,width,length)=>(abs(Math.sin(yaw))*width+abs(Math.cos(yaw))*length)*.5;
+    const z=a.z+halfZ(a.yaw,a.width,a.length)+halfZ(player.heading,body.width,body.length)+.05;
+    if(player.z>=z)return false;
+    const x=roadX(z)+player.offset,oldY=roadY(oldZ);
+    const travelZ=min(z,oldZ),travelX=roadX(travelZ)+player.offset;
+    player.distance=max(0,player.distance+
+      Math.hypot(travelX-oldX,roadY(travelZ)-oldY,travelZ-oldZ)-
+      Math.hypot(player.x-oldX,roadY(player.z)-oldY,player.z-oldZ));
+    player.x=x;player.z=z;player.speed=min(player.speed,a.v);
+    this._prevX=x;this._prevZ=this._z=z;
+    const slope=roadSlope(z),grade=roadGrade(z),y=roadY(z),upNorm=1/Math.hypot(1,grade);
+    for(const b of this.actors){
+      if(!b.active||!b.haveRelative)continue;
+      const fs=b.route==='on'?(b.stonegate===true?roadSlope(b.z)+stonegateSlope(b.z):slope+townSlope(b.z)):slope;
+      const fn=1/Math.hypot(1,fs,grade),dx=b.x-x,dz=b.z-z,dy=b.y-y;
+      b.lastSide=((1+grade*grade)*dx-grade*fs*dy-fs*dz)*fn*upNorm;
+      b.lastLong=(dz+fs*dx+grade*dy)*fn;
+    }
+    return true;
+  }
+
   /** Optional weather caution. AI chooses lower voluntary cruise and
    * larger following gaps in rain. No instantaneous speed cap: existing
    * jerk-limited control still decelerates naturally, and all collision/
    * swept scoring/bumper safeguards remain unchanged. */
-  update(player,dt,surface,impactDetails=false) {
+  update(player,dt,surface,impactDetails=false,flow=null) {
+    let flowContact=false;
     const out=this._result;out.collision=false;out.nearby=0;out.nearMisses=0;if(out.impact)delete out.impact;
     if(!player||!Number.isFinite(player.z)||!Number.isFinite(player.x))return out;
     this._wetness=surface&&surface.enabled!==false&&Number.isFinite(surface.wetness)?cap(surface.wetness,0,1):0;
@@ -636,6 +719,7 @@ export class Traffic {
       const side=((1+grade*grade)*dx-grade*fs*dy-fs*zc)*fn*upNorm;
       const along=(zc+fs*dx+grade*dy)*fn;
       if(abs(along)<65)out.nearby++;
+      if(flow&&!a.haveRelative)flow.forget(a);
       if(a.haveRelative&&this._playerValid){
         const scoreWidth=(a.width+1.83)*.5-.14;let w=scoreWidth,h=(a.length+4.48)*.5-.25;
         if(p.drift||routed){
@@ -653,6 +737,10 @@ export class Traffic {
         }
         if(abs(along)<24 || abs(a.lastLong)<24 || along*a.lastLong<0) {
           const touching=sweptBox(a.lastSide,a.lastLong,side,along,w,h);
+          if(flow){
+            flowContact ||= touching;
+            flow.sample(a,-a.lastLong,-along,a.lastSide,side,w+.14,h+.25,p.speed,p.scoreAllowed&&!touching&&!a.touched);
+          }
           if(touching){
             if(!a.touch && this._time-this._lastImpact>0.85) {
               out.collision=true;this._lastImpact=this._time;
@@ -664,6 +752,7 @@ export class Traffic {
                   a.model.userData.typeId,a.dir);
                 // The record above is already fixed; this moves only the actor.
                 this._strike(a,out.impact);
+                if(!p.drift&&!routed&&a.dir<0&&out.impact?.normalAlong<-.95)this._rearLead=a;
               }
             }
             a.touch=true;a.touched=true;
@@ -681,7 +770,8 @@ export class Traffic {
     }
     this._prevX=p.x;this._prevZ=p.z;this._playerValid=true;
     this._prevPlayerSide=p.sideHalf;this._prevPlayerLong=p.longHalf;
-    this._syncShadows();this._syncIndicators();
+    if(this._ready)this._syncNearDetail();this._syncShadows();this._syncIndicators();
+    if(flow)flow.finish(p.z,flowContact||out.collision);
     return out;
   }
 }

@@ -87,6 +87,20 @@ export function swardTextureProjection(x,z){
  return {uv:[.5*qx+.42*Math.sin(a)+.25*Math.sin(b),.5*qz+.39*Math.sin(d)+.22*Math.sin(e)],
   jac:[j00*c+j01*s,-j00*s+j01*c,j10*c+j11*s,-j10*s+j11*c]};
 }
+// Material-only inland town slope. Continuous in world coordinates, no new
+// vertex, collision, route, texture or allocation. Same envelope as the GLSL.
+export function townHillMeadowGate(o,z,rise,up,sward,cliff,gravel){
+ if(z<=-4224||z>=-3648||o<=13.3||o>=235)return 0;
+ const hill=sm(46,57,o)*(1-sm(166,235,o))*sm(2.5,8,rise);
+ // Banks outside paved shoulders/sidewalks and an intentionally conservative
+ // 9m clearance around the existing non-driveable service street reserve.
+ const branchBand=sm(-3838,-3834,z)*(1-sm(-3654,-3650,z));
+ const branchO=5.25+11.375*(1-Math.cos(Math.PI*2*clamp((-3660-z)/168)));
+ const clear=1-branchBand*(1-sm(9,12,Math.abs(o-branchO)));
+ const bank=sm(13.3,17.6,o)*(1-sm(41,54,o))*sm(1.25,3.8,rise)*(1-sm(.97,.997,up))*clear;
+ return sm(-4224,-4200,z)*(1-sm(-3665,-3648,z))*Math.max(hill,bank)*
+  sm(.40,.79,up)*sm(.008,.13,sward)*(1-sm(.002,.045,cliff))*(1-sm(.012,.060,gravel));
+}
 export function createSwardUniforms(){return {uCoastSwardColor:{value:null},uCoastSwardNormal:{value:null},uCoastSwardMix:{value:0}};}
 export const SWARD_FILES=[['uCoastSwardColor','sward-leaf-soil.webp',768,true],['uCoastSwardNormal','sward-leaf-soil-normal.webp',512,false]];
 // Helpers are supplied to the existing one-pass Lambert terrain material.
@@ -120,6 +134,36 @@ vec2 swardGroundField(vec2 p,float footprint){
  float w=(patchN-.5)*1.4;
  float clumpN=mix(.5,swardNoise(vec2(.9336*p.x+.3584*p.y,-.3584*p.x+.9336*p.y)/1.7+vec2(w+19.7,7.3-w)),1.-smoothstep(.18,.55,footprint/1.7));
  return vec2(patchN,clumpN);
+}
+
+// Continental meadow behind the founded coastal town. Two smoothly feathered
+// scales represent scrub/soil distribution rather than giant tiled blades.
+// The third, sub-metre scale fades with the world-space pixel footprint.
+float townHillMeadowGate(vec3 p,float up,float sward,float cliff,float gravel){
+ float z=p.z;
+ if(z<=-4224.||z>=-3648.)return 0.;
+ float o=p.x-(25.*sin(z/158.)+10.*sin(z/73.)+65.*sin(z/530.));
+ if(o<=13.3||o>=235.)return 0.;
+ float rise=p.y-(7.5*(1.-cos(z/240.))+2.*(1.-cos(z/160.)));
+ float hill=smoothstep(46.,57.,o)*(1.-smoothstep(166.,235.,o))*smoothstep(2.5,8.,rise);
+ float branchBand=smoothstep(-3838.,-3834.,z)*(1.-smoothstep(-3654.,-3650.,z));
+ float branchO=5.25+11.375*(1.-cos(6.2831853*clamp((-3660.-z)/168.,0.,1.)));
+ float clear=1.-branchBand*(1.-smoothstep(9.,12.,abs(o-branchO)));
+ float bank=smoothstep(13.3,17.6,o)*(1.-smoothstep(41.,54.,o))*smoothstep(1.25,3.8,rise)*(1.-smoothstep(.97,.997,up))*clear;
+ return smoothstep(-4224.,-4200.,z)*(1.-smoothstep(-3665.,-3648.,z))*max(hill,bank)*
+  smoothstep(.40,.79,up)*smoothstep(.008,.13,sward)*
+  (1.-smoothstep(.002,.045,cliff))*(1.-smoothstep(.012,.060,gravel));
+}
+vec3 townHillMeadowField(vec2 p,float footprint){
+ vec2 q=mat2(.819152,.573576,-.573576,.819152)*p;
+ float stand=swardNoise(q/17.0+vec2(17.3,8.5));
+ vec2 r=mat2(.559193,-.829038,.829038,.559193)*p;
+ float other=swardNoise(r/12.6+vec2(35.1,71.7));
+ vec2 warp=vec2(1.15*stand,-1.2*other);
+ float middle=swardNoise(r/5.8+warp+vec2(9.1,16.4));
+ float fine=mix(.5,swardNoise(q/1.45+warp*1.6+vec2(37.5,11.6)),1.-smoothstep(.18,.55,footprint/1.45));
+ float leaf=smoothstep(.21,.79,.36*stand+.25*other+.29*middle+.10*fine);
+ return vec3(leaf,middle,fine);
 }
 // The exact analytic Jacobian gives continuous gradients inside divergent
 // terrain branches and lets the source GL normals follow the warped blades.

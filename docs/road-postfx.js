@@ -1,9 +1,9 @@
-// Coastline experimental r180 forward-rendered post effects. Default off,
-// one effect at a time. No additional scene render, G-buffer normal pass,
+// Coastline r180 forward-rendered post effects. The drive composite shares
+// a single HDR scene and depth texture. No G-buffer normal pass,
 // framebuffer readback or new animation callback. HDR and depth from the
 // actual scene draw; screen-space occlusion is an approximation, not GI.
 import * as THREE from './vendor/three.module.js';
-export const POSTFX_MODES=Object.freeze(['off','ao','glow','speed']);
+export const POSTFX_MODES=Object.freeze(['off','ao','glow','speed','drive']);
 const AO_MAX=65,MAX_PIXELS=1920*1080,MAX_SIDE=1920;
 // Speed/FPS gates can flap for a few seconds (traffic, braking, frame spikes).
 // Keep targets that long to avoid GPU reallocation, then give the memory back.
@@ -124,10 +124,11 @@ void main(){
 `;
 const outputFragment=`
 varying vec2 vUv;
-uniform highp sampler2D tScene,tAux,tDepth;
+uniform highp sampler2D tScene,tAux,tDepth,tBloom;
 uniform vec2 nearFar,auxSize;
 uniform float intensity;
 uniform float motionBlur,motionShutter;
+uniform vec3 sceneGrade;
 uniform mat4 motionPreviousFromCurrent;
 uniform int mode;
 float eyeDepth(float d){return nearFar.x*nearFar.y/(nearFar.y-d*(nearFar.y-nearFar.x));}
@@ -138,19 +139,36 @@ float tap(vec2 texel,float weight,float z,inout float sum){
  float w=weight*(1.-smoothstep(threshold*.2,threshold,abs(d-z)));
  sum+=w;return a.r*w;
 }
+// Filter across stair steps along their local tangent. Use compressed
+// luminance to avoid smearing bright specular highlights into neighbours.
+float edgeLuma(vec3 c){
+ float l=dot(c,vec3(.2126,.7152,.0722));return l/(.16+l);
+}
+vec3 smoothEdges(vec3 rgb){
+ vec2 px=1./vec2(textureSize(tScene,0));
+ vec2 x=vec2(px.x,0.),y=vec2(0.,px.y);
+ float n=edgeLuma(texture2D(tScene,vUv+y).rgb),s=edgeLuma(texture2D(tScene,vUv-y).rgb);
+ float e=edgeLuma(texture2D(tScene,vUv+x).rgb),w=edgeLuma(texture2D(tScene,vUv-x).rgb);
+ float contrast=max(abs(n-s),abs(e-w));
+ if(contrast<.065)return rgb;
+ vec2 along=normalize(vec2(n-s,w-e))*px;
+ vec3 filtered=.5*(texture2D(tScene,vUv+.68*along).rgb+texture2D(tScene,vUv-.68*along).rgb);
+ return mix(rgb,min(filtered,rgb*1.6+.08),smoothstep(.065,.35,contrast)*.66);
+}
 void main(){
  vec3 rgb=max(texture2D(tScene,vUv).rgb,vec3(0.));
- if(mode==3&&motionBlur>0.){
+ if(mode==4)rgb=smoothEdges(rgb);
+ if(mode>=3&&motionBlur>0.){
    // Lightweight motion reprojection inspired by Strada optics (MIT, notice in docs/licenses).
    // Actual previous camera transform, current scene depth, no history texture or second scene draw.
    // A small speed-dependent peripheral streak supplements forward flow. Protect vehicle/sky.
    vec2 radial=vUv-vec2(.5,.47);
    float peripheral=smoothstep(.22,.63,length(radial*vec2(1.18,1.)));
    float d=texture2D(tDepth,vUv).r,z=eyeDepth(d);
-   float mask=peripheral*smoothstep(7.,15.,z)*(1.-smoothstep(.9997,.999999,d));
+   float mask=peripheral*smoothstep(5.,10.,z)*(1.-smoothstep(.9997,.999999,d));
    vec4 prior=motionPreviousFromCurrent*vec4(vUv*2.-1.,d*2.-1.,1.);
    vec2 flow=prior.w>.001?(prior.xy/prior.w*.5+.5-vUv)*motionShutter:vec2(0.);
-   vec2 streak=(flow-radial*.026)*motionBlur*mask;
+   vec2 streak=(flow-radial*.041)*motionBlur*mask;
    streak*=min(1.,.038/max(length(streak),.00001));
    if(length(streak)>.0005){
      vec3 sum=rgb*.43;
@@ -163,7 +181,8 @@ void main(){
      }
      rgb=sum/max(weight,.001);
    }
- }else if(mode==1){
+ }
+ if(mode==1||mode==4){
    float depth=texture2D(tDepth,vUv).r,z=eyeDepth(depth);
    if(depth<.999999&&z<65.){
     // Four spatially weighted, depth-bilateral half-res samples. At a
@@ -179,12 +198,40 @@ void main(){
     float highlight=1.-.70*smoothstep(1.2,3.5,max(rgb.r,max(rgb.g,rgb.b)));
     rgb*=1.-min(.18,ao*intensity)*highlight;
    }
+ }
+ if(mode==4){
+   vec3 scatter=texture2D(tBloom,vUv).rgb;
+   rgb+=min(scatter*mix(.105,.22,sceneGrade.y),vec3(.38));
+   // Distance haze separates the unlit coast from nearby headlamp detail.
+   float dist=eyeDepth(texture2D(tDepth,vUv).r);
+   float veil=smoothstep(16.,135.,dist)*(1.-smoothstep(200.,520.,dist));
+   rgb=mix(rgb,vec3(.043,.077,.135),veil*.21*sceneGrade.y);
  }else if(mode==2){
    vec3 add=texture2D(tAux,vUv).rgb*intensity;
    rgb+=min(add,vec3(.18));
  }
  gl_FragColor=vec4(rgb,1.);
  #include <tonemapping_fragment>
+ // Work in the existing display-linear stage. Retain the same ACES and
+ // output conversion, with the neutral preset as a strict identity.
+ if(mode>=3&&sceneGrade.x>0.){
+   vec3 color=gl_FragColor.rgb;
+   float luminance=dot(color,vec3(.2126,.7152,.0722));
+   float shadows=smoothstep(.025,.14,luminance)*(1.-smoothstep(.16,.48,luminance));
+   float highlights=smoothstep(.43,.72,luminance)*(1.-smoothstep(.78,.985,luminance));
+   vec3 chroma=color-vec3(luminance);
+   float rich=(1.-sceneGrade.y)*.085-sceneGrade.z*.045;
+   vec3 cool=vec3(-.006,.002,.013)*shadows*(.68+sceneGrade.y*.32);
+   vec3 warm=vec3(.035,.006,-.034)*highlights*(1.-sceneGrade.y*.68)*(1.-sceneGrade.z*.48);
+   vec3 graded=color+chroma*rich+cool+warm;
+   if(mode==4){
+    // Gentle toe and shoulder. Preserve detail in the dark rear body.
+    graded+=.13*graded*(1.-graded)*(2.*graded-1.);
+    vec2 r=(vUv-.5)*vec2(1.1,.95);
+    graded*=1.-.145*smoothstep(.09,.52,dot(r,r));
+   }
+   gl_FragColor.rgb=mix(color,clamp(graded,0.,1.),sceneGrade.x);
+ }
  #include <colorspace_fragment>
 }
 `;
@@ -205,7 +252,7 @@ function target(w,h,{hdr=false,depth=false,nearest=false,samples=0}={}){
 }
 export function speedMotionBlurStrength(speedMetresPerSecond){
  const kmh=Math.abs(Number.isFinite(speedMetresPerSecond)?speedMetresPerSecond:0)*3.6;
- const t=clamp((kmh-80)/135,0,1);return t*t*(3-2*t);
+ const t=clamp((kmh-52)/130,0,1);return t*t*(3-2*t);
 }
 export function chooseRoadPostFX({mode='off',quality='low',softwareGL=true,mobile=true,cameraMode='cockpit',overlay=null,hidden=false,reducedMotion=false,planarReflection=false,night=0,snapshot=false,motionBlur=0}={}){
  if(!POSTFX_MODES.includes(mode)||mode==='off'||quality!=='high'||softwareGL||mobile||hidden||reducedMotion||planarReflection||cameraMode!=='chase')return 'off';
@@ -237,38 +284,43 @@ export class RoadPostFX{
    ao:shader('Coastline AO depth',aoFragment,{...u(),invScreen:uni(new THREE.Vector2()),projectionScale:uni(new THREE.Vector2()),radiusMetres:uni(.62)}),
    bright:shader('Coastline HDR bright',brightFragment,{...u(),tScene:uni(null),invScreen:uni(new THREE.Vector2()),threshold:uni(1.35)}),
    blur:shader('Coastline separable glow blur',blurFragment,{tInput:uni(null),direction:uni(new THREE.Vector2())}),
-   output:shader('Coastline final ACES output',outputFragment,{tScene:uni(null),tAux:uni(null),tDepth:uni(null),nearFar:uni(new THREE.Vector2()),auxSize:uni(new THREE.Vector2()),intensity:uni(0),motionBlur:uni(0),motionShutter:uni(0),motionPreviousFromCurrent:uni(new THREE.Matrix4()),mode:uni(0)},true)
+   output:shader('Coastline final ACES output',outputFragment,{tScene:uni(null),tAux:uni(null),tBloom:uni(null),tDepth:uni(null),nearFar:uni(new THREE.Vector2()),auxSize:uni(new THREE.Vector2()),intensity:uni(0),motionBlur:uni(0),motionShutter:uni(0),sceneGrade:uni(new THREE.Vector3()),motionPreviousFromCurrent:uni(new THREE.Matrix4()),mode:uni(0)},true)
   };
   this.quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),mats.output);this.quad.frustumCulled=false;this.quadScene.add(this.quad);
  }
  _disposeTargets(){
   this.speedPreviousTime=null;this.idleSince=null;
   if(this.targets){
-   for(const t of [this.targets.scene,this.targets.aux,this.targets.blur])t?.dispose();
+   for(const t of [this.targets.scene,this.targets.aux,this.targets.blur,this.targets.bloom])t?.dispose();
    this.targets=null;
-   for(const m of Object.values(this.materials||{}))for(const key of ['tDepth','tScene','tInput','tAux'])if(m.uniforms[key])m.uniforms[key].value=null;
+   for(const m of Object.values(this.materials||{}))for(const key of ['tDepth','tScene','tInput','tAux','tBloom'])if(m.uniforms[key])m.uniforms[key].value=null;
   }
  }
- _samples(){
-  if(!this.requestSamples)return 0;
+ _samples(drive){
+  if(!drive&&!this.requestSamples)return 0;
   try{const gl=this.renderer.getContext(),available=gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES);
-   return Array.from(available||[]).includes(2)&&this.renderer.capabilities.maxSamples>=2?2:0;
+   const choices=Array.from(available||[]);
+   if(choices.includes(2)&&this.renderer.capabilities.maxSamples>=2)return 2;
+   return drive&&choices.includes(4)&&this.renderer.capabilities.maxSamples>=4?4:0;
   }catch{return 0;}
  }
  _ensure(mode,w,h){
   const existing=this.targets;if(existing?.mode===mode&&existing.w===w&&existing.h===h)return existing;
   this._disposeTargets();
   this._setup();
-  const samples=mode==='speed'?0:this._samples(),scale=mode==='ao'?.5:.25,aw=Math.max(1,Math.ceil(w*scale)),ah=Math.max(1,Math.ceil(h*scale));
+  const drive=mode==='drive',ao=mode==='ao'||drive;
+  const samples=mode==='speed'?0:this._samples(drive),scale=ao?.5:.25,aw=Math.ceil(w*scale),ah=Math.ceil(h*scale);
+  const bw=Math.ceil(w/4),bh=Math.ceil(h/4);
   let t={mode,w,h,aw,ah,samples,validated:false,
    scene:target(w,h,{hdr:true,depth:true,samples}),
-   aux:mode==='speed'?null:target(aw,ah,{hdr:mode==='glow',nearest:mode==='ao'}),
-   blur:mode==='glow'?target(aw,ah,{hdr:true}):null};
+   aux:mode==='speed'?null:target(aw,ah,{hdr:mode==='glow',nearest:ao}),
+   bloom:drive?target(bw,bh,{hdr:true}):null,
+   blur:mode==='glow'||drive?target(bw,bh,{hdr:true}):null};
   this.targets=t;
   // Full-res RGBA16F + 32bit depth; plus conservative MSAA color/depth
   // renderbuffer allocation and half/quarter auxiliary surfaces. Estimate
   // excludes existing game resources/driver padding.
-  t.bytes=(w*h*12)*(1+samples)+(mode==='speed'?0:aw*ah*(mode==='ao'?4:16));
+  t.bytes=w*h*12*(1+samples)+(ao?aw*ah*4:0)+(t.blur?bw*bh*16:0);
   return t;
  }
  _pass(mat,output,clear=true){
@@ -312,19 +364,28 @@ export class RoadPostFX{
    // Three renders linear untonemapped to offscreen targets. No second
    // scene normal/depth pass; all post draws are the fullscreen quad.
    const setupDepth=mat=>{mat.uniforms.tDepth.value=t.scene.depthTexture;mat.uniforms.nearFar.value.set(camera.near,camera.far);mat.uniforms.invProjection.value.copy(camera.projectionMatrixInverse);};
-   let aux=t.aux,postDraws;
-   if(mode==='ao'){
+   const aux=t.aux,drive=mode==='drive',moving=drive||mode==='speed';
+   let postDraws=1;
+   if(mode==='ao'||drive){
     setupDepth(m.ao);m.ao.uniforms.invScreen.value.set(1/w,1/h);m.ao.uniforms.projectionScale.value.set(Math.abs(camera.projectionMatrix.elements[0]),Math.abs(camera.projectionMatrix.elements[5]));this._pass(m.ao,t.aux);postDraws=2;
-   }else if(mode==='glow'){
-    setupDepth(m.bright);m.bright.uniforms.tScene.value=t.scene.texture;m.bright.uniforms.invScreen.value.set(1/w,1/h);this._pass(m.bright,t.aux);
-    m.blur.uniforms.tInput.value=t.aux.texture;m.blur.uniforms.direction.value.set(1/t.aw,0);this._pass(m.blur,t.blur);
-    m.blur.uniforms.tInput.value=t.blur.texture;m.blur.uniforms.direction.value.set(0,1/t.ah);this._pass(m.blur,t.aux);postDraws=4;
-   }else postDraws=1;
-   const u=m.output.uniforms;u.tScene.value=t.scene.texture;u.tAux.value=aux?.texture??t.scene.texture;u.tDepth.value=t.scene.depthTexture;u.nearFar.value.set(camera.near,camera.far);u.auxSize.value.set(t.aw,t.ah);u.mode.value=mode==='ao'?1:mode==='glow'?2:3;u.motionBlur.value=mode==='speed'?clamp(options.motionBlur,0,1):0;
+   }
+   if(mode==='glow'||drive){
+    const bloom=t.bloom||t.aux;
+    setupDepth(m.bright);m.bright.uniforms.tScene.value=t.scene.texture;m.bright.uniforms.invScreen.value.set(1/w,1/h);
+    m.bright.uniforms.threshold.value=drive?1.3-.91*(options.night||0):1.35;
+    this._pass(m.bright,bloom);
+    m.blur.uniforms.tInput.value=bloom.texture;m.blur.uniforms.direction.value.set(1.35/bloom.width,0);this._pass(m.blur,t.blur);
+    m.blur.uniforms.tInput.value=t.blur.texture;m.blur.uniforms.direction.value.set(0,1/bloom.height);this._pass(m.blur,bloom);postDraws+=3;
+   }
+   const u=m.output.uniforms;u.tScene.value=t.scene.texture;u.tAux.value=aux?.texture??t.scene.texture;u.tBloom.value=t.bloom?.texture??t.scene.texture;
+   u.tDepth.value=t.scene.depthTexture;u.nearFar.value.set(camera.near,camera.far);u.auxSize.value.set(t.aw,t.ah);
+   u.mode.value=drive?4:mode==='ao'?1:mode==='glow'?2:3;u.motionBlur.value=moving?clamp(options.motionBlur||0,0,1):0;
+   const grade=moving&&options.colorGrade===true?(drive?1:clamp(u.motionBlur.value*3,0,1)):0;
+   u.sceneGrade.value.set(grade,clamp(options.night||0,0,1),clamp(options.wetness||0,0,1));
    // Compose in double precision so global streamed route coordinates do not lose clip-space precision.
    // Reset at first frame, pauses, large camera teleports/turns, resize, or stale intervals.
    u.motionPreviousFromCurrent.value.identity();u.motionShutter.value=0;
-   if(mode==='speed'){
+   if(moving){
      const time=Number.isFinite(options.frameTime)?options.frameTime:performance.now();
      this.speedVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
      const dt=this.speedPreviousTime===null?0:(time-this.speedPreviousTime)/1000;
@@ -335,7 +396,8 @@ export class RoadPostFX{
      }
      this.speedPriorVP.copy(this.speedVP);this.speedPreviousPosition.copy(camera.position);this.speedPreviousRotation.copy(camera.quaternion);this.speedPreviousTime=time;
    }else this.speedPreviousTime=null;
-   const max=mode==='ao'?.28:.20;u.intensity.value=clamp(Number.isFinite(options.strength)?options.strength:mode==='ao'?.25:.13,0,max);
+   const useAO=drive||mode==='ao';
+   u.intensity.value=clamp(Number.isFinite(options.strength)?options.strength:(useAO?.25:.13),0,useAO?.28:.20);
    // Exactly one ACES and sRGB transform, using r180's final screen shader
    // chunks and unchanged renderer exposure/outputColorSpace.
    this._pass(m.output,null,false);
@@ -354,3 +416,4 @@ export class RoadPostFX{
 }
 // Read-only shader text for reproducible compile and image diagnostics.
 export const ROAD_POSTFX_SHADER_SOURCE=Object.freeze({vertex:quadVertex,ao:aoFragment,bright:brightFragment,blur:blurFragment,output:outputFragment});
+

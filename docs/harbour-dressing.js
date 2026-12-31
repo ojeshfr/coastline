@@ -172,3 +172,80 @@ export function addLandingSafety(b,{xa,xb,y0,y1,z,water},ctx){
  }
  return safe>0;
 }
+// Quay-side micro-dressing: weathered perimeter coping, heavy corner mooring
+// bollards, 3D stacked hawser coils, and compact timber gear chests.
+// Strictly bounded to the existing pier decks; zero road or collision overlap.
+function quayCopingRun(b,{x0,x1,z0,z1,top,segments,alongX,coping,iron,box,mult}){
+ const span=(alongX?x1-x0:z1-z0)/segments,gap=.06;
+ for(let i=0;i<segments;i++){
+  const a=(alongX?x0:z0)+i*span+(i===0?0:gap*.5),d=(alongX?x0:z0)+(i+1)*span-(i===segments-1?0:gap*.5);
+  const mid=(a+d)*.5,len=d-a,col=mult(coping,.89+.13*((i*7)%5)/4);
+  if(alongX){
+   box(b,mid,top+.0475,(z0+z1)*.5,len,.095,z1-z0,col);
+   if(i>0)box(b,a-gap*.5,top+.052,(z0+z1)*.5,.08,.105,z1-z0+.02,iron);
+  }else{
+   box(b,(x0+x1)*.5,top+.0475,mid,x1-x0,.095,len,col);
+   if(i>0)box(b,(x0+x1)*.5,top+.052,a-gap*.5,x1-x0+.02,.105,.08,iron);
+  }
+ }
+}
+function quayBollard(b,x,y,z,{box,tint,mult}){
+ const iron=tint(0x464e4a),plinth=tint(0x7c7465);
+ box(b,x,y+.03,z,.36,.06,.36,plinth);
+ box(b,x,y+.24,z,.18,.36,.18,iron);
+ box(b,x,y+.41,z,.38,.095,.14,mult(iron,1.12));
+ box(b,x,y+.475,z,.22,.045,.22,mult(iron,1.18));
+}
+function stackedRopeCoil(b,x,y,z,color,mult){
+ const turns=3,steps=16,sides=4,tube=.024;
+ for(let layer=0;layer<3;layer++){
+  const baseR=.14-.018*layer,ly=y+tube*(1+layer*1.65);
+  let prev=null;
+  for(let i=0;i<=steps;i++){
+   const f=i/steps,ang=f*Math.PI*2*(turns/3)+layer*.4,r=baseR+.13*f*(1-layer*.15);
+   const cx=x+Math.cos(ang)*r,cz=z+Math.sin(ang)*r,nx=Math.cos(ang),nz=Math.sin(ang);
+   const ring=[];
+   for(let j=0;j<sides;j++){const u=j/sides*Math.PI*2,cu=Math.cos(u)*tube,su=Math.sin(u)*tube;ring.push([cx+nx*cu,ly+su,cz+nz*cu]);}
+   if(prev)for(let j=0;j<sides;j++){const k=(j+1)%sides;b.face(prev[j],prev[k],ring[k],ring[j],mult(color,.86+.14*(j/(sides-1))));}
+   prev=ring;
+  }
+ }
+}
+function dockChest(b,x,y,z,alongZ,{box,tint,mult}){
+ const wood=tint(0x886f50),strap=tint(0x474f4b),lid=mult(wood,1.07);
+ const w=alongZ?.48:.86,d=alongZ?.86:.48;
+ box(b,x,y+.18,z,w,.36,d,wood);
+ box(b,x,y+.395,z,w+.04,.07,d+.04,lid);
+ for(const off of [-.24,.24]){
+  if(alongZ)box(b,x,y+.21,z+off,w+.05,.41,.05,strap);
+  else box(b,x+off,y+.21,z,.05,.41,d+.05,strap);
+ }
+}
+export function addQuayDressing(b,{x,z,mainTop,crossTop},ctx){
+ const {box,tint,mult}=ctx;
+ const coping=tint(0x7c7465),iron=tint(0x48514d),hemp=tint(0xc7b38b);
+ // Main pier perimeter coping (east end leaves central 2.72m landing open).
+ for(const side of [-1,1]){
+  const zc=z+side*2.26;
+  quayCopingRun(b,{x0:x-25.5,x1:x+.49,z0:zc-.08,z1:zc+.08,top:mainTop,segments:6,alongX:true,coping,iron,box,mult});
+  quayCopingRun(b,{x0:x+.33,x1:x+.49,z0:z+side*1.42,z1:z+side*2.18,top:mainTop,segments:1,alongX:false,coping,iron,box,mult});
+ }
+ // Cross pier perimeter coping (outer seaward edge, north/south wings, head ends).
+ quayCopingRun(b,{x0:x-31.29,x1:x-31.13,z0:z-9.04,z1:z+9.04,top:crossTop,segments:4,alongX:false,coping,iron,box,mult});
+ for(const wing of [[-9.04,-2.37],[2.37,9.04]]){
+  quayCopingRun(b,{x0:x-25.67,x1:x-25.51,z0:z+wing[0],z1:z+wing[1],top:crossTop,segments:2,alongX:false,coping,iron,box,mult});
+ }
+ for(const side of [-1,1]){
+  const ze=z+side*8.96;
+  quayCopingRun(b,{x0:x-31.13,x1:x-25.67,z0:ze-.08,z1:ze+.08,top:crossTop,segments:2,alongX:true,coping,iron,box,mult});
+ }
+ // Heavy mooring bollards at cross-pier corners and shoreline threshold.
+ for(const bx of [x-30.78,x-26.02])for(const bz of [z-8.52,z+8.52])quayBollard(b,bx,crossTop,bz,ctx);
+ for(const bz of [z-1.82,z+1.82])quayBollard(b,x-.35,mainTop,bz,ctx);
+ // 3D stacked coiled hawser ropes and compact dock-side gear chests.
+ stackedRopeCoil(b,x-30.25,crossTop,z-8.10,hemp,mult);
+ stackedRopeCoil(b,x-26.55,crossTop,z+8.10,hemp,mult);
+ stackedRopeCoil(b,x-1.05,mainTop,z-1.72,hemp,mult);
+ dockChest(b,x-30.65,crossTop,z-1.15,true,ctx);
+ dockChest(b,x-26.25,crossTop,z+5.20,true,ctx);
+}

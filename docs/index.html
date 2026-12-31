@@ -60,6 +60,10 @@
           <button id="pauseBtn" type="button" aria-label="Pause drive" title="Pause drive" aria-controls="pause"><svg><use href="#i-pause"/></svg><span>Pause</span></button>
         </nav>
       </header>
+      <nav class="vehicle-switches" aria-label="Vehicle switches">
+        <button id="engineSwitch" type="button" aria-label="Engine" aria-pressed="true" title="Engine on/off (I)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v9M6.3 5.7a8 8 0 1 0 11.4 0"/></svg><span>Engine on</span></button>
+        <button id="headlightSwitch" type="button" aria-label="Headlights: auto; switch to on" title="Headlights (H): auto / on / off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5c6 0 7 3 7 7s-1 7-7 7V5ZM3 7h7M3 12h7M3 17h7"/></svg><span>Lights auto</span></button>
+      </nav>
       <pre id="perfInspector" class="perf-inspector" hidden aria-live="off" aria-label="Local rendering performance"></pre>
       <section class="cluster" aria-label="Instruments">
         <div class="velocity"><output id="speed" aria-label="Speed in kilometres per hour">0</output><span class="speed-unit">km/h</span><span class="gear-wrap"><small>Gear</small><output id="gear" aria-label="Gear">N</output></span></div>
@@ -74,7 +78,11 @@
   </svg>
 </div>
         <div class="speed-rail" aria-hidden="true" title="Speed scale, 0–300 km/h"></div>
-        <div class="trip"><span class="trip-stat"><span>Trip</span><strong><output id="distance" aria-label="Trip distance">0.0</output> km</strong></span><span class="trip-stat near-stat"><span>Near misses</span><strong><output id="nearMisses" aria-label="Near misses">0</output></strong></span></div>
+        <div class="trip"><span class="trip-stat"><span>Trip</span><strong><output id="distance" aria-label="Trip distance">0.0</output> km</strong></span><span class="trip-stat near-stat"><span>Near misses</span><strong><output id="nearMisses" aria-label="Near misses">0</output></strong></span></div><section id="flowRunHud" aria-label="Flow Run" hidden>
+          <div class="flow-row"><span>Flow Run</span><output id="flowRunScore" aria-live="off" aria-label="Score and streak">0 pts · 0×</output></div>
+          <p id="flowRunMessage" role="status">Ready for a clean pass</p>
+          <div class="flow-track" aria-hidden="true"></div>
+        </section>
       </section>
       <section id="routePreview" class="route-preview" aria-label="Local road preview, 180 metres ahead" hidden>
         <div class="route-preview-head"><span id="routeLabel">Road ahead</span><span>180 m</span></div>
@@ -98,6 +106,8 @@
         <div class="pedal-controls">
           <button class="touch handbrake" id="handbrakeBtn" type="button" data-control="handbrake" aria-label="Handbrake" hidden><svg><use href="#i-handbrake"/></svg><span>E-brake</span></button>
           <button class="touch pedal brake" type="button" data-control="brake" aria-label="Brake"><svg><use href="#i-brake"/></svg><span>Brake</span></button>
+          <button class="touch gear-shift" type="button" id="gearDown" aria-label="Shift down" hidden>−</button>
+          <button class="touch gear-shift" type="button" id="gearUp" aria-label="Shift up" hidden>+</button>
           <button class="touch pedal gas" type="button" data-control="gas" aria-label="Accelerate"><svg><use href="#i-throttle"/></svg><span>Gas</span></button>
         </div>
       </div>
@@ -122,6 +132,8 @@
         <div class="panel-scroll"><h2 id="pauseTitle">Drive paused</h2><p class="intro">Pick up where you left off.</p>
           <dl class="session-summary" aria-label="Drive statistics"><div><dt>Trip distance</dt><dd><output id="pauseDistance">0.00</output> <span>km</span></dd></div><div><dt>Near misses</dt><dd><output id="pauseNearMisses">0</output></dd></div><div><dt>Impacts</dt><dd><output id="impacts" aria-label="Impacts this drive">0</output></dd></div></dl>
           <div class="menu-list">
+            <button id="flowRunToggle" class="menu-action" type="button" aria-pressed="false" aria-describedby="flowRunHelp">Flow Run</button>
+            <p id="flowRunHelp" class="intro">Score clean, close highway overtakes above 94 km/h. Pause freezes the streak clock. Contact ends the streak. Resetting the car clears the run.</p>
             <button id="settingsBtn" class="menu-action" type="button" aria-controls="settings"><svg><use href="#i-settings"/></svg>Drive settings</button>
             <button id="captureBtn" class="menu-action" type="button"><svg><use href="#i-camera"/></svg>Capture road snapshot</button>
             <div id="snapshotBox" hidden><img id="snapshotImage" alt="Captured road scene"><a id="snapshotDownload" class="primary" download="coastline.png">Download snapshot</a></div>
@@ -146,12 +158,14 @@
             <label><span class="setting-copy">Follow camera<small>Close on wide screens; portrait keeps car in view.</small></span><select id="chaseStyleSelect"><option value="close" selected>Close</option><option value="wide">Wide</option></select></label>
             <label><span class="setting-copy">Drift camera<small>Gently follows the direction of travel.</small></span><select id="driftCameraSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
             <label><span class="setting-copy">HUD<small>Adaptive uses the in-car gauges.</small></span><select id="hudSelect"><option value="adaptive" selected>Adaptive</option><option value="full">Full</option><option value="minimal">Minimal</option><option value="immersive">Immersive</option></select></label>
+            <label><span class="setting-copy">Color grade<small>Applies to High graphics in desktop chase view with cinematic effects on.</small></span><select id="colorGradeSelect"><option value="coastal" selected>Coastal</option><option value="neutral">Neutral</option></select></label>
             <label><span class="setting-copy">Cinematic effects<small>Speed cues and High desktop motion blur.</small></span><select id="cinematicSelect"><option value="on" selected>On</option><option value="off">Off</option></select></label>
             </fieldset>
             <fieldset class="setting-group"><legend>Driving</legend>
-            <label><span class="setting-copy">Steering<small>Free roam (default): slow down and hold full lock to turn around; when stopped, hold brake to reverse. Stays on this coast road. Assisted follows bends.</small></span><select id="steeringSelect"><option value="assisted">Assisted</option><option value="manual">Manual</option><option value="freeroam" selected>Free roam · U-turns</option><option value="drift">Sport / drift</option></select></label>
+            <label><span class="setting-copy">Transmission<small>Shift with Q/E, touch −/+, or LB/RB. Standard controller: left stick steers, RT accelerates, LT brakes.</small></span><select id="transmissionSelect"><option value="auto">Automatic</option><option value="manual">Manual</option></select></label>
+            <label><span class="setting-copy">Steering<small>In Free roam, tap the brake while turning, then accelerate to hold a slide. Countersteer to straighten. Hold the brake at rest to reverse.</small></span><select id="steeringSelect"><option value="assisted">Assisted</option><option value="manual">Manual</option><option value="freeroam" selected>Free roam · Brake to drift</option><option value="drift">Sport / drift</option></select></label>
             <label><span>Traffic</span><select id="trafficSelect"><option value="light">Light</option><option value="normal" selected>Normal</option><option value="busy">Busy</option></select></label>
-            <label><span>Weather</span><select id="weatherSelect"><option value="changing" selected>Changing</option><option value="clear">Clear</option><option value="partly">Partly cloudy</option><option value="overcast">Overcast</option><option value="rain">Rain</option></select></label>
+            <label><span>Weather</span><select id="weatherSelect"><option value="changing">Changing</option><option value="clear">Clear</option><option value="partly">Partly cloudy</option><option value="overcast">Overcast</option><option value="rain">Rain</option><option value="snow" selected>Snow</option></select></label>
             <label><span>Time of day</span><select id="timeSelect"><option value="live">Day/night cycle</option><option value="day">Daylight</option><option value="golden">Golden hour</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
             </fieldset>
             <fieldset class="setting-group audio-settings"><legend>Sound &amp; local radio</legend>

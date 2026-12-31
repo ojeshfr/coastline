@@ -118,7 +118,7 @@ export class HazelNear{
   for(let i=0;i<2;i++){
    const src=p[i],prev=src.material,leaf=i===1,material=new T.MeshLambertMaterial({map:prev.map,vertexColors:true,side:leaf?T.DoubleSide:T.FrontSide,alphaTest:leaf?.5:0});
    material.forceSinglePass=true;material.map.anisotropy=4;material.map.needsUpdate=true;
-   installHazelIndirect(material,leaf,this.w.foliageMat.color,this.w._foliageViews.light.uCoastLeafBounce);prev.dispose();
+   installHazelIndirect(material,leaf,this.w.foliageMat.color,this.w._foliageViews.light.uCoastLeafBounce,this.w._foliageViews.light.uCoastLeafSnow);prev.dispose();
    const mesh=new T.InstancedMesh(src.geometry,material,this.cap);mesh.name=leaf?'CC0 hazel near leaf clusters':'CC0 hazel near rooted wood';
    mesh.count=0;mesh.visible=false;mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
    this.w.root.add(mesh);this.parts.push(mesh);

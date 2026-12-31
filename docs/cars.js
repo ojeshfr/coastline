@@ -3,10 +3,10 @@ import * as THREE from './vendor/three.module.js';
 
 export const CAR_TYPES = [
   {id:'gt',name:'Marée GT',category:'Sport coupé',color:'#b74e31',maxSpeed:244,accel:7.4,handling:1.03,description:'A long-bonnet grand tourer with quick turn-in and a planted rear.'},
-  {id:'apex',name:'Vela R',category:'Supercar',color:'#e6a72d',maxSpeed:302,accel:9.1,handling:1.12,description:'A low, mid-engine wedge. The sharpest car on the coast.'},
-  {id:'sedan',name:'Linea S',category:'Sport sedan',color:'#537d8d',maxSpeed:216,accel:5.8,handling:0.98,description:'A balanced four-door built for smooth, unhurried miles.'},
-  {id:'suv',name:'Alta Trail',category:'Touring SUV',color:'#718059',maxSpeed:183,accel:4.4,handling:0.88,description:'Upright glass, a taller stance and easy, predictable steering.'},
-  {id:'porsche',name:'Porsche 911',category:'Unbadged sports coupé',color:'#969b9e',maxSpeed:290,accel:8.0,handling:1.08,description:'Licensed 911-style rear-engine coupé with an independent Coastline simulation tune, not manufacturer specifications.'},
+  {id:'apex',name:'Vela R',category:'Supercar',color:'#e6a72d',maxSpeed:342,accel:9.1,handling:1.12,description:'A low, mid-engine wedge. The sharpest car on the coast.'},
+  {id:'sedan',name:'Linea S',category:'Sport sedan',color:'#537d8d',maxSpeed:250,accel:5.8,handling:0.98,description:'A balanced four-door built for smooth, unhurried miles.'},
+  {id:'suv',name:'Alta Trail',category:'Touring SUV',color:'#718059',maxSpeed:210,accel:4.4,handling:0.88,description:'Upright glass, a taller stance and easy, predictable steering.'},
+  {id:'porsche',name:'Porsche 911',category:'Unbadged sports coupé',color:'#969b9e',maxSpeed:320,accel:8.0,handling:1.08,description:'Licensed 911-style rear-engine coupé with an independent Coastline simulation tune, not manufacturer specifications.'},
 ];
 // Retired from player selection only: models, tuning and AI traffic keep these ids.
 export const RETIRED_PLAYER_CARS=Object.freeze({gt:'porsche'});
@@ -66,9 +66,9 @@ function trafficTrimMaterial(){
  m.customProgramCacheKey=()=>'coast-traffic-lamp-1';
  M.set(key,m);return m;
 }
-// Same on-rule as the player's beam (dark, or partly in daytime rain).
-export function setTrafficHeadlamps({night=0,rain=0}={}){
- const level=Math.max(Number.isFinite(night)?night:0,Number.isFinite(rain)?rain*.42:0),t=clamp((level-.15)/.67,0,1);
+// Same on-rule as the player's beam (dark, or partly in daytime rain/snow).
+export function setTrafficHeadlamps({night=0,rain=0,snow=0}={}){
+ const level=Math.max(Number.isFinite(night)?night:0,Number.isFinite(rain)?rain*.42:0,Number.isFinite(snow)?snow*.38:0),t=clamp((level-.15)/.67,0,1);
  trafficLampLevel.value=t*t*(3-2*t);
 }
 const INK='#17222a',RUBBER='#22292a',SEAM='#3a4140',CHROME='#a0aeb1',ALLOY='#7d898e',DARKGLASS='#193140';
@@ -867,6 +867,12 @@ export function createCar(typeId='gt',tint,opts={}){
  if(traffic)trafficLods.set(o,{id,near:spec,paint:o.getObjectByName('paint'),trim:o.getObjectByName('trim'),far:false});
  if(!traffic)for(let [x,y,z] of spec.locs){let w=mesh(x<0?spec.wheelL:spec.wheel,material('trim'),'alloy wheel');let pivot=new THREE.Group();pivot.position.set(x,y,z);pivot.add(w);o.add(pivot);o.userData.wheels.push(w);}
  return o;
+}
+// Shared lit material is never mutated: the off material is assigned only to player bulbs.
+export function setPlayerHeadlamps(o,off=false){
+ if(!o||o.userData.headlampsOff===off||(o.userData.headlampsOff===undefined&&!off))return;
+ const lamps=o.children.find(n=>n.name==='bulbs');if(lamps)lamps.material=off?material('lampOff','#5e686b'):material('light');
+ o.userData.headlampsOff=off;
 }
 export function updateCarVisual(o,{speed=0,steer=0,wheelSteer,dt=0,brake=false}={}){
  let wheels=o.userData.wheels||[],d=DATA[o.userData.typeId]||DATA.gt;for(let i=0;i<wheels.length;i++){let w=wheels[i];w.rotation.x=(w.rotation.x-speed*dt/d.r)%(2*Math.PI);if(i<2)w.parent.rotation.y=Number.isFinite(wheelSteer)?-Math.max(-.55,Math.min(.55,wheelSteer)):-steer*.36;}

@@ -1,6 +1,7 @@
 // Single grounded CC0 hero at the actual first beacon, legacy fallback intact.
 import * as THREE from './vendor/three.module.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
+import {applyRoofSnow} from './winter-architecture.js';
 import {roadX} from './road.js';
 const Z=-1632,ID=-9,YAW=-Math.PI/2,S=.48,ENTER=270,LEAVE=330,PRELOAD=650;
 const URI=new URL('./assets/environment/lighthouse-runtime.glb',import.meta.url);
@@ -41,13 +42,14 @@ export class LighthouseHero{
  dispose(){if(this.disposed)return;this.disposed=true;this.suspend();}
  attach(scene){
   if(this.disposed||this.w.quality!=='high'||this.asset){release(scene);return false;}
-  scene.updateMatrixWorld(true);let count=0,tris=0,ok=true;const materials=new Set;
-  scene.traverse(o=>{if(!o.isMesh)return;count++;const g=o.geometry,p=g?.attributes?.position,n=g?.attributes?.normal,idx=g?.index;
+  scene.updateMatrixWorld(true);let tris=0,ok=true;const meshes=[],materials=new Set;
+  scene.traverse(o=>{if(!o.isMesh)return;meshes.push(o);const g=o.geometry,p=g?.attributes?.position,n=g?.attributes?.normal,idx=g?.index;
    if(!p||!n||!idx||!p.array.every(Number.isFinite)||!n.array.every(Number.isFinite)||!idx.array.every(i=>i>=0&&i<p.count)||Array.isArray(o.material)||!o.material||o.isSkinnedMesh||o.morphTargetInfluences?.length||!o.matrixWorld.elements.every(Number.isFinite)){ok=false;return;}
    tris+=idx.count/3;materials.add(o.material);o.castShadow=false;o.receiveShadow=true;
   });
-  const b=new THREE.Box3().setFromObject(scene);if(!ok||count!==14||tris!==9802||materials.size!==12||!b.min.toArray().concat(b.max.toArray()).every(Number.isFinite)||b.min.x< -9.82||b.max.x>15.18||b.min.y<-.06||b.max.y>29.7||b.min.z< -8.87||b.max.z>8.35){release(scene);return false;}
+  const b=new THREE.Box3().setFromObject(scene);if(!ok||meshes.length!==14||tris!==9802||materials.size!==12||!b.min.toArray().concat(b.max.toArray()).every(Number.isFinite)||b.min.x< -9.82||b.max.x>15.18||b.min.y<-.06||b.max.y>29.7||b.min.z< -8.87||b.max.z>8.35){release(scene);return false;}
   for(const m of materials){if(m.transmission>0){m.transmission=0;if(m.name==='glass_l1'){m.transparent=true;m.opacity=.24;m.depthWrite=false;}m.needsUpdate=true;}if(m.emissiveIntensity>2)m.emissiveIntensity=2;}
+  applyRoofSnow(meshes,'body_slate','slate_l1',this.w._snowUniform);
   scene.name='First beacon — CC0 lighthouse';scene.visible=false;this.w.root.add(scene);this.asset=scene;this.sync(this.latestZ);return true;
  }
  async request(){

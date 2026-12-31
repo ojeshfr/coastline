@@ -7,6 +7,7 @@ import {MAX_VISIBLE_SUCCESSION} from './succession-pockets.js';
 import {scenicKind} from './offroad-surface.js';
 import {woodlandCorridor} from './woodland-pocket.js';
 import {STONEGATE_COVER_LIMITS} from './stonegate-understory.js';
+import {inTownHillside} from './town-hillside-pigment.js';
 const TAU=Math.PI*2,PI=Math.PI,SIZE=192,ROWS=6,POOL=1024;
 export const COVER_WIDTH=768,COVER_HEIGHT=1536;
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -141,6 +142,47 @@ function placeSeawardDrifts({id,h2,at,surface,roadX,allowed,rocks,plants,water,e
  }
  return out;
 }
+// Juniper thickets with tall leaders and low grass/heather at their margins.
+export const MAX_TOWN_HILLSIDE_COVER=144;
+const TOWN_THICKETS=[
+ [54,-3704,5,10],[62,-3698,6,12],[54,-3685,4,8],
+ [68,-3681,7,11],[83,-3678,7,9],[98,-3689,8,9],
+ [86,-3710,8,12],[67,-3724,6,10],[58,-3740,6,12],
+ [78,-3756,8,12],[102,-3740,9,13],[96,-3703,7,9],
+ [55,-3667,4,7],[69,-3665,6,6],
+];
+export function plantTownHillside({id,h2,surface,roadX,roadY,allowed,rocks,plants,cover}){
+ if(id!==-20)return [];
+ const out=[],reserve=occupiedIndex(rocks,plants);
+ for(const [slot,x,,z,width] of cover)reserve(x,z,width*(slot===2?.48:.32));
+ for(let group=0;group<TOWN_THICKETS.length;group++){
+  const [centerO,centerZ,spreadO,spreadZ]=TOWN_THICKETS[group];
+  const rotation=h2(id,group,2181)*TAU;
+  for(let member=0;member<22;member++){
+   if(out.length===MAX_TOWN_HILLSIDE_COVER)return out;
+   const k=group*22+member,angle=h2(id,k,2182)*TAU+rotation;
+   const tall=member<3,shrub=member<12,slot=shrub?2:member%2===0?4:5;
+   const r=(tall?.42:shrub?.82:1)*Math.sqrt(h2(id,k,2183));
+   const u=h2(id,k,2184);
+   const height=tall?2.6+1.25*u:shrub?.9+1.45*u:.45+.61*u;
+   const width=height*(tall?.86:shrub?1.22:1.75),pad=width*.58;
+   const o=centerO+Math.cos(angle)*r*spreadO,z=centerZ+Math.sin(angle)*r*spreadZ,x=roadX(z)+o;
+   if(![-pad,0,pad].every(dz=>[-pad,0,pad].every(dx=>{
+    const zz=z+dz,off=x+dx-roadX(zz);
+    return off>49&&off<125&&zz>-3820&&zz<-3652&&allowed(off,zz,width,height,7);
+   })))continue;
+   const y=surface(x,z),rise=y-roadY(z);
+   if(!Number.isFinite(rise)||rise<5)continue;
+   const dx=Math.max(Math.abs(surface(x+pad,z)-y),Math.abs(surface(x-pad,z)-y));
+   const dz=Math.max(Math.abs(surface(x,z+pad)-y),Math.abs(surface(x,z-pad)-y));
+   if(!(Math.hypot(dx,dz)<pad*(tall?.75:.94)))continue;
+   if(rocks.some(([rx,,rz,rw,,rd])=>Math.hypot(x-rx,z-rz)<Math.max(rw,rd)*1.15+pad))continue;
+   if(!reserve(x,z,pad))continue;
+   out.push([slot,x,y-.055,z,width,height,h2(id,k,2185)*TAU,.77+.23*h2(id,k,2186)]);
+  }
+ }
+ return out;
+}
 export function coverGeometry() {
  const p=[],uv=[],index=[];
  for(let i=0;i<3;i++){const a=i*PI/3,c=.5*Math.cos(a),s=.5*Math.sin(a),k=p.length/3;
@@ -156,12 +198,13 @@ export function coverGeometry() {
 // Wind is (world dir x, world dir z, wrapped phase, strength). A zero strength
 // and black sun tint leave only the static root shading.
 export function createCoverUniforms(){
- return {uCoverWind:{value:new T.Vector4(1,0,0,0)},uCoverSunDirection:{value:new T.Vector3(0,1,0)},uCoverSunTint:{value:new T.Color(0,0,0)}};
+ return {uCoverWind:{value:new T.Vector4(1,0,0,0)},uCoverSunDirection:{value:new T.Vector3(0,1,0)},uCoverSunTint:{value:new T.Color(0,0,0)},uCoverSnow:{value:0}};
 }
 // Pure read of existing world state: no own clock or smoothing, so a paused or
 // repeated render (including a second pass in one frame) gives the same values.
 export function updateCoverUniforms(u,w){
  const wind=u.uCoverWind.value,tint=u.uCoverSunTint.value,weather=w?._weather;
+ if(u.uCoverSnow)u.uCoverSnow.value=Number.isFinite(weather?.snow)?clamp(weather.snow,0,1):0;
  wind.w=0;tint.setRGB(0,0,0);
  if(Number.isFinite(w?.elapsed)&&!w._foliageViews?.motionPreference?.matches){
   const a=weather?.wind,valid=Number.isFinite(a?.[0])&&Number.isFinite(a?.[1])&&Math.hypot(a[0],a[1])>1e-6;
@@ -188,7 +231,7 @@ export function groundcoverMaterial(map,light,uniforms=createCoverUniforms()){
   // than leaving a varying written in one stage and absent from the other.
   if(!shader.vertexShader.includes('#include <begin_vertex>')||!shader.vertexShader.includes('#include <project_vertex>')||!shader.fragmentShader?.includes('#include <alphatest_fragment>'))return;
   shader.uniforms=Object.assign(shader.uniforms||{},uniforms);
-  shader.vertexShader='uniform vec4 uCoverWind; uniform vec3 uCoverSunDirection; varying float vCoverHeight; varying float vCoverBack;\n'+shader.vertexShader
+  shader.vertexShader='uniform vec4 uCoverWind; uniform vec3 uCoverSunDirection; varying float vCoverHeight; varying float vCoverBack; varying vec3 vCoverWorld;\n'+shader.vertexShader
    .replace('#include <begin_vertex>',`#include <begin_vertex>
    #ifdef USE_INSTANCING
     // Height-squared bend: y=0 root vertices are never displaced.
@@ -212,14 +255,23 @@ export function groundcoverMaterial(map,light,uniforms=createCoverUniforms()){
    #ifdef USE_INSTANCING
     coverWorld=instanceMatrix*coverWorld;
    #endif
-   vec3 coverRay=(modelMatrix*coverWorld).xyz-cameraPosition;
+   vCoverWorld=(modelMatrix*coverWorld).xyz;
+   vec3 coverRay=vCoverWorld-cameraPosition;
    float coverForward=clamp(dot(coverRay,uCoverSunDirection)*inversesqrt(max(dot(coverRay,coverRay),.000001)),0.,1.);
    vCoverBack=coverForward*coverForward;
    vCoverHeight=position.y;`);
   // RGB only, after the alpha test, so the cutout silhouette is unchanged.
-  shader.fragmentShader='uniform vec3 uCoverSunTint; varying float vCoverHeight; varying float vCoverBack;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
+  shader.fragmentShader='uniform vec3 uCoverSunTint; uniform float uCoverSnow; varying float vCoverHeight; varying float vCoverBack; varying vec3 vCoverWorld;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
    diffuseColor.rgb*=mix(.70,1.,smoothstep(0.,.45,vCoverHeight));
-   diffuseColor.rgb*=vec3(1.)+smoothstep(.15,.90,vCoverHeight)*uCoverSunTint*(vec3(.05,.055,.025)+vCoverBack*vec3(.18,.24,.07));`);
+   diffuseColor.rgb*=vec3(1.)+smoothstep(.15,.90,vCoverHeight)*uCoverSunTint*(vec3(.05,.055,.025)+vCoverBack*vec3(.18,.24,.07));
+   if(uCoverSnow>.001){
+    float gcL=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(gcL)*vec3(.87,.89,.92),uCoverSnow*.74);
+    float gcTip=smoothstep(.20,.80,vCoverHeight)*smoothstep(.012,.055,gcL);
+    float gcPatch=.62+.38*sin(vCoverWorld.x*1.4+vCoverWorld.z*1.1+vCoverWorld.y*1.7);
+    float gcSnow=clamp(gcTip*gcPatch*uCoverSnow*.95,0.,.84);
+    diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.56,.59,.64),vec3(.67,.70,.74),gcPatch),gcSnow);
+   }`);
  };
  return material;
 }
@@ -302,6 +354,12 @@ export class GroundCover{
     this.obj.position.set(x,y,z);this.obj.rotation.set(0,a,0);this.obj.scale.set(width,height,width);this.obj.updateMatrix();
     const i=m.count++;m.setMatrixAt(i,this.obj.matrix);m.geometry.attributes.coverRow.setX(i,slot/ROWS);this.col.setRGB(k,k*.994,k*.98);m.setColorAt(i,this.col);understory++;
    }
+  }
+  const hillside=Math.abs(id+20)<=1?w.tiles.get(-20)?.groundcover?.townHillside:null;
+  for(const [slot,x,y,z,width,height,a,k] of hillside||[]){
+   if(m.count>=POOL)break;
+   this.obj.position.set(x,y,z);this.obj.rotation.set(0,a,0);this.obj.scale.set(width,height,width);this.obj.updateMatrix();
+   const i=m.count++;m.setMatrixAt(i,this.obj.matrix);m.geometry.attributes.coverRow.setX(i,slot/ROWS);this.col.setRGB(k,k*.994,k*.98);m.setColorAt(i,this.col);
   }
   m.instanceMatrix.needsUpdate=true;m.geometry.attributes.coverRow.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;
  }

@@ -38,7 +38,13 @@ export function installLowLandShader(material,uniforms){
       'vec2 llp=vLowLandWorld.xz+vLowLandWorld.y*vec2(.38,.27);\n'+
       'vLowLandUV=vec2(.9063078*llp.x+.4226183*llp.y,-.4226183*llp.x+.9063078*llp.y)/3.15;\n'+
       'vLowLandUV+=.13*sin(vec2(dot(llp,vec2(.17,.11)),dot(llp,vec2(-.13,.19))));\n');
-    shader.fragmentShader='varying vec3 vLowLandWorld; varying vec2 vLowLandUV; uniform sampler2D uLowLandMap; uniform float uLowLandMix;\n'+shader.fragmentShader;
+    shader.fragmentShader=`varying vec3 vLowLandWorld; varying vec2 vLowLandUV; uniform sampler2D uLowLandMap; uniform float uLowLandMix,uLowLandSnow;
+float llHash(vec2 p){p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
+float llNoise(vec2 p){
+ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(llHash(i),llHash(i+vec2(1.,0.)),f.x),mix(llHash(i+vec2(0.,1.)),llHash(i+1.),f.x),f.y);
+}
+`+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
       // One texture lookup, multiplied into the existing linear RGB equally:
       // no injected hue or changes to the Lambert lighting/fog/shadow pipeline.
@@ -47,6 +53,22 @@ export function installLowLandShader(material,uniforms){
         float llLum=texture2D(uLowLandMap,vLowLandUV).r;
         float llGain=clamp(1.+(llLum-.338)*5.8,.73,1.33);
         diffuseColor.rgb*=mix(1.,llGain,llFade*uLowLandMix);
+      }
+      vec3 llCross=cross(dFdx(vLowLandWorld),dFdy(vLowLandWorld));
+      vec3 llUp=abs(llCross*inversesqrt(max(dot(llCross,llCross),1.e-8)));
+      if(uLowLandSnow>.001){
+        float llElev=smoothstep(-11.3,-9.8,vLowLandWorld.y);
+        float llMacro=llNoise(vLowLandWorld.xz*.045+vec2(13.7,5.2));
+        float llPatch=llNoise(vLowLandWorld.xz*.21+vec2(41.3,17.9)+llMacro*1.3);
+        float llFlat=smoothstep(.46,.84,llUp.y+(llMacro-.5)*.22+(llPatch-.5)*.12);
+        float llScour=smoothstep(.24,.78,.55*llMacro+.45*llPatch);
+        float llCov=clamp(llFlat*llElev*(.34+.56*llScour)*uLowLandSnow,0.,.86);
+        float llL=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(llL)*vec3(.90,.93,.97),uLowLandSnow*.54);
+        float llRelief=clamp(llL/.15,.78,1.16);
+        vec3 llDirty=vec3(.36,.37,.39)*mix(1.,llRelief,.55);
+        vec3 llClean=mix(vec3(.51,.53,.57),vec3(.65,.67,.71),clamp(.4*llMacro+.6*llPatch,0.,1.))*mix(1.,llRelief,.28);
+        diffuseColor.rgb=mix(diffuseColor.rgb,mix(llDirty,llClean,smoothstep(.28,.72,llCov)),llCov);
       }`);
   };
   material.customProgramCacheKey=()=> 'coastline-low-land-detail-v1';
@@ -90,7 +112,7 @@ export class LowLandDetail {
   }={}){
     this.browser=browser;this.fetcher=fetcher;this.digest=digest;this.decoder=decoder;this.textureFactory=textureFactory;
     this.active=false;this.requested=false;this.failed=false;this.disposed=false;this.map=null;this.promise=null;this.controller=null;
-    this.uniforms={uLowLandMap:{value:null},uLowLandMix:{value:0}};
+    this.uniforms={uLowLandMap:{value:null},uLowLandMix:{value:0},uLowLandSnow:{value:0}};
     this.material=installLowLandShader(new THREE.MeshLambertMaterial({vertexColors:true}),this.uniforms);
   }
   setQuality(quality){

@@ -99,9 +99,12 @@ void main(){
  vec2 p=vec2((vUv.x-.5)*3.6,(.5-vUv.y)*6.4),b=p/max(vec2(.1),uBody.xy);
  // Soft body-ground occlusion, not a cast shadow directed from the sun.
  vec2 a=abs(b);
- float broad=exp(-2.25*dot(b,b))*uBody.z;
- float chassis=exp(-4.1*a.x*a.x-1.95*a.y*a.y*a.y*a.y)*.19*uBody.z;
- float under=clamp(broad+chassis,0.,.43);
+ // Rounded footprint reaches the bumper overhangs and falls off gently
+ // outside the sills. Preserve the separate dense tread contact patches.
+ vec2 q=max(a-vec2(.51,.58),0.);
+ float broad=exp(-1.24*dot(b,b))*uBody.z;
+ float chassis=exp(-dot(q*q,vec2(6.8,8.2)))*.48;
+ float under=clamp(broad+chassis,0.,.72);
  float feet=0.;
  for(int i=0;i<4;i++){
   vec4 w=uTyres[i],d=uAxles[i];
@@ -113,8 +116,8 @@ void main(){
   feet=max(feet,(core+shoulder)*d.z);
  }
  float edgeFade=1.-smoothstep(.79,1.,max(abs(vUv.x*2.-1.),abs(vUv.y*2.-1.)));
- float alpha=(1.-(1.-under)*(1.-feet))*edgeFade*mix(1.,.77,uNight)*mix(1.,.87,uWet)*uBody.w;
- gl_FragColor=vec4(.02,.022,.018,clamp(alpha,0.,.68));
+ float alpha=(1.-(1.-under)*(1.-feet))*edgeFade*mix(1.,.91,uNight)*mix(1.,.87,uWet)*uBody.w;
+ gl_FragColor=vec4(.009,.013,.022,clamp(alpha,0.,.84));
 }`;
 
 export class TyreGrounding {

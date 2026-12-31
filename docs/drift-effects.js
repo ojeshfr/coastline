@@ -3,17 +3,24 @@
 // geometry/material allocation, no network assets, no score or grip changes.
 import * as THREE from './vendor/three.module.js';
 import {roadX,roadY,roadPitch,roadRoll} from './road.js';
+import {SnowTracks} from './snow-tracks.js';
 
 export const DRIFT_EFFECT_LIMITS=Object.freeze({
   particles:112,marks:640,smokeLife:1.95,markLife:26,markDistance:175,
   roadStation:6,asphaltHalfWidth:7.5,markLift:.013
 });
 const P=DRIFT_EFFECT_LIMITS.particles,M=DRIFT_EFFECT_LIMITS.marks;
+const SNOW_MAX_ACTIVE=28,SNOW_LIFE_MIN=.24,SNOW_LIFE_MAX=.40;
 const OPTS=Object.freeze({}), WEATHER=Object.freeze({});
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),finite=(v,f=0)=>Number.isFinite(v)?v:f;
 const sat=x=>clamp(finite(x),0,1),mix=(a,b,t)=>a+(b-a)*t;
 const sm=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function snowIntensity(weather){
+  if(!weather)return 0;
+  const raw=weather.snow??weather.snowfall;
+  return raw===true?1:sat(raw);
+}
 
 // The streamed deck has six-metre stations. A mark glued to this exact
 // piecewise-linear plane neither sinks into a crest nor floats over a dip.
@@ -96,7 +103,8 @@ void main(){
 `;
 export const PARTICLE_VERTEX=`
 attribute vec4 originBirth,velocityLife,particleData;
-uniform float fxClock,carZ,daylight;
+uniform float fxClock,carZ,daylight,snowFade;
+varying float vRoadHeight;
 varying vec2 vUV;
 varying float vAlpha,vKind,vDay;
 #include <fog_pars_vertex>
@@ -104,40 +112,46 @@ void main(){
  vUV=uv;vKind=particleData.w;vDay=daylight;
  float age=fxClock-originBirth.w,life=max(.01,velocityLife.w);
  float t=clamp(age/life,0.,1.);
- if(age<0.||age>=life||abs(originBirth.z-carZ)>95.){
+ if(age<0.||age>=life||abs(originBirth.z-carZ)>95.||(vKind>2.5&&snowFade<=.004)){
    vAlpha=0.;gl_Position=vec4(2.,2.,2.,1.);return;
  }
  vec3 p=originBirth.xyz;
  // Inherited tyre/vehicle momentum dissipates, then the coastal breeze and
- // buoyancy spread the plume. Spray arcs down instead of floating as smoke.
- float travel=(1.-exp(-1.65*age))/1.65;
+ // buoyancy spread the plume. Spray and snow powder arc down close to road.
+ float drag=vKind>2.5?2.65:1.65;
+ float travel=(1.-exp(-drag*age))/drag;
  p.xz+=velocityLife.xz*travel;
- if(vKind>1.5)p.y+=max(0.,velocityLife.y*age-1.9*age*age);
+ if(vKind>2.5)p.y+=max(0.,velocityLife.y*age-2.5*age*age);
+ else if(vKind>1.5)p.y+=max(0.,velocityLife.y*age-1.9*age*age);
  else p.y+=velocityLife.y*age+age*age*.08;
- float size=particleData.x*mix(1.,vKind>1.5?2.25:3.40,pow(t,.70));
- float angle=particleData.y+(vKind>1.5?.22:.58)*age*(particleData.y>3.?-1.:1.);
+ float size=particleData.x*mix(1.,vKind>2.5?1.70:vKind>1.5?2.25:3.40,pow(t,vKind>2.5?.65:.70));
+ float angle=particleData.y+(vKind>2.5?.30:vKind>1.5?.22:.58)*age*(particleData.y>3.?-1.:1.);
  vec2 q=position.xy*size;
  q=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*q;
  vec4 mvPosition=modelViewMatrix*vec4(p,1.);
  float cameraFade=smoothstep(1.2,3.0,-mvPosition.z);
- vAlpha=particleData.z*smoothstep(0.,.040,t)*(1.-smoothstep(.15,1.,t))*cameraFade;
- mvPosition.xy+=q*vec2(1.14,1.);
+ vAlpha=particleData.z*smoothstep(0.,.040,t)*(1.-smoothstep(vKind>2.5?.10:.15,1.,t))*cameraFade*(vKind>2.5?snowFade:1.);
+ vec2 corner=q*(vKind>2.5?vec2(1.10,.86):vec2(1.14,1.));
+ vRoadHeight=p.y-originBirth.y+.05+dot(corner,viewMatrix[1].xy);
+ mvPosition.xy+=corner;
  gl_Position=projectionMatrix*mvPosition;
  #include <fog_vertex>
 }
 `;
 export const PARTICLE_FRAGMENT=`
 uniform sampler2D densityMap;
+varying float vRoadHeight;
 varying vec2 vUV;
 varying float vAlpha,vKind,vDay;
 #include <fog_pars_fragment>
 void main(){
- float a=texture2D(densityMap,vUV).r*vAlpha;
+ float tex=texture2D(densityMap,vUV).r;
+ float a=(vKind>2.5?tex*mix(.50,1.10,tex):tex)*vAlpha*smoothstep(.01,.115,vRoadHeight);
  if(a<.004)discard;
- // Neutral tyre vapor, pale water mist, warm road-shoulder dust. These are
- // low-opacity light-scattering billboards, not illuminated solid spheres.
- vec3 rgb=vKind>1.5?vec3(.57,.64,.66):vKind>.5?vec3(.49,.37,.23):vec3(.63,.65,.65);
- rgb*=mix(.20,1.,vDay);
+ // Neutral tyre vapor, pale water mist, warm road-shoulder dust, cool packed snow.
+ // These are low-opacity light-scattering billboards, not illuminated solid spheres.
+ vec3 rgb=vKind>2.5?vec3(.86,.90,.95):vKind>1.5?vec3(.57,.64,.66):vKind>.5?vec3(.49,.37,.23):vec3(.63,.65,.65);
+ rgb*=mix(vKind>2.5?.36:.20,1.,vDay);
  gl_FragColor=vec4(rgb,a);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -173,7 +187,7 @@ function tyreWidth(node,vehicle,temp){
   return clamp(finite(hi-lo,.23),.145,.38);
 }
 function wheelAnchor(){return {valid:false,edge:false,x:0,z:0,half:0,alpha:0,ax:0,az:0,bx:0,bz:0};}
-function tireState(){return {valid:false,x:0,z:0,credit:0,anchor:wheelAnchor()};}
+function tireState(){return {valid:false,x:0,z:0,credit:0,snowValid:false,snowX:0,snowZ:0,snowCredit:0,anchor:wheelAnchor()};}
 
 export class DriftEffects{
   constructor(scene,{quality='high',reducedMotion=false}={}){
@@ -183,38 +197,44 @@ export class DriftEffects{
     this._markAttrs=[attr(mg,'prevA',3,M),attr(mg,'prevB',3,M),attr(mg,'nextA',3,M),attr(mg,'nextB',3,M),attr(mg,'markData',4,M)];
     this._partAttrs=[attr(pg,'originBirth',4,P),attr(pg,'velocityLife',4,P),attr(pg,'particleData',4,P)];
     this._markUniforms=uniforms({fxClock:{value:0},carZ:{value:0},wetness:{value:0}});
-    this._partUniforms=uniforms({fxClock:{value:0},carZ:{value:0},daylight:{value:1},densityMap:{value:tex}});
+    this._partUniforms=uniforms({fxClock:{value:0},carZ:{value:0},daylight:{value:1},snowFade:{value:0},densityMap:{value:tex}});
     const markMat=new THREE.ShaderMaterial({uniforms:this._markUniforms,vertexShader:MARK_VERTEX,fragmentShader:MARK_FRAGMENT,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,forceSinglePass:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,fog:true});
     const partMat=new THREE.ShaderMaterial({uniforms:this._partUniforms,vertexShader:PARTICLE_VERTEX,fragmentShader:PARTICLE_FRAGMENT,transparent:true,depthWrite:false,depthTest:true,fog:true});
     this.marks=effectMesh(mg,markMat,'Coastline tyre scrub / ground ribbons',-2);
     this.particles=effectMesh(pg,partMat,'Coastline tyre vapor / dust',4);
     scene.add(this.marks,this.particles);
+    this.snowTracks=new SnowTracks(scene,{quality,reducedMotion});
     this._texture=tex;this._wheels=new Float64Array(6);this._tires=[tireState(),tireState()];
     this._vec=new THREE.Vector3();this._q=new THREE.Quaternion();this._euler=new THREE.Euler(0,0,0,'YXZ');
     this._rearNodes=[null,null];this._rearCount=0;
     this._details=null;this._vehicle=null;this._haveWheels=false;
-    this._countByKind=new Uint32Array(3);this._mBorn=new Float64Array(M);this._mZ=new Float64Array(M);
-    this._pEnd=new Float64Array(P);this._pZ=new Float64Array(P);
+    this._countByKind=new Uint32Array(4);this._mBorn=new Float64Array(M);this._mZ=new Float64Array(M);
+    this._pEnd=new Float64Array(P);this._pZ=new Float64Array(P);this._pKind=new Uint8Array(P);
     this.reset();
   }
   _rng(){let x=this._seed|0;x^=x<<13;x^=x>>>17;x^=x<<5;this._seed=x>>>0;return this._seed/4294967296;}
+  _snowRng(){let x=this._snowSeed|0;x^=x<<13;x^=x>>>17;x^=x<<5;this._snowSeed=x>>>0;return this._snowSeed/4294967296;}
   _breakTrails(){
     for(let i=0;i<2;i++){const t=this._tires[i];t.valid=false;t.credit=0;t.anchor.valid=false;t.anchor.edge=false;}
+  }
+  _breakSnowTrails(){
+    for(let i=0;i<2;i++){const t=this._tires[i];t.snowValid=false;t.snowCredit=0;}
   }
   _clearPools(){
     this._mNum=0;this._mHead=0;this._pNum=0;this._pHead=0;
     this._lastMark=-Infinity;this._lastParticleEnd=-Infinity;this._lastMarkZ=Infinity;
-    this._mDirty=false;this._pDirty=false;
+    this._mDirty=false;this._pDirty=false;this._snowFade=0;
     this.marks.visible=false;this.particles.visible=false;
     this.marks.geometry.instanceCount=0;this.particles.geometry.instanceCount=0;
-    this._breakTrails();
+    this._breakTrails();this._breakSnowTrails();
   }
   reset(){
     if(this._disposed)return;
-    this._clearPools();this._clock=0;this._seed=0x9e3779b9;
+    this._clearPools();this._clock=0;this._seed=0x9e3779b9;this._snowSeed=0x85ebca6b;
     this._havePose=false;this._prevX=0;this._prevZ=0;this._prevHeading=0;this._prevSpeed=0;
     this._vehicle=null;this._details=null;this._haveWheels=false;
-    this._markTotal=0;this._particleTotal=0;this._countByKind.fill(0);
+    this._markTotal=0;this._particleTotal=0;this._countByKind.fill(0);this._pKind.fill(0);
+    this.snowTracks?.reset();
   }
   _setEnabled(value){
     const on=!!value;if(on===this._enabled)return;
@@ -222,6 +242,7 @@ export class DriftEffects{
   }
   setQuality(quality,reducedMotion=this._reducedMotion){
     this._quality=quality;this._reducedMotion=!!reducedMotion;this._setEnabled(quality==='high'&&!reducedMotion);
+    this.snowTracks?.setQuality(quality,this._reducedMotion);
   }
   _captureWheel(node,i,vehicle){
     const v=this._vec.set(0,0,0);if(!toCarLocal(v,node,vehicle))return false;
@@ -235,7 +256,7 @@ export class DriftEffects{
     let detail=null;
     for(let i=0;i<vehicle.children.length;i++){const c=vehicle.children[i];if(c.visible&&c.name.startsWith('coastline-detailed-')){detail=c;break;}}
     if(this._vehicle===vehicle&&this._details===detail)return this._haveWheels;
-    this._vehicle=vehicle;this._details=detail;this._breakTrails();
+    this._vehicle=vehicle;this._details=detail;this._breakTrails();this._breakSnowTrails();
     this._rearCount=0;this._rearNodes[0]=this._rearNodes[1]=null;
     if(detail){
       detail.traverse(n=>{if(/^wheel-rear-(left|right)$/.test(n.name)&&this._rearCount<2)this._rearNodes[this._rearCount++]=n;});
@@ -298,8 +319,53 @@ export class DriftEffects{
     this._partAttrs[0].setXYZW(i,x,y+.08,z,this._clock);
     this._partAttrs[1].setXYZW(i,wx,vy,wz,life);
     this._partAttrs[2].setXYZW(i,size,this._rng()*Math.PI*2,opacity,kind);
-    this._pEnd[i]=this._clock+life;this._pZ[i]=z;this._lastParticleEnd=Math.max(this._lastParticleEnd,this._pEnd[i]);
+    this._pKind[i]=kind;this._pEnd[i]=this._clock+life;this._pZ[i]=z;this._lastParticleEnd=Math.max(this._lastParticleEnd,this._pEnd[i]);
     this._pDirty=true;this._particleTotal++;this._countByKind[kind]++;
+  }
+  _activeSnowCount(){
+    let n=0;
+    for(let i=0;i<this._pNum;i++)if(this._pKind[i]===3&&this._pEnd[i]>this._clock)n++;
+    return n;
+  }
+  _allocSnowSlot(){
+    if(this._pNum<P){const i=this._pHead;this._pHead=(i+1)%P;this._pNum++;return i;}
+    for(let k=0;k<P;k++){
+      const i=(this._pHead+k)%P;
+      if(this._pEnd[i]<=this._clock){this._pHead=(i+1)%P;return i;}
+    }
+    return -1;
+  }
+  _expireSnow(){
+    if(!this._pNum)return;
+    let maxEnd=-Infinity;
+    for(let i=0;i<this._pNum;i++){
+      if(this._pKind[i]===3){this._pEnd[i]=this._clock;this._partAttrs[0].setW(i,this._clock-2);this._pDirty=true;}
+      else if(this._pEnd[i]>maxEnd)maxEnd=this._pEnd[i];
+    }
+    this._lastParticleEnd=maxEnd;
+    if(this._clock>=this._lastParticleEnd){this._pNum=this._pHead=0;this._lastParticleEnd=-Infinity;}
+  }
+  _snowParticle(x,z,strength,vx,vz,windX,windZ,heading,side){
+    const surface=driftRoadSurface(z);
+    if(!Number.isFinite(surface))return false;
+    const i=this._allocSnowSlot();
+    if(i<0)return false;
+    const r=this._snowRng(),r2=this._snowRng(),r3=this._snowRng();
+    const life=mix(SNOW_LIFE_MIN,SNOW_LIFE_MAX,r);
+    const speedFactor=.10,rightX=Math.cos(heading),rightZ=-Math.sin(heading);
+    const out=side*(.40+.60*r2+1.35*strength);
+    const wx=vx*speedFactor+windX*.42+rightX*out+(r2-.5)*.46;
+    const wz=vz*speedFactor+windZ*.42+rightZ*out+(r3-.5)*.46;
+    const vy=mix(.50,.98,r2)+1.45*strength,size=mix(.21,.35,r)+.37*strength;
+    const opacity=.43*(.30+.70*Math.sqrt(strength));
+    const off=Math.abs(x-deckCentre(z)),y=surface+(off>7.5?-.025:.025);
+    this._partAttrs[0].setXYZW(i,x,y+.03,z,this._clock);
+    this._partAttrs[1].setXYZW(i,wx,vy,wz,life);
+    this._partAttrs[2].setXYZW(i,size,this._snowRng()*Math.PI*2,opacity,3);
+    this._pKind[i]=3;this._pEnd[i]=this._clock+life;this._pZ[i]=z;
+    this._lastParticleEnd=Math.max(this._lastParticleEnd,this._pEnd[i]);
+    this._pDirty=true;this._particleTotal++;this._countByKind[3]++;
+    return true;
   }
   /** Call on each fixed physics step after collisions. No mutation of sim,
    * vehicle transform, or any car/score/traffic state. impact breaks emission
@@ -307,42 +373,92 @@ export class DriftEffects{
   step(sim,vehicle,dt,weather=WEATHER,impact=false){
     if(this._disposed||!this._enabled)return;
     const h=clamp(finite(dt),0,.1);
-    if(h<=0||!Number.isFinite(sim?.x)||!Number.isFinite(sim?.z)||!Number.isFinite(sim?.heading)){this._breakTrails();return;}
-    const x=sim.x,z=sim.z,heading=sim.heading,v=Math.max(0,finite(sim.speed));
+    if(h<=0||!Number.isFinite(sim?.x)||!Number.isFinite(sim?.z)||!Number.isFinite(sim?.heading)){
+      this._breakTrails();this._breakSnowTrails();
+      this.snowTracks?.step(sim,vehicle,dt,weather,impact,null);
+      return;
+    }
+    const x=sim.x,z=sim.z,heading=sim.heading,rawSpeed=finite(sim.speed),v=Math.max(0,rawSpeed);
     if(this._havePose&&(Math.hypot(x-this._prevX,z-this._prevZ)>Math.max(2.5,Math.max(v,this._prevSpeed)*h+1.15)||Math.abs(wrap(heading-this._prevHeading))>.8||vehicle!==this._vehicle&&this._vehicle!==null))this.reset();
+    const movedFwd=!this._havePose||(x-this._prevX)*-Math.sin(heading)+(z-this._prevZ)*-Math.cos(heading)>=-.02;
     this._clock+=h;this._havePose=true;this._prevX=x;this._prevZ=z;this._prevHeading=heading;this._prevSpeed=v;
     if(this._pNum&&this._clock>=this._lastParticleEnd){this._pNum=this._pHead=0;this._lastParticleEnd=-Infinity;}
     if(this._mNum&&(this._clock-this._lastMark>=DRIFT_EFFECT_LIMITS.markLife||Math.abs(z-this._lastMarkZ)>DRIFT_EFFECT_LIMITS.markDistance)){this._mNum=this._mHead=0;this._lastMark=-Infinity;this._lastMarkZ=Infinity;}
     if(!this._pNum&&!this._mNum&&this._clock>1024)this._clock=0;
+    const snow=snowIntensity(weather),rain=sat(weather?.rain),snowWeather=snow>.02&&!(rain>.25&&snow<.15);
+    if(snowWeather)this._snowFade=1;
+    else if(this._snowFade>0){
+      this._snowFade=Math.max(0,this._snowFade-h*6.5);
+      if(this._snowFade<=0)this._expireSnow();
+    }
+    const validWheels=!impact&&this._resolveWheels(vehicle);
+    this.snowTracks?.step(sim,vehicle,dt,weather,impact,validWheels?this._wheels:null);
+    if(!validWheels){this._breakTrails();this._breakSnowTrails();return;}
     const beta=Math.abs(finite(sim.slipAngle)),rearSlip=Math.abs(finite(sim.rearSlip));
-    if(impact||!sim.driftActive||!sim.drifting||v<=6||beta<=.105||rearSlip<=.10||!this._resolveWheels(vehicle)){this._breakTrails();return;}
-    // Slip AND real rear saturation drive all effects. No gas/steer
-    // threshold alone can create drifting visuals in a straight line.
-    const slip=Math.max(sm(.105,.37,beta)*.88,sm(.10,.40,rearSlip)),
-          rear=1-sat(sim.rearGrip),power=sat(sim.powerSlip),
-          strength=clamp(slip*(.34+.51*rear+.15*power)*sm(6,13,v),0,1);
-    if(strength<.055){this._breakTrails();return;}
-    const wet=Math.max(sat(weather.wetness),sat(weather.rain)*.84),travel=finite(sim.velocityHeading,heading);
+    let driftStrength=0;
+    if((sim.driftActive||sim.freeRoam)&&sim.drifting&&v>6&&beta>.105&&rearSlip>.10){
+      // Slip AND real rear saturation drive drift effects. No gas/steer
+      // threshold alone can create drifting visuals in a straight line.
+      const slip=Math.max(sm(.105,.37,beta)*.88,sm(.10,.40,rearSlip)),
+            rear=1-sat(sim.rearGrip),power=sat(sim.powerSlip);
+      driftStrength=clamp(slip*(.34+.51*rear+.15*power)*sm(6,13,v),0,1);
+    }
+    const doDrift=driftStrength>=.055&&snow<.25;
+    if(!doDrift)this._breakTrails();
+    const travel=finite(sim.velocityHeading,heading);
+    const forwardTravel=!Number.isFinite(sim.velocityHeading)||Math.cos(wrap(travel-heading))>.2;
+    const reversing=rawSpeed<=0||!!sim.reverse||!!sim.reversing||finite(sim.gear,1)<0||!forwardTravel||!movedFwd;
+    const doSnow=snowWeather&&!reversing&&v>2.5;
+    if(!doSnow)this._breakSnowTrails();
+    if(!doDrift&&!doSnow)return;
+    const pitch=roadPitch(z,heading),roll=roadRoll(z,heading);
+    if(!Number.isFinite(pitch)||!Number.isFinite(roll)){this._breakTrails();this._breakSnowTrails();return;}
+    const wet=Math.max(sat(weather.wetness),rain*.84);
     const vx=-Math.sin(travel)*v,vz=-Math.cos(travel)*v,windX=clamp(finite(weather.wind?.[0])*52,-2,2),windZ=clamp(finite(weather.wind?.[1])*52,-2,2);
-    this._q.setFromEuler(this._euler.set(roadPitch(z,heading),heading,roadRoll(z,heading),'YXZ'));
+    this._q.setFromEuler(this._euler.set(pitch,heading,roll,'YXZ'));
+    const snowScale=doSnow?mix(.28,1,Math.sqrt(snow))*sm(.02,.14,snow)*sm(2.5,22,v):0;
+    const tireSlip=clamp(Math.max(beta/.25,rearSlip/.25),0,1);
+    let activeSnow=doSnow?this._activeSnowCount():0;
     for(let i=0;i<2;i++){
       const k=i*3,t=this._tires[i],localX=this._wheels[k],localZ=this._wheels[k+1],width=this._wheels[k+2];
       const contact=this._vec.set(localX,0,localZ).applyQuaternion(this._q);
-      const cx=x+contact.x,cz=z+contact.z,off=Math.abs(cx-deckCentre(cz));
-      if(off>8.32){t.valid=false;t.anchor.valid=false;t.credit=0;continue;}
-      const shoulder=sm(6.86,7.35,off),markAlpha=.48*strength*Math.pow(1-wet,1.42)*(1-shoulder*.72);
-      // Project actual tread width and a short contact patch into the
-      // lateral cross-section of the sliding tyre's true wheel path.
-      const angle=clamp(rearSlip,0,1.2),half=clamp((width*Math.cos(angle)+.18*Math.sin(angle))*.5,.075,.20);
-      this._trace(t,cx,cz,half,markAlpha);
-      const rate=(7+18*strength)*(.65+.35*sm(6,16,v))*(1-wet*.26)*(1+.18*shoulder*(1-wet));
-      if(!t.valid){t.x=cx;t.z=cz;t.credit=.56;t.valid=true;}
-      const added=rate*h;t.credit+=added;
-      while(t.credit>=1){
-        t.credit-=1;const f=clamp(1-t.credit/Math.max(added,.0001),0,1);
-        this._particle(mix(t.x,cx,f),mix(t.z,cz,f),strength,shoulder,wet,vx,vz,windX,windZ,Math.sign(localX));
+      const cx=x+contact.x,cz=z+contact.z;
+      const centre=Number.isFinite(cx)&&Number.isFinite(cz)?deckCentre(cz):NaN;
+      const off=Number.isFinite(centre)?Math.abs(cx-centre):Infinity;
+      if(off>8.32){
+        t.valid=false;t.anchor.valid=false;t.credit=0;
+        t.snowValid=false;t.snowCredit=0;
+        continue;
       }
-      t.x=cx;t.z=cz;
+      const shoulder=sm(6.86,7.35,off);
+      if(doDrift){
+        const markAlpha=.48*driftStrength*Math.pow(1-wet,1.42)*(1-shoulder*.72);
+        // Project actual tread width and a short contact patch into the
+        // lateral cross-section of the sliding tyre's true wheel path.
+        const angle=clamp(rearSlip,0,1.2),half=clamp((width*Math.cos(angle)+.18*Math.sin(angle))*.5,.075,.20);
+        this._trace(t,cx,cz,half,markAlpha);
+        const rate=(7+18*driftStrength)*(.65+.35*sm(6,16,v))*(1-wet*.26)*(1+.18*shoulder*(1-wet));
+        if(!t.valid){t.x=cx;t.z=cz;t.credit=.56;t.valid=true;}
+        const added=rate*h;t.credit+=added;
+        while(t.credit>=1){
+          t.credit-=1;const f=clamp(1-t.credit/Math.max(added,.0001),0,1);
+          this._particle(mix(t.x,cx,f),mix(t.z,cz,f),driftStrength,shoulder,wet,vx,vz,windX,windZ,Math.sign(localX));
+        }
+        t.x=cx;t.z=cz;
+      }
+      if(doSnow){
+        const snowStrength=clamp(snowScale*(.42+.32*shoulder+.68*tireSlip),0,1);
+        if(snowStrength<.025){t.snowValid=false;t.snowCredit=0;continue;}
+        const snowRate=mix(7,34,snowStrength);
+        if(!t.snowValid){t.snowX=cx;t.snowZ=cz;t.snowCredit=.5;t.snowValid=true;}
+        const added=snowRate*h;t.snowCredit+=added;
+        while(t.snowCredit>=1){
+          if(activeSnow>=SNOW_MAX_ACTIVE){t.snowCredit=Math.min(t.snowCredit,.99);break;}
+          t.snowCredit-=1;const f=clamp(1-t.snowCredit/Math.max(added,.0001),0,1);
+          if(this._snowParticle(mix(t.snowX,cx,f),mix(t.snowZ,cz,f),snowStrength,vx,vz,windX,windZ,heading,Math.sign(localX)))activeSnow++;
+        }
+        t.snowX=cx;t.snowZ=cz;
+      }
     }
   }
   /** Render once per frame (after all fixed steps). Low/reduced motion clear
@@ -352,30 +468,39 @@ export class DriftEffects{
     if(this._disposed)return;
     const quality=options.quality??this._quality,reduced=options.reducedMotion??this._reducedMotion;
     this.setQuality(quality,reduced);
-    const weather=options.weather??WEATHER,show=this._enabled&&options.enabled!==false;
+    const weather=options.weather??WEATHER,show=this._enabled&&options.enabled!==false&&!options.garage;
     const wet=sat(weather.wetness),day=sat(finite(weather.day,1));
     this._markUniforms.fxClock.value=this._partUniforms.fxClock.value=this._clock;
     this._markUniforms.carZ.value=this._partUniforms.carZ.value=this._prevZ;
     this._markUniforms.wetness.value=wet;this._partUniforms.daylight.value=day;
+    this._partUniforms.snowFade.value=this._snowFade;
     this.marks.visible=show&&this._mNum>0;
     this.particles.visible=show&&!options.cockpit&&this._pNum>0;
     this.marks.geometry.instanceCount=this.marks.visible?this._mNum:0;
     this.particles.geometry.instanceCount=this.particles.visible?this._pNum:0;
     if(this.marks.visible&&this._mDirty){for(const a of this._markAttrs)a.needsUpdate=true;this._mDirty=false;}
     if(this.particles.visible&&this._pDirty){for(const a of this._partAttrs)a.needsUpdate=true;this._pDirty=false;}
+    this.snowTracks?.present(options);
   }
   /** Optional QA/debug only. Allocates one small report, never called per tick. */
   stats(){
-    let marks=0,particles=0;
+    let marks=0,particles=0,snowActive=0;
     for(let i=0;i<this._mNum;i++)if(this._clock-this._mBorn[i]<DRIFT_EFFECT_LIMITS.markLife&&Math.abs(this._prevZ-this._mZ[i])<DRIFT_EFFECT_LIMITS.markDistance)marks++;
-    for(let i=0;i<this._pNum;i++)if(this._pEnd[i]>this._clock&&Math.abs(this._prevZ-this._pZ[i])<95)particles++;
-    return {clock:this._clock,marks,particles,markSlots:this._mNum,particleSlots:this._pNum,markTotal:this._markTotal,particleTotal:this._particleTotal,smoke:this._countByKind[0],dust:this._countByKind[1],spray:this._countByKind[2],wheelContacts:this._haveWheels?Array.from(this._wheels):null,drawCalls:Number(this.marks.visible)+Number(this.particles.visible),enabled:this._enabled};
+    for(let i=0;i<this._pNum;i++)if(this._pEnd[i]>this._clock&&Math.abs(this._prevZ-this._pZ[i])<95){
+      particles++;
+      if(this._pKind[i]===3)snowActive++;
+    }
+    return {clock:this._clock,marks,particles,markSlots:this._mNum,particleSlots:this._pNum,markTotal:this._markTotal,particleTotal:this._particleTotal,smoke:this._countByKind[0],dust:this._countByKind[1],spray:this._countByKind[2],snow:this._countByKind[3],snowActive,wheelContacts:this._haveWheels?Array.from(this._wheels):null,drawCalls:Number(this.marks.visible)+Number(this.particles.visible),enabled:this._enabled};
+  }
+  snowTrackStats(){
+    return this.snowTracks?this.snowTracks.stats():null;
   }
   dispose(){
     if(this._disposed)return;this.reset();this._disposed=true;
     this.marks.removeFromParent();this.particles.removeFromParent();
     this.marks.geometry.dispose();this.particles.geometry.dispose();
     this.marks.material.dispose();this.particles.material.dispose();this._texture.dispose();
+    this.snowTracks?.dispose();
     this._vehicle=this._details=null;
   }
 }
