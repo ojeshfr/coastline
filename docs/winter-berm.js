@@ -1,6 +1,6 @@
 // Original winter roadside snow plow berm geometry and shared material helper.
-// Sculpted, irregular snow windrows placed strictly seaward behind the existing
-// guardrail on safe open initial-route tiles (0, -2, -6) in High quality mode.
+// Seaward lips sit behind the rail. Inland windrows follow the ploughed
+// edge between lamps, poles and signs on a few High-quality alpine tiles.
 // Pure procedural BufferGeometry and vertex colors; zero textures, network, or assets.
 
 export const BERM_SAFE_TILE_IDS = Object.freeze(new Set([0, -2, -6]));
@@ -63,17 +63,50 @@ export function createWinterBermMaterial(THREE, snowUniform, easeUniform) {
   mat.onBeforeCompile = shader => {
     shader.uniforms.uBermSnow = snowUniform;
     shader.uniforms.uBermEase = easeUniform;
-    shader.vertexShader = 'attribute float coastBermLift;\nuniform float uBermEase;\n' + shader.vertexShader;
+    shader.vertexShader = 'varying vec3 vSnowCut; attribute float coastBermLift;\nuniform float uBermEase;\n' + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace(
       '#include <beginnormal_vertex>',
       '#include <beginnormal_vertex>\n objectNormal = normalize(mix(vec3(0.0, 1.0, 0.0), objectNormal, mix(0.22, 1.0, uBermEase)));'
     );
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\n transformed.y -= coastBermLift * (1.0 - uBermEase);'
+      '#include <begin_vertex>\n transformed.y -= coastBermLift * (1.0 - uBermEase);\n vSnowCut=vec3(position.xz,coastBermLift*uBermEase);'
     );
+    // The strata follow the lift above the actual ground. The fine crust
+    // stays fixed in world space and fades before it can sparkle at speed.
+    shader.fragmentShader = `
+      varying vec3 vSnowCut;
+      float snowCrystal(vec2 p){
+        vec3 v=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+        v+=dot(v,v.yzx+33.33);
+        return fract((v.x+v.y)*v.z);
+      }
+      float snowMottle(vec2 p){
+        vec2 s=floor(p),t=fract(p);
+        t=t*t*(3.-2.*t);
+        return mix(mix(snowCrystal(s),snowCrystal(s+vec2(1.,0.)),t.x),
+                   mix(snowCrystal(s+vec2(0.,1.)),snowCrystal(s+1.),t.x),t.y);
+      }
+    `+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      float nearSnow=1.-smoothstep(20.,78.,length(vViewPosition));
+      if(nearSnow>.005){
+        vec2 driftUV=vSnowCut.xy+vec2(1.64,8.);
+        float powder=snowMottle(driftUV*vec2(10.7,4.9));
+        float granules=snowMottle(driftUV*35.);
+        float slab=vSnowCut.z*25.+.55*sin(driftUV.y*1.6)+1.5*powder;
+        float fracture=smoothstep(.60,.98,cos(slab))*(1.-smoothstep(.19,.38,vSnowCut.z));
+        float toe=1.-smoothstep(.014,.125,vSnowCut.z);
+        float edge=toe*smoothstep(.25,.72,powder+.22*granules);
+        float chipped=smoothstep(.48,.77,powder+.15*granules);
+        vec3 grain=vec3(.73+.23*granules+.17*powder+.13*chipped-.22*fracture);
+        grain*=mix(vec3(1.),vec3(.76,.79,.85),edge);
+        diffuseColor.rgb*=mix(vec3(1.),grain,nearSnow);
+      }
+    `);
   };
-  mat.customProgramCacheKey = () => 'coast-winter-berm-1';
+  mat.customProgramCacheKey = () => 'coast-winter-berm-3';
   return mat;
 }
 
@@ -233,18 +266,104 @@ function collectValidRuns(start, end, ctx) {
   return runs;
 }
 
+// Slush apron, steep plough cut, overhanging crown and a softer return
+// into undisturbed snow. All cross-sections grow out of the exact streamed
+// triangulation used by the roadside trees. The gravel toe stays exposed.
+const INLAND_PROFILE = [0, .09, .18, .26, .385, .53, .76, 1];
+const INLAND_HEIGHT = [0, .13, .29, .76, 1, .88, .46, 0];
+const INLAND_TONE = [.14, .24, .17, .53, .81, .72, .50, .26];
+
+function inlandSpans({tileId,z0,z1}){
+  const posts=[z0,z1];
+  for(let z=z0+3;z<z1;z+=48)posts.push(z,z+21);
+  for(let z=-14;z>=-542;z-=44)if(z>z0&&z<z1)posts.push(z);
+  posts.push(z0+91,z0+104);
+  posts.sort((a,b)=>b-a);
+  const runs=[];
+  for(let i=1;i<posts.length;i++){
+    const hero=tileId===-1&&i===1;
+    const end=posts[i-1]-(hero?.23:1.2+bermHash(tileId,i,171)*2.45);
+    const start=posts[i]+1.13+bermHash(tileId,i,180)*1.96;
+    if(end-start<4.8)continue;
+    const count=Math.ceil((end-start)/(hero?.42:.99));
+    runs.push({start,end,count,hero});
+  }
+  return runs;
+}
+
+function addWindrows(ctx,positions,colors,lifts,indices){
+  const {tileId,roadX,roadY,surface,isReserved,water,bridgeWeight}=ctx;
+  const n=INLAND_PROFILE.length;
+  let added=0;
+  for(const {start,end,count,hero} of inlandSpans(ctx)){
+    if(lifts.length+(count+1)*n>BERM_MAX_VERTICES_PER_TILE||
+       indices.length/3+2*count*(n-1)>BERM_MAX_TRIANGLES_PER_TILE)continue;
+    const base=lifts.length;
+    let safe=true;
+    for(let j=0;j<=count&&safe;j++){
+      const z=mix(start,end,j/count);
+      const taper=sm(0,Math.min(2.14,(end-start)*.32),Math.min(z-start,end-z));
+      const fold=bermNoise1D(z*.40,tileId,125),chunk=bermNoise1D(z*1.22,tileId,131);
+      const wind=bermNoise1D(z*.137,tileId,122);
+      // Leave notches where loose plough loads have slumped. Vary the toe
+      // separately from the crown so the profile can spread into an apron.
+      const slump=bermHash(j,tileId,236);
+      const split=sm(.55,.94,bermNoise1D(z*1.035,tileId,288));
+      const toe=7.755+.18*fold+.14*slump+.20*(1-taper)+.09*split;
+      const width=(.93+.37*wind+.22*fold)*(.47+.53*taper);
+      const crest=(.145+.16*wind+.11*chunk+.065*fold+(hero?.062:0))*taper
+                    *(.86+.28*slump)*(1-.64*split);
+      const rx=roadX(z),ry=roadY(z);
+      let previousY=0;
+      for(let k=0;k<n;k++){
+        const u=INLAND_PROFILE[k];
+        const scour=bermHash(j,k,tileId+721);
+        const offset=toe+width*(u+u*(1-u)*(.36*(chunk-.5)+.24*(scour-.5)));
+        const x=rx+offset,ground=surface(x,z);
+        if(!Number.isFinite(x+ground+ry)||ground<water+MIN_WATER_CLEARANCE||
+           Math.abs(ground-ry)>.58||(k&&Math.abs(ground-previousY)>.16)||
+           bridgeWeight(z)>.01||isReserved(offset,z,.16)){
+          safe=false;
+          break;
+        }
+        previousY=ground;
+        const skirt=k===0||k===n-1||j===0||j===count;
+        const compressed=k===2||k===3;
+        const debris=(k===1||k===2)?.118*sm(.57,.92,scour)*taper:0;
+        const lift=skirt?0:Math.min(.624,crest*INLAND_HEIGHT[k]*(.77+.46*scour)+debris);
+        const height=skirt?-.033:lift;
+        const tone=mix(.21,INLAND_TONE[k],.48+.52*taper)*(.84+.19*scour+.085*chunk);
+        positions.push(x,ground+height,z);
+        lifts.push(skirt?0:lift+.033);
+        colors.push(tone*(compressed?.80:.958),tone,tone*(compressed?1.22:1.065));
+      }
+    }
+    if(!safe){
+      positions.length=colors.length=base*3;
+      lifts.length=base;
+      continue;
+    }
+    for(let row=0;row<count;row++)for(let k=0;k<n-1;k++){
+      const a=base+row*n+k;
+      indices.push(a,a+n,a+1,a+1,a+n,a+n+1);
+    }
+    added++;
+  }
+  return added;
+}
+
 export function buildTileWinterBermGeometry(THREE, ctx) {
   const {
     tileId, z0, z1, feature, bypass, hasRockfallGallery, hasHarbourReserve,
     isTownChunk, isRidgeMarketChunk
   } = ctx;
 
-  if (!isSafeBermTile(tileId)) return null;
-  if (feature || bypass || hasRockfallGallery || hasHarbourReserve) return null;
+  const inland=(tileId===-1&&feature==='overlook')||(!feature&&isSafeBermTile(tileId));
+  if(!inland||bypass||hasRockfallGallery||hasHarbourReserve)return null;
   if (isTownChunk(tileId) || isRidgeMarketChunk(tileId)) return null;
 
   const planned = planTileBermStretches(tileId, z0, z1);
-  if (!planned.length) return null;
+
 
   const positions = [];
   const colors = [];
@@ -366,6 +485,10 @@ export function buildTileWinterBermGeometry(THREE, ctx) {
     }
   }
 
+  const windrowCount=addWindrows(ctx,positions,colors,lifts,indices);
+  stretchCount+=windrowCount;
+  vertCount=lifts.length;
+  triCount=indices.length/3;
   if (!indices.length) return null;
 
   const geo = new THREE.BufferGeometry();
@@ -379,6 +502,7 @@ export function buildTileWinterBermGeometry(THREE, ctx) {
   geo.userData.bermStats = Object.freeze({
     tileId,
     stretchCount,
+    windrowCount,
     vertexCount: vertCount,
     triangleCount: triCount
   });
