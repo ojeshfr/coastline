@@ -31,7 +31,8 @@ uniform float uCoastRain,uCoastPrecip,uCoastSkyBlend,uCoastWarm,uCoastStorm,uCoa
 uniform vec3 uCoastHorizon,uCoastZenith,uCoastGround,uCoastSolar,uCoastSunTint,uCoastAmbient;
 uniform sampler2D uRearScene;
 uniform mat4 uRearClip;
-uniform float uRearWeight;
+uniform float uRearWeight,uVela;
+uniform vec3 uRearTravel;
 // Stable sub-cell locations for droplets and suspended metallic flakes.
 vec3 surfaceSeed(vec2 cell){
  vec3 h=fract(cell.xyx*vec3(.1031,.1030,.0973));
@@ -42,7 +43,10 @@ vec3 coastSpecular(vec3 sky,vec3 dir,float rough){
  if(uRearWeight<.001||rough>.48)return sky;
  // Map a world reflection direction into the capture's actual frustum.
  // Ignore translation. A soft perimeter blends back to the sky probe.
- vec4 clip=uRearClip*vec4(dir,0.);
+ // Between captures, reproject nearby road detail across the last
+ // metre of travel. Distant mountains and sky retain their angular bearing.
+ float invDepth=clamp(-dir.y*.77+.012,0.,.17)*uVela;
+ vec4 clip=uRearClip*vec4(dir+uRearTravel*invDepth,0.);
  vec2 uv=.5+.5*clip.xy/max(.001,clip.w);
  vec2 edge=abs(uv-.5);
  float w=(1.-smoothstep(.34,.49,max(edge.x,edge.y)))*smoothstep(.12,.4,clip.w);
@@ -117,7 +121,7 @@ export function adaptExteriorShader(shader,uniforms,role){
    vPane=(uBodyFromWorld*modelMatrix*vec4(transformed,1.)).xyz;
    #include <project_vertex>
   `);
-  shader.fragmentShader='varying vec3 vPane;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+  shader.fragmentShader='varying vec3 vPane;uniform mat4 uBodyFromWorld;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    #ifdef ENVMAP_TYPE_CUBE_UV
    vec3 nWorld=inverseTransformDirection(normal,viewMatrix);
    vec3 back=normalize(vec3(viewMatrix[0][2],0.,viewMatrix[2][2]));
@@ -130,12 +134,34 @@ export function adaptExteriorShader(shader,uniforms,role){
    // across the broad, nearly planar glazing in the small source mesh.
    broad.y+=.16*vPane.x*vPane.x;
    vec3 curved=normalize(mix(ray,broad,.975*rear*smoothstep(.02,.42,vPane.z)));
+   float paneMask=rear*smoothstep(.10,.48,vPane.z);
+   float live=uVela*smoothstep(.0,.8,uRearWeight);
+   if(live>.0){
+    // Vela V10 rear glazing spans y=.79..1.07 and z=.75..1.35.
+    // Fit a crowned virtual pane in body space. Its reflected ray moves
+    // against the observer on an orbit, keeping the road behind the car.
+    vec3 eye=mat3(uBodyFromWorld)*inverseTransformDirection(normalize(vViewPosition),viewMatrix);
+    vec3 bodyN=mat3(uBodyFromWorld)*nWorld;
+    float pane=smoothstep(.62,.72,vPane.z)*smoothstep(.72,.78,vPane.y)
+              *smoothstep(.65,.84,bodyN.y)*smoothstep(.22,.36,bodyN.z);
+    float horizontal=1.44*vPane.x-.59*eye.x;
+    float vertical=2.24*(vPane.y-.858)+.23*vPane.x*vPane.x-.55*(eye.y-.19);
+    vec3 crown=normalize(vec3(horizontal,vertical,1.)*mat3(uBodyFromWorld));
+    curved=normalize(mix(curved,crown,pane));
+    paneMask=pane;
+   }
    vec3 glassSky=mix(uCoastHorizon,uCoastZenith,smoothstep(.05,.8,curved.y));
    vec3 skyImage=coastSpecular(glassSky,curved,.069);
    float fresnel=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
-   float paneMask=rear*smoothstep(.10,.48,vPane.z);
    vec3 horizonGlow=vec3(.067,.108,.174)*exp(-abs(curved.y-.21)*5.)*(.38+.62*uCoastNight);
+   // Dark smoked laminate under a clear reflective layer. Keep the
+   // highlight rolloff in linear light before the scene tone mapper.
+   vec3 laminate=outgoingLight*.21+vec3(.002,.005,.009);
+   vec3 tintGlass=vec3(.79,.94,1.);
+   float coatF=.123+.166*fresnel+.039*smoothstep(.38,.7,abs(vPane.x));
+   vec3 sheen=skyImage*tintGlass*coatF;
    outgoingLight+=skyImage*(.052+.155*fresnel)*(.46+.54*rear)+horizonGlow*paneMask*.62;
+   outgoingLight=mix(outgoingLight,laminate+sheen/(1.+.38*sheen),live*paneMask);
    // Drops stay registered to the glass when the camera orbits.
    vec2 drops=vec2(vPane.x,vPane.y*2.1)*93.;
    vec2 id=floor(drops);
@@ -200,7 +226,12 @@ export function adaptExteriorShader(shader,uniforms,role){
    vec3 tint=diffuseColor.rgb*vec3(.86,.89,.98);
    outgoingLight+=tint*(.046+.22*edge*edge)*facing*(.65+.35*uCoastNight);
    vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-   vec3 rim=coastSpecular(vec3(.065,.094,.135),ray,.106);
+   float live=uVela*smoothstep(.0,.8,uRearWeight);
+   #ifdef USE_CLEARCOAT
+   vec3 coatRay=inverseTransformDirection(reflect(-normalize(vViewPosition),clearcoatNormal),viewMatrix);
+   ray=normalize(mix(ray,coatRay,live));
+   #endif
+   vec3 rim=coastSpecular(vec3(.065,.094,.135),ray,mix(.106,.072,live));
    float stripe=exp(-abs(ray.y-.13)*10.);
    outgoingLight+=(rim*(.034+.12*edge)+vec3(.14,.21,.32)*stripe*(.12+.83*edge))*facing;
    // Fold the sea horizon and the overcast rim around the curved deck.
@@ -209,7 +240,15 @@ export function adaptExteriorShader(shader,uniforms,role){
    float shoulder=exp(-abs(ray.y-.29)*21.);
    float sideKey=smoothstep(-.42,.64,-wn.x);
    float glossLine=(.08+.42*sideKey)*shoulder*(.56+.44*uCoastNight);
-   outgoingLight+=uCoastAmbient*glossLine*(.55+edge);
+   // Let real reflected edges displace the painted-in sky stripe.
+   // Conserve the flake hue underneath the moving dielectric highlight.
+   outgoingLight+=uCoastAmbient*glossLine*(.55+edge)*(1.-.78*live);
+   float bodyEdge=smoothstep(.12,.83,edge);
+   float upper=smoothstep(.29,.71,vPaintLocal.y);
+   float sheenWeight=(.063+.158*bodyEdge)*upper*(.72+.28*facing);
+   vec3 enamel=rim*sheenWeight;
+   outgoingLight=outgoingLight*(1.-live*upper*(.042+.12*bodyEdge))
+                 +live*enamel/(1.+.58*enamel);
    outgoingLight+=tint*(.014+.104*max(wn.y,0.)*(.63+.37*sideKey))*uCoastNight;
    outgoingLight+=vec3(.18,.22,.26)*dropMask*(.4+facing)*smoothstep(-.04,.18,dropPos.y);
    outgoingLight*=vec3(1.03,1.,.955)+.043*flake;
@@ -286,7 +325,7 @@ function lensScatter(car,detail){
 export class ExteriorReflections {
  constructor(){
   this.uniforms=exteriorWeatherUniforms();this.car=null;this.detail=null;this.bindings=[];this.materials=[];this.weather={film:0,rain:0};
-  Object.assign(this.uniforms,{uRearScene:{value:null},uRearClip:{value:new T.Matrix4()},uRearWeight:{value:0},uBodyFromWorld:{value:new T.Matrix4()}});
+  Object.assign(this.uniforms,{uRearScene:{value:null},uRearClip:{value:new T.Matrix4()},uRearWeight:{value:0},uVela:{value:0},uRearTravel:{value:new T.Vector3()},uBodyFromWorld:{value:new T.Matrix4()}});
   this.rear=new T.PerspectiveCamera(122,1.6,.25,3800);
   this.last=-Infinity;this.captureCount=0;this.failed=false;
  }
@@ -300,7 +339,10 @@ export class ExteriorReflections {
   const moved=Math.hypot(car.position.x-this.rear.position.x,car.position.z-this.rear.position.z);
   const turn=1-Math.cos(car.rotation.y+Math.PI-this.rear.rotation.y);
   const interval=turn>.00038?33:moved>.18?66:125;
-  if(now>=this.last&&now-this.last<interval&&moved<8&&turn<.06){u.uRearWeight.value=.87;return;}
+  if(now>=this.last&&now-this.last<interval&&moved<8&&turn<.06){
+   u.uRearTravel.value.set(car.position.x-this.rear.position.x,0,car.position.z-this.rear.position.z).clampLength(0,1.8);
+   u.uRearWeight.value=.87;return;
+  }
   const gl=renderer.getContext();
   if(gl.isContextLost())return;
   const first=!this.target;
@@ -312,7 +354,9 @@ export class ExteriorReflections {
   }
   const cam=this.rear;
   cam.position.copy(car.position);cam.position.y+=1.2;
-  cam.rotation.set(.57,car.rotation.y+Math.PI,0,'YXZ');
+  // Reallocate the same 384 x 240 samples to the angular range actually
+  // covered by the Vela pane, with enough headroom for shoulder highlights.
+  cam.rotation.set(u.uVela.value?.245:.57,car.rotation.y+Math.PI,0,'YXZ');
   cam.updateMatrixWorld(true);
   const shadow=renderer.shadowMap,pending=shadow.needsUpdate,auto=shadow.autoUpdate;
   const hidden=excluded.filter(o=>o?.visible);
@@ -323,7 +367,7 @@ export class ExteriorReflections {
    if(first&&gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Reflection buffer unavailable');
    renderer.render(scene,cam);
    u.uRearClip.value.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
-   u.uRearWeight.value=.87;this.last=now;this.captureCount++;
+   u.uRearTravel.value.set(0,0,0);u.uRearWeight.value=.87;this.last=now;this.captureCount++;
   }catch(e){
    this.failed=true;console.warn('Retaining sky reflections',e);
   }finally{
@@ -347,6 +391,8 @@ export class ExteriorReflections {
   const detail=car.children.find(n=>n.visible&&n.userData?.detailVariant)||null;
   if(this.car!==car||this.detail!==detail){
    this.reset();this.car=car;this.detail=detail;
+   this.uniforms.uVela.value=detail?.userData?.detailAssetKey==='apex-vela-v10'?1:0;
+   this.rear.fov=this.uniforms.uVela.value?92:122;this.rear.updateProjectionMatrix();
    const variants=new Map();
    const visit=node=>{
     if(!node.isMesh||!node.visible)return;
@@ -358,7 +404,7 @@ export class ExteriorReflections {
     const key=source.uuid+role;let own=variants.get(key);
     if(!own){
      const material=source.clone();material.onBeforeCompile=s=>adaptExteriorShader(s,this.uniforms,role);
-     material.customProgramCacheKey=()=> 'coastline-player-exterior-ibl-r180-v6-'+role;
+     material.customProgramCacheKey=()=> 'coastline-player-exterior-ibl-r180-v7-'+role;
      own={material,role,base:{rough:source.roughness,coat:source.isMeshPhysicalMaterial&&source.clearcoat>0?source.clearcoatRoughness:null}};
      variants.set(key,own);this.materials.push(own);
     }
