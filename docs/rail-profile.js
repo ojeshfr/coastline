@@ -55,3 +55,80 @@ export function addHighRail(batch,{begin,end,off,at,roadX,roadY,terrainAt,sc,sce
     }
   }
 }
+
+// Lens markings are stored only on the roadside prop batch. An unsigned byte
+// selects the colour of the return, leaving the normal surface finish intact.
+export function markLens(batch,start,type){
+ (batch.lenses??=[]).push([start,batch.p.length/3,type]);
+}
+export function attachLenses(batch,geo,T){
+ const attr=new Uint8Array(batch.p.length/3);
+ for(const [first,end,kind] of batch.lenses||[])attr.fill(kind,first,end);
+ geo.setAttribute('coastLens',new T.BufferAttribute(attr,1));
+}
+
+// A short blade bolts to the top of the rail. Face both traffic directions.
+export function railGuides(batch,{begin,end,at,roadX,roadY,roadSlope,box,sc,mobile}){
+ const shell=[.055,.067,.077],lens=[.72,.81,.84];
+ for(let z=begin+7.2;z<end;z+=mobile?24:12){
+  // Use the displayed chords of the curved steel barrier at both detail levels.
+  const step=mobile?12:6,z0=begin+step*Math.floor((z-begin)/step);
+  const left=roadX(z0)+at(z0),right=roadX(z0+step)+at(z0+step);
+  const x=left+(right-left)*(z-z0)/step,y=roadY(z),turn=Math.atan(roadSlope(z));
+  box(batch,x,y+1.029,z,.164,.219,.082,shell,turn);
+  if(!mobile)box(batch,x,y+.959,z,.145,.037,.178,sc.steel,turn);
+  for(const side of [-1,1]){
+   const start=batch.p.length/3;
+   const face=(a,b)=>[x+a*Math.cos(turn)+.043*side*Math.sin(turn),y+b,z-a*Math.sin(turn)+.043*side*Math.cos(turn)];
+   batch.face(face(-.069,.977),face(.069,.977),face(.069,1.124),face(-.069,1.124),lens);
+   markLens(batch,start,2);
+  }
+ }
+}
+
+// Alternating height gives the driver a second distance cue above the snow.
+export function passWand(batch,x,y,z,turn,box,mobile){
+ const post=[.93,.093,.011],band=[.83,.87,.82],shoe=[.074,.066,.054];
+ box(batch,x,y+1.31,z,.066,.735,.066,post,turn);
+ if(!mobile)box(batch,x,y+.986,z,.096,.093,.098,shoe,turn);
+ for(const top of [1.29,1.59]){
+  const start=batch.p.length/3;
+  box(batch,x,y+top,z,.073,.117,.073,band,turn);
+  markLens(batch,start,3);
+ }
+}
+
+// The existing headlamp position, direction and night blend drive the return.
+// One vertex calculation on marked faces. No point lights or post effects.
+export function guideResponse(mat,retro){
+ const compile=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+ mat.onBeforeCompile=function(shader,renderer){
+  compile.call(this,shader,renderer);
+  Object.assign(shader.uniforms,{uGuideOrigin:retro.uRoadLampPosition,uGuideAxis:retro.uRoadLampDirection,uGuideLevel:retro.uRoadRetroStrength});
+  shader.vertexShader=`
+   #ifndef USE_INSTANCING
+    attribute float coastLens;
+    uniform vec3 uGuideOrigin,uGuideAxis;
+    uniform float uGuideLevel;
+   #endif
+   varying vec3 vGuide;
+  `+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   vGuide=vec3(0.);
+   #ifndef USE_INSTANCING
+    if(coastLens>.5&&uGuideLevel>.001){
+     vec3 ray=position-uGuideOrigin;
+     float depth=max(.05,length(ray));
+     float focus=smoothstep(.671,.977,dot(ray/depth,uGuideAxis));
+     float falloff=1.-smoothstep(46.,137.,depth);
+     float returnGain=uGuideLevel*falloff*(.146+focus*(1.62+1.27*smoothstep(10.,54.,depth)));
+     vec3 tint=coastLens<1.5?vec3(1.6,.412,.033):coastLens<2.5?vec3(.74,.95,1.25):vec3(1.,.82,.51);
+     vGuide=tint*returnGain;
+    }
+   #endif
+  `);
+  shader.fragmentShader='varying vec3 vGuide;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+   totalEmissiveRadiance+=vGuide;
+  `);
+ };
+ mat.customProgramCacheKey=()=>key+'-guide-v1';
+}
