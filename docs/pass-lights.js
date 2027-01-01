@@ -9,22 +9,18 @@ const site=i=>START-i*STEP;
 export const roadPoolsGLSL=`
   float lampZ=-14.-44.*clamp(floor((-wetZ-14.)/44.+.5),0.,12.);
   float nightPool=1.-smoothstep(-.15,.04,uRoadSunDir.y);
-  float glaze=clamp(.86*wetFilm+wetPuddle+.78*snowSlushWet,0.,1.)*(1.-.82*snowPackMatte);
-  float footprint=max(fwidth(wetOffset),fwidth(wetZ));
+  float glaze=clamp(.74*wetFilm+.67*wetPuddle+.94*trackFilm,0.,1.)*(1.-.27*wetPaint);
+  float footprint=reflectionPixel;
   // Project the virtual lamp through the graded road, independently of
   // the diffuse light pool. On a grazing view the reflected image can
   // fall several pole spacings in front of its source.
   if(uPassLamps>.5&&nightPool>.001&&glaze>.002&&wetZ>-560.&&wetZ<50.){
-    float eyeY=clamp(cameraPosition.y-7.5*(1.-cos(cameraPosition.z/240.))-2.*(1.-cos(cameraPosition.z/160.)),.58,10.);
-    float scale=eyeY/(6.255+eyeY);
+    float scale=eyeOnRoad/(6.255+eyeOnRoad);
     vec2 viewLine=vWetWorld.xz-cameraPosition.xz;
     float virtualZ=cameraPosition.z+viewLine.y/scale;
     float firstIndex=floor((-virtualZ-14.)/44.);
-    float textureFade=1.-smoothstep(.04,.32,footprint);
-    float grain=mix(.5,roadWetNoise(vec2(wetOffset*4.,wetZ*15.)),textureFade);
-    float ripple=roadWetNoise(vec2(wetOffset*1.4,wetZ*4.));
-    float broken=mix(.21,1.56,smoothstep(.2,.78,.64*grain+.36*ripple));
-    float brdf=0.;
+    vec2 jitter=vec2(.12*wavelet.x+.18*wavelet.y,.55*wavelet.x-.19*wavelet.y);
+    vec3 reflectedLamp=vec3(0.);
     for(int j=0;j<2;j++){
       float index=firstIndex+float(j);
       if(index<0.||index>12.)continue;
@@ -33,17 +29,21 @@ export const roadPoolsGLSL=`
       vec2 span=vec2(xLamp,zLamp)-cameraPosition.xz;
       float distanceToLight=max(.001,length(span));
       vec2 axis=span/distanceToLight;
-      vec2 gap=viewLine-span*scale;
+      vec2 gap=viewLine-span*scale+jitter;
       float along=dot(gap,axis);
-      float across=dot(gap,vec2(-axis.y,axis.x))+.11*(grain-.5)+.19*(ripple-.5);
-      float breadth=(.125+.24*scale+distanceToLight*.0015)*mix(1.,.75,wetPuddle);
-      vec2 lobe=vec2(across/breadth,along/(scale*min(14.,4.+distanceToLight*.11)));
+      float across=dot(gap,vec2(-axis.y,axis.x));
+      float breadth=(.15+.33*scale+distanceToLight*.0013)*mix(1.,.65,roadGloss);
+      float stretch=scale*min(17.,5.+distanceToLight*.13)*mix(1.,.65,roadGloss);
+      vec2 lobe=vec2(across/breadth,along/stretch);
       float area=dot(lobe,lobe);
       float fade=smoothstep(5.,14.,distanceToLight)*(1.-smoothstep(104.,188.,distanceToLight));
       fade*=1.-smoothstep(24.,44.,abs(virtualZ-zLamp));
-      brdf+=fade*(.19*exp(-.22*area)+.90*exp(-1.6*area));
+      // Clear warm centre on pooled water, amber scatter on rough ice.
+      float core=exp(-1.58*area)*(.88+1.2*roadGloss);
+      float skirt=.31/(1.+.84*lobe.x*lobe.x+.38*lobe.y*lobe.y);
+      reflectedLamp+=fade*(vec3(1.,.62,.29)*core+vec3(1.,.344,.075)*skirt)/(1.+.000056*distanceToLight*distanceToLight);
     }
-    outgoingLight+=vec3(1.,.48,.145)*nightPool*glaze*brdf*broken;
+    outgoingLight+=reflectedLamp*nightPool*glaze*highlights;
   }
   if(uPassLamps>.5&&nightPool>.001&&abs(wetZ-lampZ)<21.){
     float xSite=25.*sin(lampZ/158.)+10.*sin(lampZ/73.)+65.*sin(lampZ/530.)+6.52;
