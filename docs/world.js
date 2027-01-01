@@ -253,6 +253,25 @@ function addRoadRetro(s,uniforms,world,uv){
 // Local winter road layer in world metres. Feather the ends across the
 // road using the same snow noise and wheel masks as the base materials.
 const roadSnowSectionGLSL=noise=>`
+uniform sampler2D uBedMap;
+uniform float uBedCenter;
+// Sample road metres, preserving the tread width on bends. Return powder,
+// rut and displaced shoulder separately so sheen stays in the cut.
+vec3 tyreBed(vec2 p,float field,float swept,float paint,float grain,float section){
+ float cover=smoothstep(.12,.72,uRoadSnow)*(1.-smoothstep(.02,.18,uRoadRain));
+ float nearBed=1.-smoothstep(96.,124.,abs(p.y-uBedCenter));
+ float stamp=texture2D(uBedMap,vec2(p.x/15.+.5,p.y/256.)).r*255.-64.;
+ float cut=clamp(stamp/166.,0.,1.)*nearBed;
+ float lip=clamp(-stamp/50.,0.,1.)*nearBed;
+ float powder=smoothstep(.06,.88,field*.63+grain*.37+.23-.56*swept);
+ return vec3((.15+.62*powder)*(1.-section),cut,lip)*cover*(1.-paint*.88);
+}
+vec3 bedAlbedo(vec3 base,vec3 pack,vec3 bed,float fleck){
+ vec3 snow=mix(base,pack*(.86+.24*fleck),bed.x);
+ vec3 rut=mix(vec3(.046,.056,.069),vec3(.135,.161,.19),fleck);
+ snow=mix(snow,min(snow*.49,rut),smoothstep(.08,.92,bed.y));
+ return mix(snow,pack*1.24,bed.z*.88);
+}
 // Thin ribbons of windblown snow between swept wheel paths. Keep the
 // packed stretch distinct and let rain wash this layer off first.
 float sweptSnow(float macroNoise,float mesoNoise,float track,float edge,float snow,float rain){
@@ -345,6 +364,8 @@ ${roadSnowSectionGLSL('lowRoadNoise')}
      diffuseColor.rgb=mix(diffuseColor.rgb,sectionSnow,snSection*.96*(1.-.94*paint));
      diffuseColor.rgb=mix(diffuseColor.rgb,snPaintBase,snSection*.65*paint);
     }
+    vec3 bed=tyreBed(sectionPoint,snMacro,snTrack,snMark,clamp(snMeso+flecks,0.,1.),snSection);
+    diffuseColor.rgb=bedAlbedo(diffuseColor.rgb,packCol,bed,clamp(snMeso+flecks,0.,1.));
     diffuseColor.rgb*=1.+uRoadSnow*(.52*flecks-.18*snTrack)*(1.-snMark);
     diffuseColor.rgb+=vec3(.075,.12,.19)*snTrack*snClear*uRoadSnow*(.86+.41*flecks)*uRoadRetroStrength;
    }`);
@@ -507,6 +528,16 @@ ${roadLightStreakGLSL}
    snowSlushWet=max(snowSlushWet,compacted*.69);
    snowReliefHeight+=sectionMix*(.014*shoulderIce-.004*waterLine);
   }
+  vec3 bed=tyreBed(sectionPoint,snMacro,snTrack,snPaint,snGrain,snSection);
+  diffuseColor.rgb=bedAlbedo(diffuseColor.rgb,packCol,bed,.55*ice+.45*snGrain);
+  float looseCover=clamp(bed.x+bed.z,0.,1.);
+  snowPackMatte=max(snowPackMatte,looseCover)*(1.-bed.y*.88);
+  snowSlushWet=max(snowSlushWet*(1.-looseCover),bed.y*.91);
+  snowTrackDark=max(snowTrackDark,bed.y*.77);
+  float freshDepth=${DEPTH}*(.78+.22*snMeso)*smoothstep(.12,.72,uRoadSnow)*(1.-smoothstep(.02,.18,uRoadRain));
+  snowReliefHeight+=freshDepth*(1.-.21*snTrack)*(1.-.75*snPaint);
+  snowReliefHeight+=.010*bed.z-freshDepth*.74*bed.y;
+  snowReliefMask=max(snowReliefMask,snNear*max(looseCover,bed.y));
  }
 `);
   s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
@@ -2312,8 +2343,16 @@ if(!mobile&&w.bermMat){
  }
 }
 return tile;}
+import {WIDTH,ROWS,FRESH,DEPTH} from './snow-bed.js';
 import { CoastalCrags } from './coastal-crags.js';
 export class World{
+ syncSnowBed(bed){
+  if(this._snowRevision===bed.revision)return;
+  this._snowRevision=bed.revision;
+  this._snowMap.image.data=bed.pixels;
+  this._snowMap.needsUpdate=true;
+  this._roadRetroUniforms.uBedCenter.value=Number.isFinite(bed.start)?(bed.start+8)*16:0;
+ }
  constructor(scene,quality='high'){
  this.scene=scene;this.quality=quality;this.tiles=new Map();
  this._disposed=false;this._snowUniform={value:0};this._weather={wetness:0,rain:0,mist:0,cloudCover:0,snow:0,wind:[.012,.0038]};this._massif=null;this._massifUniforms=null;this._massifSky=null;this._roadRequested=false;this._terrainRequested=false;this._cliffRequested=false;this._cliffAttached=false;this._photoAttached=false;this._foliageRequested=false;this._foliagePhotoAttached=false;this._roadNormalRequested=false;this._roadNormalAttached=false;this._roadChipRequested=false;this._roadChipAttached=false;this._roadChipUniforms={uRoadChipMap:{value:null},uRoadChipMix:{value:0}};this._masonryRequested=false;this._masonryAttached=false;this._hamletNormalRequested=false;this._hamletNormalAttached=false;this._masonryUniforms={uMasonryMap:{value:null},uMasonryMix:{value:0},uHamletStoneNormal:{value:null},uHamletNormalMix:{value:0}};
@@ -2324,7 +2363,11 @@ export class World{
    uRoadSkyHorizon:{value:new THREE.Color(0xd0e6ee)},uRoadSkyZenith:{value:new THREE.Color(0x4d90c3)},uRoadSkySun:{value:new THREE.Color(0xfff3dc)},uRoadSunDir:{value:new THREE.Vector3(-.65,.67,-.36).normalize()}};
  Object.assign(this._masonryUniforms,{uApronMap:{value:this.roadMap},uApronMix:{value:this.roadMap?1:0},uApronWetness:this._roadWetUniforms.uRoadWetness});
  Object.assign(this._photoUniforms,{uWoodMist:this._roadWetUniforms.uRoadMist,uWoodCloud:this._roadWetUniforms.uRoadCloud,uWoodSunDir:this._roadWetUniforms.uRoadSunDir,uWoodHorizon:this._roadWetUniforms.uRoadSkyHorizon,uWoodSun:this._roadWetUniforms.uRoadSkySun});
- this._roadRetroUniforms={uCompactTail:{value:new THREE.Vector4()},uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0},uRoadSnow:this._snowUniform,uRoadRain:this._roadWetUniforms.uRoadRain};
+ this._snowMap=new THREE.DataTexture(new Uint8Array(WIDTH*ROWS).fill(FRESH),WIDTH,ROWS,THREE.RedFormat);
+ this._snowMap.minFilter=this._snowMap.magFilter=THREE.LinearFilter;
+ this._snowMap.wrapT=THREE.RepeatWrapping;
+ this._snowMap.needsUpdate=true;
+ this._roadRetroUniforms={uBedMap:{value:this._snowMap},uBedCenter:{value:0},uCompactTail:{value:new THREE.Vector4()},uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0},uRoadSnow:this._snowUniform,uRoadRain:this._roadWetUniforms.uRoadRain};
  // Read only by the High road shader; filled by setVehicleLights.
  Object.assign(this._roadWetUniforms,createStreakUniforms(THREE.Vector4));
  const coastWater=createCoastalWater(this._roadWetUniforms);this.foamMat=coastWater.surf;this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms,this._roadChipUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this._lowLandDetail=new LowLandDetail();this._lowLandDetail.uniforms.uLowLandSnow=this._snowUniform;this.landMatLow=this._lowLandDetail.material;this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
@@ -2806,7 +2849,7 @@ export class World{
  if(this.quality==='high')this._foliageViews.updateLight(sun,this._canopyHemi,phase,u.uSun.value,{mist:this._weather.mist,cloud:this._weather.cloudCover,horizon:this.scene.fog?.color,sun:this._roadWetUniforms?.uRoadSkySun?.value});
  if(this.quality==='low')this.waterMatLow.color.setScalar(clamp(light*.84,.22,.93));
  }
- dispose(){if(this._disposed)return;this._disposed=true;this._pendingTextures=0;if(this._textureWaiters?.length){const waiters=this._textureWaiters.splice(0);for(const resolve of waiters)resolve();}this._oliveHero.dispose();this._hazelNear.dispose();this._foliageViews.sync({...this,quality:'low'});this._foliageViews.dispose();this._groundCover.dispose(this);this._cottage.dispose();this._beacon.dispose();this._yacht.dispose();this._townProps.dispose();this._townPeople?.dispose();this._townScanLamps?.dispose();this._shoreBoulders?.dispose();this._viaGritBin?.dispose();this._lowLandDetail?.dispose();this._firs.dispose();this._crags.dispose();this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
+ dispose(){if(this._disposed)return;this._disposed=true;this._snowMap.dispose();this._pendingTextures=0;if(this._textureWaiters?.length){const waiters=this._textureWaiters.splice(0);for(const resolve of waiters)resolve();}this._oliveHero.dispose();this._hazelNear.dispose();this._foliageViews.sync({...this,quality:'low'});this._foliageViews.dispose();this._groundCover.dispose(this);this._cottage.dispose();this._beacon.dispose();this._yacht.dispose();this._townProps.dispose();this._townPeople?.dispose();this._townScanLamps?.dispose();this._shoreBoulders?.dispose();this._viaGritBin?.dispose();this._lowLandDetail?.dispose();this._firs.dispose();this._crags.dispose();this.vergeDetail?.dispose();this._clearMassif();if(this.heroes){this.root.remove(this.heroes);this.heroes.dispose();this.heroes=null;}if(this._heroAsset){this._releaseHero(this._heroAsset);this._heroAsset=null;}this.scene.remove(this.root);
  for(const t of this._assetTextures)t.dispose();this._assetTextures.clear();this._photoUniforms.uCoastRock.value=null;this._photoUniforms.uCoastGround.value=null;this._photoUniforms.uCoastCliffAlbedo.value=null;this._photoUniforms.uCoastCliffNormal.value=null;this._photoUniforms.uCoastCliffMix.value=0;this._photoUniforms.uCoastFloorMix.value=0;this._photoUniforms.uCoastSwardMix.value=0;this._photoUniforms.uCoastSwardColor.value=this._photoUniforms.uCoastSwardNormal.value=null;for(const k of ['uCoastForest','uCoastMineral','uCoastForestNormal','uCoastMineralNormal'])this._photoUniforms[k].value=null;this._masonryUniforms.uMasonryMap.value=null;this._masonryUniforms.uMasonryMix.value=0;this._masonryUniforms.uHamletStoneNormal.value=null;this._masonryUniforms.uHamletNormalMix.value=0;this._masonryUniforms.uApronMap.value=null;this._masonryUniforms.uApronMix.value=0;this._houseUniforms.uHousePlaster.value=null;this._houseUniforms.uHouseRoof.value=null;this._houseUniforms.uHouseMix.value=0;this._roadChipUniforms.uRoadChipMap.value=null;this._roadChipUniforms.uRoadChipMix.value=0;this._roadChipAttached=false;
  const geometries=new Set([...this.foliageHigh,...this.foliageLow,this.rockHigh,this.rockLow,this.waterGeo,this.waterGeoLow]);
  this.root.traverse(m=>{if(m.geometry)geometries.add(m.geometry);if(m.isInstancedMesh)m.dispose();});for(const g of geometries)g?.dispose();

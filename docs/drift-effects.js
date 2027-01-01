@@ -353,11 +353,11 @@ export class DriftEffects{
     const r=this._snowRng(),r2=this._snowRng(),r3=this._snowRng();
     const life=mix(SNOW_LIFE_MIN,SNOW_LIFE_MAX,r);
     const speedFactor=.10,rightX=Math.cos(heading),rightZ=-Math.sin(heading);
-    const out=side*(.40+.60*r2+1.35*strength);
+    const out=side*(.40+.60*r2+2.05*strength);
     const wx=vx*speedFactor+windX*.42+rightX*out+(r2-.5)*.46;
     const wz=vz*speedFactor+windZ*.42+rightZ*out+(r3-.5)*.46;
-    const vy=mix(.50,.98,r2)+1.45*strength,size=mix(.21,.35,r)+.37*strength;
-    const opacity=.43*(.30+.70*Math.sqrt(strength));
+    const vy=mix(.50,.98,r2)+2.05*strength,size=mix(.17,.34,r)+.43*strength;
+    const opacity=.56*(.30+.70*Math.sqrt(strength));
     const off=Math.abs(x-deckCentre(z)),y=surface+(off>7.5?-.025:.025);
     this._partAttrs[0].setXYZW(i,x,y+.03,z,this._clock);
     this._partAttrs[1].setXYZW(i,wx,vy,wz,life);
@@ -447,7 +447,9 @@ export class DriftEffects{
         t.x=cx;t.z=cz;
       }
       if(doSnow){
-        const snowStrength=clamp(snowScale*(.42+.32*shoulder+.68*tireSlip),0,1);
+        const snowStrength=Number.isFinite(sim.snowSpray)?
+          clamp(sim.snowSpray+.24*snowScale*shoulder,0,1):
+          clamp(snowScale*(.42+.32*shoulder+.68*tireSlip),0,1);
         if(snowStrength<.025){t.snowValid=false;t.snowCredit=0;continue;}
         const snowRate=mix(7,34,snowStrength);
         if(!t.snowValid){t.snowX=cx;t.snowZ=cz;t.snowCredit=.5;t.snowValid=true;}
