@@ -2,7 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import {CockpitRearview} from './cockpit-rearview.js';
 import {roadX,roadSlope,roadY,roadMetric} from './road.js';
 import {World} from './world.js';
-import {CAR_TYPES,GARAGE_CAR_TYPES,DEFAULT_PLAYER_CAR_ID,resolvePlayerCarId,createCar,createCockpit,updateCarVisual,setPlayerHeadlamps} from './cars.js';
+import {CAR_TYPES,GARAGE_CAR_TYPES,DEFAULT_PLAYER_CAR_ID,resolvePlayerCarId,createCar,createCockpit,updateCarVisual,setPlayerHeadlamps,setCompactSky} from './cars.js';
 import {Traffic} from './traffic.js';
 import {FlowRun} from './flow-run.js';
 import {FlowFeedback} from './flow-feedback.js';
@@ -158,6 +158,7 @@ function lighting(visualDelta=0){
  const state=weatherState=sampleAtmosphere(phase,sim.simSeconds,weatherMode,blend);
  const timeLabel=timeMode==='live'?state.label:({day:'Daylight',golden:'Golden hour',dusk:'Dusk',night:'Night'}[timeMode]||state.label);
  const timeEl=$('timeOfDay');if(timeEl)timeEl.textContent=timeLabel+' · '+state.weatherLabel;
+ setCompactSky(state);
  world?.setWeather?.(state);
  traffic?.setAtmosphere?.(state);
  if(fallback||!sky)return;

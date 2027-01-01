@@ -135,24 +135,78 @@ function compactVela(trim,tail,z){
  }
 }
 
-// The compact renderer has no reflection probe. Approximate a cool sky
-// on the clearcoat using the reflected eye ray and the surface normal.
+// Compact bodywork shares the sky palette and key direction already computed
+// for this frame. Analytic relief gives parallax without a second scene render.
+const compactSky={
+ uFinishHorizon:{value:new THREE.Color(.45,.6,.79)},
+ uFinishZenith:{value:new THREE.Color(.05,.16,.36)},
+ uFinishKey:{value:new THREE.Vector3(-.65,.67,-.36).normalize()},
+ uFinishTint:{value:new THREE.Color(1,.91,.76)},
+ uFinishWeather:{value:new THREE.Vector3(1,0,0)}
+};
+export function setCompactSky(state){
+ const {colors,keyDir,day,snow,cloudCover}=state;
+ compactSky.uFinishHorizon.value.fromArray(colors.horizon);
+ compactSky.uFinishZenith.value.fromArray(colors.zenith);
+ compactSky.uFinishTint.value.fromArray(colors.sun);
+ compactSky.uFinishKey.value.fromArray(keyDir);
+ compactSky.uFinishWeather.value.set(day,snow,cloudCover);
+}
 function compactFinish(kind,tint){
  const key='compact-'+kind+':'+tint;
  if(M.has(key))return M.get(key);
  const m=material(kind,tint).clone();
  m.onBeforeCompile=shader=>{
-  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-   vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-   float sky=smoothstep(-.12,.84,ray.y);
-   float horizon=1.-smoothstep(.01,.27,abs(ray.y-.12));
-   float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-   outgoingLight+=diffuseColor.rgb*(.105+.165*sky);
-   outgoingLight+=vec3(.069,.129,.202)*(.45*sky+.39*horizon+.83*rim*rim);
+  Object.assign(shader.uniforms,compactSky);
+  shader.vertexShader='varying vec3 finishPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n finishPoint=position;');
+  shader.fragmentShader=`
+   varying vec3 finishPoint;
+   uniform vec3 uFinishHorizon,uFinishZenith,uFinishKey,uFinishTint,uFinishWeather;
+   float coastPeak(float x){
+    float a=floor(x);
+    vec2 h=fract(vec2(a,a+1.)*.1031);
+    h*=h+33.33;h=fract(h*(h+h));
+    return mix(h.x,h.y,fract(x));
+   }
+  `+shader.fragmentShader.replace('#include <opaque_fragment>',`
+   vec3 eye=normalize(vViewPosition);
+   vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+   float grazing=1.-clamp(dot(normal,eye),0.,1.);
+   float day=uFinishWeather.x;
+   float snow=uFinishWeather.y;
+   float shine=grazing*grazing;
+   // A curved backlight sees a wider vertical arc than the coarse mesh.
+   float altitude=ray.y;
+   #ifdef COAST_COMPACT_GLASS
+    float base=smoothstep(.13,.92,vColor.b*5.);
+    altitude-=max(ray.y,0.)*(1.-base)*1.34;
+   #endif
+   vec2 sampleAt=cameraPosition.xz*.024+ray.xz*10.;
+   float az=sampleAt.x+sampleAt.y*.51;
+   float crest=.11+.25*coastPeak(az)+.098*coastPeak(az*3.6)+.036*coastPeak(az*11.);
+   float edge=smoothstep(-.044,.064,altitude-crest);
+   vec3 mist=uFinishHorizon*(.76+.47*(1.-day));
+   vec3 sky=mix(mist,uFinishZenith*.74,smoothstep(.08,1.,altitude));
+   float streak=coastPeak(az*.7+altitude*8.)*.68+.32*coastPeak(az*3.+altitude*21.);
+   sky+=mix(vec3(.022,.036,.058),vec3(.22,.24,.27),day)*streak*uFinishWeather.z;
+   vec3 bluff=mist*(.092+.32*snow*smoothstep(crest-.12,crest,altitude)*streak);
+   vec3 env=mix(bluff,sky,edge);
+   float glint=pow(max(0.,dot(ray,uFinishKey)),96.)*(1.-.78*uFinishWeather.z);
+   env+=uFinishTint*glint*(.35+day);
+   #ifdef COAST_COMPACT_GLASS
+    float heatWire=abs(fract(finishPoint.y*23.)-.5);
+    float wire=1.-smoothstep(.002,.035+fwidth(heatWire)*.22,heatWire);
+    outgoingLight=outgoingLight*.36+env*(.65+.49*shine)+vec3(.008,.019,.031);
+    outgoingLight*=1.-.25*wire*smoothstep(.15,.35,finishPoint.z);
+   #else
+    outgoingLight+=diffuseColor.rgb*(.105+.165*smoothstep(-.12,.84,altitude));
+    outgoingLight+=env*(.25+.62*shine)+vec3(.038,.074,.114)*shine;
+   #endif
    #include <opaque_fragment>
   `);
  };
- m.customProgramCacheKey=()=>'coast-compact-finish-1';
+ if(kind==='glass')m.defines={...m.defines,COAST_COMPACT_GLASS:1};
+ m.customProgramCacheKey=()=>'coast-compact-finish-2-'+kind;
  M.set(key,m);return m;
 }
 function make(id,lod){
