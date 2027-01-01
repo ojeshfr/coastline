@@ -152,12 +152,33 @@ export function recordedEngineCoverage(anchors,rpm){
   return cap(cov(a),0,1);
 }
 import {makePop} from './afterfire.js';
+
+// Bank firing frequencies follow the fictional garage profiles. Intake
+// resonances are sound design values, not measured production engines.
+const timbres=Object.freeze({
+  apex:   {cyl:10,body:540,open:6800,edge:1.15,tail:.86},
+  gt:     {cyl:8, body:180,open:4200,edge:.86,tail:1.21},
+  porsche:{cyl:6, body:305,open:5600,edge:1.02,tail:1.04},
+  sedan:  {cyl:6, body:235,open:4300,edge:.96,tail:.92},
+  suv:    {cyl:4, body:146,open:3250,edge:.81,tail:1.07}
+});
+export function engineTone(id,tx={},input={},cabin=false){
+  const p=own(timbres,id)?timbres[id]:timbres.sedan;
+  const rpm=cap(num(tx.rpm),0,12000),rev=unit(rpm/Math.max(1,num(tx.redline,7000)));
+  const cut=tx.shifting?unit(num(tx.shiftTorqueMultiplier,.6)):1;
+  const load=unit(input.gas)*(1-unit(input.brake))*cut*cut;
+  const fire=rpm*p.cyl/120;
+  // Open throttle exposes the upper harmonics. Keep the firing order
+  // audible on overrun and take the sharpest edge off inside the cabin.
+  return {fire,body:p.body*.76+fire*.91,boost:.45+2.8*load+.65*rev,
+    cutoff:Math.max(2.25*fire,(780+p.open*(.14*rev+(.44+.41*rev)*load))*(cabin?.58:1))};
+}
 export class CarAudio {
   constructor({bank=AUDIO_BANK,fetcher=globalThis.fetch?.bind(globalThis),Context=globalThis.AudioContext||globalThis.webkitAudioContext,
       subtle=globalThis.crypto?.subtle,baseURL=import.meta.url,allowApproxSynth=false,onChange=()=>{}}={}){
     this.bank=validateAudioBank(bank);this.fetcher=fetcher;this.Context=Context;this.subtle=subtle;this.baseURL=baseURL;this.onChange=onChange;
     this.allowApproxSynth=allowApproxSynth===true;
-    this.popBuffers=[];this.pops=new Set();this.popCount=0;
+    this.tone=null;this.popVolume=1;this.popBuffers=Object.create(null);this.pops=new Set();this.popCount=0;
     this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.synthBuffers=new Map();this.synthVoices=new Map();this.snowBuffer=null;this.snowVoices=new Map();
     this.failed=new Set();this.pendingClips=new Set();this.volume=.56;this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
     this.enabled=false;this.driving=false;this.hidden=false;this.loading=false;this.disposed=false;this.epoch=0;this.carId='default';this.frame=0;
@@ -175,7 +196,7 @@ export class CarAudio {
     return 'Enable recorded effects';
   }
   status(){return Object.freeze({available:this.bank.count>0||this.allowApproxSynth,enabled:this.enabled,loading:this.loading,driving:this.driving,
-    hidden:this.hidden,loaded:this.buffers.size,failed:this.failed.size,volume:this.volume,
+    hidden:this.hidden,loaded:this.buffers.size,failed:this.failed.size,volume:this.volume,popVolume:this.popVolume,
     approxSynthEnabled:this.allowApproxSynth,approxSynthLoaded:SYNTH_ANCHORS.filter(a=>this.synthBuffers.has(a.id)).length,approxSynthActive:this.approxSynthActive,
     genericEngineLoaded:[...this.synthBuffers.keys()].filter(k=>k.startsWith('generic-')).length,genericEngineActive:this.genericEngineActive,genericEngineVoiceCount:this.genericEngineVoiceCount,genericEngineDescription:this.allowApproxSynth?GENERIC_ENGINE_SFX_META.description:null,
     approxSynthLicense:this.allowApproxSynth?SYNTH_FALLBACK_META.license:null,
@@ -258,6 +279,7 @@ export class CarAudio {
       if(!this.disposed&&token===this.epoch)this.pendingClips.delete(clip.path);
     }
   }
+  setPopVolume(value){this.popVolume=unit(value);return this.popVolume;}
   setVolume(value){this.volume=unit(value);this._syncMaster();return this.volume;}
   _syncMaster(){
     if(!this.master||!this.context)return;
@@ -283,17 +305,32 @@ export class CarAudio {
     this.epoch++;this.abort?.abort();this.abort=null;this.loading=false;this.pending=null;this.pendingClips.clear();this.enabled=false;
     this._stopVoices();this._syncMaster();this.reason=this.bank.count||this.allowApproxSynth?'Sound effects muted':'No verified recordings packaged';this._notify();
   }
+  _tone(id,tx,input,cabin,now){
+    const ctx=this.context;
+    if(!ctx.createBiquadFilter)return;
+    const t=engineTone(id,tx,input,cabin);
+    if(!this.tone){
+      const body=ctx.createBiquadFilter(),air=ctx.createBiquadFilter();
+      body.type='peaking';body.Q.value=.89;air.type='lowpass';air.Q.value=-3;
+      body.frequency.value=t.body;body.gain.value=t.boost;air.frequency.value=t.cutoff;
+      body.connect(air);air.connect(this.master);this.tone={body,air};
+    }
+    const {body,air}=this.tone;
+    param(body.frequency,t.body,now,.028);param(body.gain,t.boost,now,.032);
+    param(air.frequency,t.cutoff,now,tx?.shifting?.014:.041);
+  }
   pop(strength,cabin=false){
     const ctx=this.context;
     if(!this.enabled||this.disposed||!this.driving||this.hidden||!this.master||
-       !this.volume||ctx?.state!=='running'||!strength||this.pops.size>=3)return;
+       !this.volume||this.popVolume===0||ctx?.state!=='running'||!strength||this.pops.size>=3)return;
     const variant=(strength>.68?2:0)+(this.popCount%2);
     let source,gain;
     try{
       source=ctx.createBufferSource();gain=ctx.createGain();
-      source.buffer=this.popBuffers[variant]??=makePop(ctx,variant);
-      source.playbackRate.value=(cabin?.91:1)*(.97+.06*unit(strength));
-      gainInstant(gain.gain,unit(strength)*(cabin?.39:.63),ctx.currentTime);
+      const id=own(timbres,this.carId)?this.carId:'sedan',p=timbres[id],key=id+variant;
+      source.buffer=this.popBuffers[key]??=makePop(ctx,variant,p.tail);
+      source.playbackRate.value=p.edge*(.97+.06*unit(strength));
+      gainInstant(gain.gain,unit(strength)*(this.popVolume??1)*(cabin?.34:.59),ctx.currentTime);
       const voice={source,gain};
       source.connect(gain);gain.connect(this.master);
       source.onended=()=>{this.pops.delete(voice);disconnect(source);disconnect(gain);};
@@ -310,19 +347,19 @@ export class CarAudio {
     }
     this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
   }
-  _startLoopVoice(map,key,decoded){
+  _startLoopVoice(map,key,decoded,engine=false){
     if(!decoded)return null;
     if(map.has(key))return map.get(key);
     const ctx=this.context;let source=null,gain=null;
     try{
       source=ctx.createBufferSource();gain=ctx.createGain();source.buffer=decoded.buffer;source.loop=true;
       source.loopStart=decoded.start;source.loopEnd=decoded.end;gainInstant(gain.gain,0,ctx.currentTime);
-      source.connect(gain);gain.connect(this.master);source.start(ctx.currentTime,decoded.start);
+      source.connect(gain);gain.connect(engine&&this.tone?this.tone.body:this.master);source.start(ctx.currentTime,decoded.start);
       const voice={source,gain,silentSince:null};map.set(key,voice);return voice;
     }catch{stop(source);disconnect(source);disconnect(gain);return null;}
   }
-  _voice(c){return c?this._startLoopVoice(this.voices,c.path,this.buffers.get(c.path)):null;}
-  _synthVoice(id){return this._startLoopVoice(this.synthVoices,id,this.synthBuffers.get(id));}
+  _voice(c){return c?this._startLoopVoice(this.voices,c.path,this.buffers.get(c.path),validRPM(c.rpm)):null;}
+  _synthVoice(id){return this._startLoopVoice(this.synthVoices,id,this.synthBuffers.get(id),true);}
   _releaseVoiceMap(map,key,v,level,rate,now,tc=.045){
     if(!v)return;
     param(v.gain.gain,level,now,tc);if(Number.isFinite(rate))param(v.source.playbackRate,rate,now,.025);
@@ -341,6 +378,7 @@ export class CarAudio {
     const enginePending=requested.length>0&&requested.some(c=>!this.buffers.has(c.path)&&this.pendingClips.has(c.path));
     const anchors=enginePending?[]:requested.filter(c=>this.buffers.has(c.path));
     const effects=effectTargets({...state,driving:true});
+    this._tone(id,state.transmission,state.input,state.cameraMode==='cockpit',now);
     const weights=engineWeights(anchors,effects.rpm),byPath=new Map(weights.map(v=>[v.path,v]));
     for(const c of requested){
       const w=byPath.get(c.path);let v=this.voices.get(c.path);
@@ -381,7 +419,7 @@ export class CarAudio {
     }
   }
   dispose(){
-    if(this.disposed)return;this.disable();this.disposed=true;this.epoch++;this.buffers.clear();this.synthBuffers.clear();this.snowBuffer=null;this.failed.clear();disconnect(this.master);
+    if(this.disposed)return;this.disable();this.disposed=true;this.epoch++;this.buffers.clear();this.synthBuffers.clear();this.snowBuffer=null;this.failed.clear();disconnect(this.tone?.body);disconnect(this.tone?.air);this.tone=null;disconnect(this.master);
     try{Promise.resolve(this.context?.close?.()).catch(()=>{});}catch{}this.master=null;this.context=null;
   }
 }
