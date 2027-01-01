@@ -8,6 +8,16 @@ export function bindAudioControls(doc,effects,radio,{storage=null,defaultOn=true
   const effectOld=effects.onChange,radioOld=radio.onChange;
   const preferenceKey='coastline-drive-sound-v1';
   let wantEffects=defaultOn,attempts=0;
+  const ePop=$('exhaustVolume'),mixKey='coastline-drive-mix-v1';
+  try{
+    const saved=JSON.parse(storage?.getItem(mixKey)||'null');
+    if(Number.isFinite(saved?.effects))effects.setVolume(saved.effects);
+    if(Number.isFinite(saved?.pops))effects.setPopVolume(saved.pops);
+  }catch{}
+  function saveMix(){
+    const s=effects.status();
+    try{storage?.setItem(mixKey,JSON.stringify({effects:s.volume,pops:s.popVolume}));}catch{}
+  }
   try{const pref=storage?.getItem(preferenceKey);if(pref==='on'||pref==='off')wantEffects=pref==='on';}catch{}
   function savePreference(){try{storage?.setItem(preferenceKey,wantEffects?'on':'off');}catch{}}
   function unlockEffects(){
@@ -28,6 +38,7 @@ export function bindAudioControls(doc,effects,radio,{storage=null,defaultOn=true
     text(eStatus,reason);
     if(eBtn){eBtn.disabled=!s.available;eBtn.setAttribute('aria-pressed',String(wantEffects&&s.available));text(eBtn,wantEffects?'Mute effects':'Enable sound');}
     if(eRetry){eRetry.hidden=!retry;eRetry.disabled=!retry;text(eRetry,s.needsGesture?'Resume sound':'Retry sound');}
+    if(ePop){ePop.disabled=!s.available;ePop.value=String(Math.round((s.popVolume??1)*100));}
     if(eVol){eVol.disabled=!s.available;eVol.value=String(Math.round(s.volume*100));}
   }
   function refreshRadio(s=radio.status()){
@@ -43,7 +54,8 @@ export function bindAudioControls(doc,effects,radio,{storage=null,defaultOn=true
   bind(eBtn,'click',()=>{wantEffects=!wantEffects;attempts=0;savePreference();if(!wantEffects)effects.disable();else unlockEffects();refreshEffects();});
   bind(eRetry,'click',()=>{attempts=0;unlockEffects();refreshEffects();});
   for(const event of ['pointerup','click','keydown'])bind(doc,event,onGesture);
-  bind(eVol,'input',()=>effects.setVolume(Number(eVol.value)/100));
+  bind(eVol,'input',()=>{effects.setVolume(Number(eVol.value)/100);saveMix();});
+  bind(ePop,'input',()=>{effects.setPopVolume(Number(ePop.value)/100);saveMix();});
   bind(files,'change',()=>{radio.setFiles(files.files);files.value='';});
   bind(rPlay,'click',()=>{if(radio.status().playing)radio.pause();else radio.preview();});
   bind(rPrev,'click',()=>radio.previous());bind(rNext,'click',()=>radio.next());bind(rClear,'click',()=>radio.clear());
