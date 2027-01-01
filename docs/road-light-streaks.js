@@ -6,7 +6,7 @@ const TAIL=.22,BRAKE=.62,HEAD=1;
 
 export function createStreakUniforms(Vector4){
  const four=()=>[new Vector4(),new Vector4(),new Vector4(),new Vector4()];
- return {uStreakPos:{value:four()},uStreakAxis:{value:four()},uStreakCount:{value:0}};
+ return {uStreakPos:{value:four()},uStreakAxis:{value:four()},uStreakCount:{value:0},uExhaustLight:{value:0}};
 }
 
 const near=[null,null,null],nearDistance=[0,0,0];
@@ -27,11 +27,13 @@ function hasHeadlamps(model){
    actors: Traffic actors. Brake state is read from what is actually shown:
    the player's current tail-lamp material and each actor's brakeState. */
 export function packVehicleLights(u,player,actors,enabled){
- u.uStreakCount.value=0;
+ u.uStreakCount.value=0;u.uExhaustLight.value=0;
  if(!enabled||!player)return 0;
  const origin=player.position;
  if(!Number.isFinite(origin.x+origin.y+origin.z+player.rotation.y))return 0;
  const tail=player.userData.tailLights?.material;
+ const pulse=player.userData.exhaustPulse;
+ if(Number.isFinite(pulse))u.uExhaustLight.value=Math.max(0,Math.min(1,pulse));
  pack(u,0,player,tail?(tail.color.g>.9?BRAKE:TAIL):0,hasHeadlamps(player)&&player.userData.headlampsOff!==true?HEAD:0);
  let found=0;
  for(let i=0,n=actors?actors.length:0;i<n;i++){
@@ -55,6 +57,7 @@ export function packVehicleLights(u,player,actors,enabled){
 export const roadLightStreakGLSL=`
 uniform vec4 uStreakPos[4],uStreakAxis[4];
 uniform int uStreakCount;
+uniform float uExhaustLight;
 vec3 roadLampSpill(vec3 p,vec3 albedo){
  vec3 sum=vec3(0.);
  for(int i=0;i<4;i++){
@@ -69,6 +72,16 @@ vec3 roadLampSpill(vec3 p,vec3 albedo){
    float x=(side-.68)/spread;
    float red=exp(-x*x)*smoothstep(-.35,.22,back)*(1.-smoothstep(.5,5.,back))/(1.+back*back*.61);
    sum+=vec3(.96,.018,.006)*red*axis.z;
+   if(i==0){
+    // Light deposited by the hot exhaust follows the two outlets as the
+    // car rotates. It shares the actual shift envelope, including its echo.
+    float burn=0.;
+    if(uExhaustLight>.001&&back<1.65){
+      vec2 q=vec2((side-.445)/.27,(back-.44)/.49);
+      burn=uExhaustLight*exp(-dot(q,q))*smoothstep(-.08,.2,back);
+    }
+    sum+=vec3(5.9,1.63,.24)*burn;
+   }
   }
   // Player has a real spotlight. Traffic projects twin short pools
   // anchored to its heading, with a common soft falloff at distance.
@@ -119,9 +132,13 @@ export const roadLightStreakApplyGLSL=`
   if(uStreakCount>0)outgoingLight+=roadLampSpill(vWetWorld,diffuseColor.rgb)*uRoadRetroStrength;
   // Pressure-polished tracks expose a thin liquid film even when the
   // rest of the lane is dry powder. Suppress glints on packed snow.
-  float trackFilm=snowSlushWet*(1.-snowPackMatte)*.38;
+  float trackFilm=snowSlushWet*(1.-snowPackMatte)*(.38+.29*polishedTrack);
   if(uStreakCount>0&&wetFilm+wetPuddle+trackFilm>.001){
     float shine=clamp(wetFilm*.16+wetPuddle*.84+trackFilm,0.,1.);
-    outgoingLight+=roadLightStreaks(vWetWorld,wetPuddle)*shine*uRoadRetroStrength;
+    vec3 streakPoint=vWetWorld;
+    // The head of a wet reflection ripples across the ruts. Break up the
+    // smooth lobe as it crosses rough patches without moving the lamps.
+    streakPoint.xz+=vec2(.12,.37)*iceRipple;
+    outgoingLight+=roadLightStreaks(streakPoint,wetPuddle)*shine*(1.+.73*iceRipple)*uRoadRetroStrength;
   }
 `;

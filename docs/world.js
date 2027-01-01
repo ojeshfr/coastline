@@ -387,7 +387,7 @@ ${roadLightStreakGLSL}
  float drySun=smoothstep(.18,.54,uRoadSunDir.y)*(1.-smoothstep(.03,.35,uRoadWetness));
  diffuseColor.rgb*=mix(vec3(1.),vec3(.79,.84,.90),drySun*(1.-wetPaint));
  float snowTrackDark=0.,snowSlushWet=0.,snowPackMatte=0.;
- float snowReliefHeight=0.,snowReliefMask=0.;
+ float snowReliefHeight=0.,snowReliefMask=0.,polishedTrack=0.,iceRipple=0.;
  if(uRoadSnow>.001){
   float snX=wetOffset,snZ=wetZ,snAbs=abs(snX);
   float snMacro=roadWetNoise(vec2(snX*.22,snZ*.028)+vec2(11.3,47.2));
@@ -429,7 +429,19 @@ ${roadLightStreakGLSL}
   piles+=snNear*berm*plates*(.072+.11*ice);
   snInterior=clamp(max(snInterior,patchy)*(.19+.94*plates)+piles*(1.-snTrack*.72),0.,.93);
   snInterior=mix(snInterior,smoothstep(.115,.83,snInterior)*.91,.54);
-  snowReliefHeight=snInterior*.014+sand*.002;
+  // Meltwater collects in parallel tyre ruts. Elongated, uneven ice
+  // shelves build up at the edges of the rut. Reuse the filtered grain
+  // and packed wheel paths so the surface stays fixed to the road.
+  float rut=snWheel+.058*(ridges-.5)+.044*(snGrain-.5);
+  float seam=1.-smoothstep(.026,.138,abs(rut-.304));
+  float braid=1.-smoothstep(.012,.052,abs(rut-.146));
+  float edgeGrain=smoothstep(.19,.73,.59*ridges+.41*snMeso);
+  float shoulderIce=snNear*seam*edgeGrain*(.51+.49*snClear);
+  float waterLine=snNear*(1.-smoothstep(.10,.31,rut))*(1.-.46*braid);
+  polishedTrack=clamp(waterLine*snTrack*1.46,0.,1.)*uRoadSnow;
+  iceRipple=clamp(.93*(ridges-.5)+.86*sand+.65*(ice-.5),-1.,1.)*snNear*uRoadSnow;
+  snInterior=clamp(snInterior*(1.-.62*waterLine)+shoulderIce*(.25+.19*ice),0.,.94);
+  snowReliefHeight=snInterior*.014+sand*.002+.009*shoulderIce;
   snowReliefMask=snNear*.66*uRoadSnow;
   float snAccum=clamp(max(snPlowEdge*(.76+.20*snGrain*snNear+.10*(1.-snNear)),snInterior)*uRoadSnow,0.,.90);
   float snMarkEdge=max(roadWetLine(snX,-7.02,.13),roadWetLine(snX,7.02,.13));
@@ -441,12 +453,13 @@ ${roadLightStreakGLSL}
   snowSlushWet=clamp((snTrack*.65+smoothstep(.10,.42,snAccum)*(1.-smoothstep(.52,.82,snAccum))*.55)*uRoadSnow,0.,1.);
   snowPackMatte=smoothstep(.45,.85,snAccum)*uRoadSnow;
   float snAsphTex=clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))/.075,.74,1.24);
-  diffuseColor.rgb*=1.-snowTrackDark*mix(.16,.04,snPaint);
+  diffuseColor.rgb*=1.-snowTrackDark*mix(.16,.04,snPaint)-.19*polishedTrack*(1.-snPaint);
   float snPack=smoothstep(.32,.78,snAccum);
   float snTexDetail=.84+.28*snGrain*snNear+.14*(snMeso-.5)+.42*(ice-.5);
   vec3 slushCol=mix(vec3(.20,.195,.19),vec3(.31,.30,.295),snMeso)*snTexDetail*mix(1.,snAsphTex,.42);
   vec3 packCol=mix(vec3(.42,.45,.50),vec3(.55,.58,.63),.40*snMacro+.40*snMeso+.20*snGrain*snNear)*(.90+.14*snNear*snGrain);
   packCol*=1.+.47*(ice-.5)+.65*sand;
+  packCol+=vec3(.028,.053,.085)*shoulderIce;
   diffuseColor.rgb*=1.+.36*sand;
   diffuseColor.rgb=mix(diffuseColor.rgb,mix(slushCol,packCol,snPack),snSnowMix);
   float snSection=roadSnowSection(snZ,snX,snMacro,snMeso,uRoadSnow,uRoadRain);
@@ -463,6 +476,14 @@ ${roadLightStreakGLSL}
    snowPackMatte=mix(snowPackMatte,1.-.44*compaction,sectionMix);
    snowReliefHeight=mix(snowReliefHeight,(grain-.5)*mix(.022,.008,compaction),sectionMix);
    snowReliefMask=max(snowReliefMask,sectionMix)*(1.-paint);
+   // Pairs of darker compressed grooves run through the white pass.
+   // The raised lip stays matte while the middle catches grazing light.
+   float compacted=sectionMix*polishedTrack*(1.-paint);
+   diffuseColor.rgb*=1.-.32*compacted;
+   diffuseColor.rgb+=vec3(.059,.086,.121)*shoulderIce*sectionMix;
+   snowPackMatte*=1.-.67*compacted;
+   snowSlushWet=max(snowSlushWet,compacted*.69);
+   snowReliefHeight+=sectionMix*(.014*shoulderIce-.004*waterLine);
   }
  }
 `);
@@ -514,8 +535,8 @@ ${roadLightStreakGLSL}
  material.clearcoat=clamp(wetFilm*.26+wetDamp*.12+wetPuddle,0.,1.);
  material.clearcoatRoughness=clamp(mix(mix(.30,.20,wetDamp),.075,wetPuddle)+geometryRoughness,.0525,1.);
  if(uRoadSnow>.001&&uRoadWetness<=.002){
-  material.clearcoat=max(material.clearcoat,snowTrackDark*.31+snowSlushWet*.16);
-  material.clearcoatRoughness=mix(material.clearcoatRoughness,.31,clamp(snowTrackDark+snowSlushWet,0.,1.));
+  material.clearcoat=max(material.clearcoat,snowTrackDark*.31+snowSlushWet*.16+polishedTrack*.39);
+  material.clearcoatRoughness=mix(material.clearcoatRoughness,.31-.135*polishedTrack,clamp(snowTrackDark+snowSlushWet,0.,1.));
  }
  // F0=((1.333-1)/(1.333+1))^2 for a dielectric air-water interface.
  material.clearcoatF0=vec3(.0204);
@@ -553,7 +574,7 @@ ${roadLightStreakGLSL}
   `);
   addRoadRetro(s,retroUniforms,'vWetWorld','vWetUv');
  };
- mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-8-tire-slush';return mat;
+ mat.customProgramCacheKey=()=>'coast-desktop-wet-asphalt-9-polished-ice';return mat;
 }
 function landMaterial(uniforms){
 const m=new THREE.MeshLambertMaterial({vertexColors:true});

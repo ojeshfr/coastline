@@ -871,6 +871,8 @@ export function updateDetailedCar(group, {
   acceleration = 0, lateralAcceleration = 0, suspensionActive = false, suspensionAttitude,
 } = {}) {
   const state = cars.get(group);
+  if(group?.userData)group.userData.exhaustPulse=state?.detail?.root.visible&&
+    (state.detail.fire||state.detail.trimKit)?afterfire:0;
   if (!state?.detail?.root.visible) return;
   const safeDt = Math.min(0.25, Math.max(0, Number.isFinite(dt) ? dt : 0));
   const safeSpeed = Number.isFinite(speed) ? speed : 0;

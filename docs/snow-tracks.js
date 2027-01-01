@@ -64,10 +64,13 @@ attribute vec4 trackData;
 uniform float fxClock,carZ,daylight,snowOpacity;
 varying vec2 vUV;
 varying vec3 vWorld;
-varying float vAlpha,vVar,vDay;
+varying float vAlpha,vVar,vDay,vPitch;
 #include <fog_pars_vertex>
 void main(){
   vUV=uv;
+  // Integer tread repeats meet at the segment edges during turns.
+  float metres=.5*length((nextA+nextB-prevA-prevB).xz);
+  vPitch=uv.y*max(1.,floor(metres*11.+.5));
   vDay=daylight;
   vVar=trackData.w;
   vec3 p=mix(mix(prevA,prevB,uv.x),mix(nextA,nextB,uv.x),uv.y);
@@ -90,7 +93,7 @@ void main(){
 export const SNOW_TRACK_FRAGMENT=`
 varying vec2 vUV;
 varying vec3 vWorld;
-varying float vAlpha,vVar,vDay;
+varying float vAlpha,vVar,vDay,vPitch;
 #include <fog_pars_fragment>
 void main(){
   float outer=smoothstep(0.0,0.24,vUV.x)*(1.0-smoothstep(0.76,1.0,vUV.x));
@@ -98,11 +101,18 @@ void main(){
   float centerCompaction=1.0-cx*cx;
   float groove=0.72+0.28*centerCompaction;
   float variation=0.93+0.04*sin(vWorld.z*1.85+vWorld.x*2.3)+0.03*cos(vUV.x*9.42+vWorld.z*4.1);
-  float alpha=vAlpha*outer*groove*variation;
+  // Stagger the two sides and fade the tread before it becomes subpixel.
+  float tread=vPitch-.66*abs(cx)-.16*smoothstep(-.12,.12,cx);
+  float detail=1.-smoothstep(.19,.51,max(fwidth(tread),fwidth(cx)*3.));
+  float ribs=1.-smoothstep(.035,.106,abs(abs(cx)-.39));
+  float blocks=smoothstep(.20,.49,abs(fract(tread)-.5));
+  float bite=detail*max(ribs,blocks*.86);
+  float alpha=vAlpha*outer*groove*variation*(1.21-.68*bite);
   if(alpha<0.006)discard;
   vec3 grooveRim=vec3(0.125,0.150,0.192);
   vec3 grooveDeep=vec3(0.075,0.098,0.135);
   vec3 rgb=mix(grooveRim,grooveDeep,centerCompaction)*mix(0.92,1.08,vVar)*mix(0.22,1.0,vDay);
+  rgb*=.80+.80*bite;
   gl_FragColor=vec4(rgb,alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
