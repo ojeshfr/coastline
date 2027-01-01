@@ -288,7 +288,7 @@ function lowRoadMaterial(roadMap,uniforms){
  mat.onBeforeCompile=s=>{
   s.vertexShader='varying vec3 vRetroWorld; varying vec2 vRetroUv;\n'+s.vertexShader;
   s.vertexShader=s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vRetroWorld=(modelMatrix*vec4(transformed,1.)).xyz;vRetroUv=uv;');
-  s.fragmentShader=`varying vec3 vRetroWorld; varying vec2 vRetroUv; uniform float uRoadSnow,uRoadRain;
+  s.fragmentShader=`varying vec3 vRetroWorld; varying vec2 vRetroUv; uniform float uRoadSnow,uRoadRain; uniform vec4 uCompactTail;
 float lowRoadHash(vec2 p){p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
 float lowRoadNoise(vec2 p){
  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -317,6 +317,13 @@ ${roadSnowSectionGLSL('lowRoadNoise')}
     float snThinDust=snPatchGate*snMeso*.16*(1.-snTrack*.90);
     float snInterior=clamp(max(snMed,max(snCenterSlush,snDivSlush))+snThinDust,0.,.68)*(1.-snPlowEdge);
     snInterior=max(snInterior,sweptSnow(snMacro,snMeso,snTrack,snPlowEdge,uRoadSnow,uRoadRain));
+    // A shared noise sample breaks up rut edges and powder on smaller displays.
+    vec2 iceCell=vec2(snX*13.+snZ*.34,snZ*5.);
+    vec2 icePixel=fwidth(iceCell);
+    float clarity=1.-smoothstep(.23,1.14,max(icePixel.x,icePixel.y));
+    float flecks=(lowRoadNoise(iceCell)-.5)*clarity;
+    float shoulder=1.-smoothstep(.025,.165,abs(snWheel-.32+flecks*.095));
+    snInterior=clamp(snInterior*(.56+.91*snMeso+flecks)+shoulder*(.12+.39*snMeso)+flecks*.16,0.,.85);
     float snAccum=clamp(max(snPlowEdge*(.76+.20*snMeso),snInterior)*uRoadSnow,0.,.90);
     float snMarkEdge=(1.-smoothstep(.065,.11,abs(snAbs-7.02)))*(1.-snPlowEdge*.55);
     float snMarkCtr=(1.-smoothstep(.06,.10,abs(snAbs-.13)))*.85;
@@ -337,10 +344,24 @@ ${roadSnowSectionGLSL('lowRoadNoise')}
      diffuseColor.rgb=mix(diffuseColor.rgb,sectionSnow,snSection*.96*(1.-.94*paint));
      diffuseColor.rgb=mix(diffuseColor.rgb,snPaintBase,snSection*.65*paint);
     }
+    diffuseColor.rgb*=1.+uRoadSnow*(.52*flecks-.18*snTrack)*(1.-snMark);
+    diffuseColor.rgb+=vec3(.075,.12,.19)*snTrack*snClear*uRoadSnow*(.86+.41*flecks)*uRoadRetroStrength;
    }`);
+  s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+    // Tail spill uses two analytic lobes in the existing road pass.
+    vec2 local=vRetroWorld.xz-uCompactTail.xy;
+    if(dot(local,local)<13. && uCompactTail.w>0.){
+     vec2 axis=vec2(sin(uCompactTail.z),cos(uCompactTail.z));
+     float x=abs(dot(local,vec2(axis.y,-axis.x))),z=dot(local,axis);
+     vec2 q=vec2((x-.58)/(.34+.11*abs(z)),(z-.63)/1.37);
+     float pool=exp(-dot(q,q))*smoothstep(-.24,.25,z);
+     outgoingLight+=vec3(.32,.012,.004)*pool*uCompactTail.w*(.61+diffuseColor.b);
+    }
+    #include <opaque_fragment>
+  `);
   addRoadRetro(s,uniforms,'vRetroWorld','vRetroUv');
  };
- mat.customProgramCacheKey=()=>'coast-lambert-retro-4-swept';return mat;
+ mat.customProgramCacheKey=()=>'coast-lambert-retro-5-ice';return mat;
 }
 // Desktop-only original wet asphalt. Existing photo/paint and measured
 // normal atlas remain unchanged; use GGX dielectric clear coat, no geometry
@@ -2284,7 +2305,7 @@ export class World{
    uRoadSkyHorizon:{value:new THREE.Color(0xd0e6ee)},uRoadSkyZenith:{value:new THREE.Color(0x4d90c3)},uRoadSkySun:{value:new THREE.Color(0xfff3dc)},uRoadSunDir:{value:new THREE.Vector3(-.65,.67,-.36).normalize()}};
  Object.assign(this._masonryUniforms,{uApronMap:{value:this.roadMap},uApronMix:{value:this.roadMap?1:0},uApronWetness:this._roadWetUniforms.uRoadWetness});
  Object.assign(this._photoUniforms,{uWoodMist:this._roadWetUniforms.uRoadMist,uWoodCloud:this._roadWetUniforms.uRoadCloud,uWoodSunDir:this._roadWetUniforms.uRoadSunDir,uWoodHorizon:this._roadWetUniforms.uRoadSkyHorizon,uWoodSun:this._roadWetUniforms.uRoadSkySun});
- this._roadRetroUniforms={uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0},uRoadSnow:this._snowUniform,uRoadRain:this._roadWetUniforms.uRoadRain};
+ this._roadRetroUniforms={uCompactTail:{value:new THREE.Vector4()},uRoadLampPosition:{value:new THREE.Vector3()},uRoadLampDirection:{value:new THREE.Vector3(0,0,-1)},uRoadRetroStrength:{value:0},uRoadSnow:this._snowUniform,uRoadRain:this._roadWetUniforms.uRoadRain};
  // Read only by the High road shader; filled by setVehicleLights.
  Object.assign(this._roadWetUniforms,createStreakUniforms(THREE.Vector4));
  const coastWater=createCoastalWater(this._roadWetUniforms);this.foamMat=coastWater.surf;this.roadMatLow=lowRoadMaterial(this.roadMap,this._roadRetroUniforms);this.roadMatHigh=wetRoadMaterial(this.roadMap,this._roadWetUniforms,this._roadRetroUniforms,this._roadChipUniforms);this.roadMat=quality==='low'?this.roadMatLow:this.roadMatHigh;this.landMat=landMaterial(this._photoUniforms);this._lowLandDetail=new LowLandDetail();this._lowLandDetail.uniforms.uLowLandSnow=this._snowUniform;this.landMatLow=this._lowLandDetail.material;this.propMat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
@@ -2643,6 +2664,12 @@ export class World{
  // Night lamp spill and wet reflections. A null player clears the garage.
  setPassLighting(enabled){this._roadWetUniforms.uPassLamps.value=enabled?1:0;}
  setVehicleLights(player,actors){
+  const tail=this._roadRetroUniforms.uCompactTail.value;
+  if(player&&this.quality==='low'){
+   const yaw=player.rotation.y,len=(player.userData.length||4.55)*.5;
+   const power=player.userData.tailLights?.material?.color.g>.9?1.5:.46;
+   tail.set(player.position.x+Math.sin(yaw)*len,player.position.z+Math.cos(yaw)*len,yaw,power*this._roadRetroUniforms.uRoadRetroStrength.value);
+  }else tail.w=0;
   return packVehicleLights(this._roadWetUniforms,player,actors,this.quality==='high'&&
    this._roadRetroUniforms.uRoadRetroStrength.value>0);
  }

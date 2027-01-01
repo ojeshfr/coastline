@@ -97,6 +97,64 @@ function wheelBatch(rad,lod,klass){
  disk(ri*.217,ox+.006,'#5f6e74');disk(ri*.101,ox+.008,'#adb7b8');
  return out;
 }
+// The lightweight player keeps the base model's three rear batches.
+// These pieces share their existing materials and never enter traffic LODs.
+function compactVela(trim,tail,z){
+ const plate=[0,0,1],dark='#101723',steel='#dde4e8';
+ const fascia=(s,x,y,depth)=>[s*x,y+.044*x*x,z+depth-.032*x*x];
+ const ribbon=(batch,s,x0,x1,y0,y1,depth,c,n=4)=>
+  batch.patch(n,1,(u,v)=>fascia(s,mix(x0,x1,u),mix(y0,y1,v),depth),plate,c);
+ trim.box(0,.466,z+.013,1.42,.215,.024,dark);
+ trim.box(0,.247,z+.025,1.41,.154,.046,'#1f2732');
+ trim.box(0,.417,z+.033,.449,.152,.034,'#111923');
+ trim.box(0,.417,z+.055,.400,.114,.012,'#d5e5ec');
+ for(let j=0;j<5;j++)trim.box((j-2)*.041,.417,z+.064,j%2?.011:.019,.042,.006,INK);
+ for(const s of [-1,1]){
+  ribbon(trim,s,0,.84,.556,.714,.049,dark,9);
+  ribbon(tail,s,.123,.81,.663,.681,.056,'#ff4335',7);
+  ribbon(trim,s,.145,.801,.581,.588,.058,steel,6);
+  for(let j=0;j<12;j++){
+   const x=.167+.051*j,p=(u,y)=>fascia(s,u,y,.057);
+   tail.q(p(x,.604),p(x+.029,.604),p(x+.045,.645),p(x+.016,.645),'#ff342b',plate);
+  }
+  trim.q([0,.598,z+.057],[s*.104,.668,z+.057],[s*.057,.668,z+.058],[0,.63,z+.058],steel,plate);
+  for(let j=0;j<4;j++)ribbon(trim,s,.221,.69,.388+j*.041,.397+j*.041,.043,'#637482',3);
+  for(const x of [.12,.27,.638])trim.box(s*x,.193,z+.064,.02,.127,.09,ALLOY);
+  const tip=(a,r,l)=>[s*(.484+r*Math.cos(a)),.293+r*.78*Math.sin(a),z+l];
+  for(let j=0;j<16;j++){
+   const a=j*Math.PI/8,b=a+Math.PI/8;
+   trim.q(tip(a,.097,.076),tip(b,.097,.076),tip(b,.071,.077),tip(a,.071,.077),steel,plate);
+   trim.tri(tip(a,.071,.077),tip(b,.071,.077),tip(a,0,.073),'#090d13',plate);
+  }
+  trim.box(s*.483,.811,z-.157,.039,.183,.079,INK);
+  trim.box(s*.846,.919,z-.161,.024,.087,.242,'#202b3c');
+  // Split carbon wing with swept endcaps and a rolled bright edge.
+  trim.patch(10,1,(u,v)=>[s*u*.847,.885+.039*u*u+.021*v,z-.232+v*.165-.061*u*u],[0,1,0],'#28364a');
+  trim.patch(10,1,(u,v)=>[s*u*.847,.884+.039*u*u+.022*v,z-.067-.061*u*u],plate,'#181e27');
+  trim.patch(10,1,(u,v)=>[s*u*.847,.901+.039*u*u+.006*v,z-.066-.061*u*u],plate,CHROME);
+ }
+}
+
+// The compact renderer has no reflection probe. Approximate a cool sky
+// on the clearcoat using the reflected eye ray and the surface normal.
+function compactFinish(kind,tint){
+ const key='compact-'+kind+':'+tint;
+ if(M.has(key))return M.get(key);
+ const m=material(kind,tint).clone();
+ m.onBeforeCompile=shader=>{
+  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+   vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+   float sky=smoothstep(-.12,.84,ray.y);
+   float horizon=1.-smoothstep(.01,.27,abs(ray.y-.12));
+   float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+   outgoingLight+=diffuseColor.rgb*(.105+.165*sky);
+   outgoingLight+=vec3(.069,.129,.202)*(.45*sky+.39*horizon+.83*rim*rim);
+   #include <opaque_fragment>
+  `);
+ };
+ m.customProgramCacheKey=()=>'coast-compact-finish-1';
+ M.set(key,m);return m;
+}
 function make(id,lod){
  const d=DATA[id], P=new Batch(), D=new Batch(), B=new Batch(), L=new Batch(), T=new Batch(), bodyCol='#ffffff',w=d.w*.5,half=d.l*.5;
  // Profile samples explicitly include arch springline transitions: creates real open wheel wells.
@@ -178,6 +236,7 @@ function make(id,lod){
   let z=half-.13,y=profile(d,z).s+.083;P.box(0,y+.01,z,w*1.50,.047,.14,bodyCol);
   if(id==='apex')for(let j=0;j<(lod?3:6);j++){let zz=E+.16+j*.14;D.box(0,profile(d,zz).s+.089,zz,w*.76,.012,.057,INK);}
  }
+ if(!lod&&id==='apex')compactVela(D,T,zR);
  const tyre=wheelBatch(d.r,lod,id),track=w-d.r*.335-d.track;
  const locs=[[-track,d.r,d.front],[track,d.r,d.front],[-track,d.r,d.rear],[track,d.r,d.rear]];
  if(lod)for(let [x,y,z] of locs)D.append(tyre,[x,y,z],Math.sign(x));
@@ -863,7 +922,8 @@ export function createCar(typeId='gt',tint,opts={}){
  const preset=CAR_TYPES.find(x=>x.id===id),paint=tint??preset?.color??'#c8c8ba';
  o.name=preset?.name??'Coastal delivery van';o.userData.typeId=id;o.userData.wheels=[];
  o.userData.width=DATA[id].w;o.userData.length=DATA[id].l;o.userData.height=DATA[id].h;
- for(let [k,m] of [['paint',material('paint',paint)],['glass',material('glass')],['trim',traffic?trafficTrimMaterial():material('trim')],['bulbs',material('light')],['tails',material('tail')]]){if(!spec[k])continue;let item=mesh(spec[k],m,k);item.castShadow=k==='paint'||(!traffic&&k==='trim');item.receiveShadow=k==='paint';o.add(item);if(k==='tails')o.userData.tailLights=item;}
+ const finish=traffic?material:compactFinish;
+ for(let [k,m] of [['paint',finish('paint',paint)],['glass',finish('glass','#ffffff')],['trim',traffic?trafficTrimMaterial():material('trim')],['bulbs',material('light')],['tails',material('tail')]]){if(!spec[k])continue;let item=mesh(spec[k],m,k);item.castShadow=k==='paint'||(!traffic&&k==='trim');item.receiveShadow=k==='paint';o.add(item);if(k==='tails')o.userData.tailLights=item;}
  if(traffic)trafficLods.set(o,{id,near:spec,paint:o.getObjectByName('paint'),trim:o.getObjectByName('trim'),far:false});
  if(!traffic)for(let [x,y,z] of spec.locs){let w=mesh(x<0?spec.wheelL:spec.wheel,material('trim'),'alloy wheel');let pivot=new THREE.Group();pivot.position.set(x,y,z);pivot.add(w);o.add(pivot);o.userData.wheels.push(w);}
  return o;

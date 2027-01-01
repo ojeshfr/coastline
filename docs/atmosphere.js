@@ -222,8 +222,13 @@ vec3 atmosphere(vec3 d){
    vec3 cirrusTint=mix(cloudColor,sunColor,.20*sunAbove);
    c=mix(c,cirrusTint,upper);
  }else{
-   f=texture2D(cloudNoise,p).r;
-   cloudLight=.68;
+   // Economy uses the same noise atlas. Break up overcast bands with a
+   // second frequency, then light the thin fringes from above.
+   vec3 base=texture2D(cloudNoise,p).rgb;
+   float tuft=texture2D(cloudNoise,p*3.57+base.gb*.12).g;
+   f=.66*base.r+.20*base.g+.14*tuft;
+   cloudLight=clamp(.49+(tuft-.46)*1.28+(base.b-base.r)*.88,.05,1.);
+   threshold=mix(.74,.434,cloudCover);
  }
  float body=smoothstep(threshold-.032,threshold+.065,f)*fade;
  float opac=body*(.82+.17*cloudCover);
@@ -244,6 +249,34 @@ vec3 atmosphere(vec3 d){
   float glow=pow(max(moonDot,0.),400.)*.07;
   c+=(vec3(.73,.85,1.)*stars*.40+vec3(.74,.80,.87)*(moon*.77+glow))*night*fade*(1.-opac)*(1.-precip*.65);
  }
+ // Distant relief for the lightweight renderer. The samples are functions
+ // of bearing and elevation only, so the mountains stay fixed as the weather
+ // moves. A lower foreground silhouette overlaps the snowy high ridge.
+ if(detail<.5){
+  float phase=max(dot(d,moonDir),0.);
+  float disk=smoothstep(.99971,.99985,phase);
+  float halo=pow(phase,52.)*.045+pow(phase,437.)*.091;
+  c+=night*(vec3(.54,.79,1.)*halo+vec3(.66,.78,.93)*disk)*fade*(1.-.91*rain)*(1.-.59*body);
+  float nightEdge=night*fade*(1.-rain);
+  c+=vec3(.020,.039,.074)*nightEdge*cloudLight*body;
+  if(d.y<.39){
+   vec2 bearing=d.xz/max(.01,length(d.xz));
+   vec3 band=texture2D(cloudNoise,bearing*.94+vec2(.31,.68)).rgb;
+   vec3 spine=texture2D(cloudNoise,bearing*3.65+vec2(.71,.45)).rgb;
+   float line=.14+.19*(band.r-.5)+.11*(band.g-.5)+.085*(spine.r-.5)+.037*(spine.g-.5);
+   line*=.97-.28*smoothstep(-.65,.05,d.x);
+   vec3 cut=texture2D(cloudNoise,bearing*3.5+vec2(.69,-.32)*d.y).rgb;
+   float ice=smoothstep(.09,.19,d.y+.16*(cut.r-.5)+.115*(spine.g-.5))*(.39+.61*snow);
+   float light=clamp(.67+1.28*(cut.g-.5)+.58*(spine.b-.5),.15,1.);
+   vec3 stone=mix(horizon*.49,vec3(.008,.016,.034),night);
+   vec3 snowCap=mix(vec3(.44,.54,.65),vec3(.064,.103,.176),night);
+   vec3 face=mix(stone,snowCap,ice*.79)*light;
+   float shoulder=.038+.049*band.b+.064*(spine.b-.5);
+   face=mix(face,stone*(.56+.38*cut.g),1.-smoothstep(shoulder-.002,shoulder+.002,d.y));
+   face=mix(horizon,face,smoothstep(-.014,.089,d.y)*(.86-.46*mist));
+   c=mix(c,face,1.-smoothstep(line-.0015,line+.0015,d.y));
+  }
+ }
  return max(vec3(0.),c);
 }
 void main(){
@@ -252,7 +285,7 @@ void main(){
  #include <colorspace_fragment>
 }
 `;
-// Retain the exact original material source for Economy. Compile the separate
+// Keep the lightweight sky in a separate program. Compile the separate
 // High program only when selected; quality changes, never weather, change it.
 const COAST_HIGH_SKY=`// Directional marine clouds and higher wind-driven ice layers.
 // Rayleigh/Mie-inspired angular response, two bounded cloud deck heights.
