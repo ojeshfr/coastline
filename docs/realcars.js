@@ -900,7 +900,7 @@ export function updateDetailedCar(group, {
     w.node.quaternion.copy(w.base).multiply(yawQ).multiply(rollQ);
   }
   animateBody(state.detail.body, acceleration, lateralAcceleration, safeDt, !!suspensionActive, suspensionAttitude);
-  state.detail.trimKit?.update(brake,safeSpeed,safeDt,coldStart,afterfire);
+  state.detail.trimKit?.update(brake,safeSpeed,safeDt,coldStart,afterfire,suspensionActive);
   for (const lamp of state.detail.tailLamps) lamp.emissiveIntensity = brake ? 2.4 : 0.5;
 }
 

@@ -221,31 +221,65 @@ function rearHardware(body,wheels,material){
   return mounted;
 }
 
+// Paired first-order hydraulic stages give a smooth, bounded response even
+// to a one-frame tap. All distances are metres and the hinge rotates in radians.
+export class ActiveAero {
+  constructor(){this.reset();}
+  reset(){this.valve=0;this.lift=0;this.angle=0;this.servo=0;}
+  step(speed,brake,dt,enabled=true){
+    if(!enabled||speed<1){this.reset();return;}
+    const t=Math.max(0,Math.min(.25,dt));
+    const flow=T.MathUtils.smoothstep(speed,14,34);
+    const airBrake=brake?T.MathUtils.smoothstep(speed,9,23):0;
+    const target=.135*Math.max(flow,airBrake);
+    const pitch=.069*flow+.35*airBrake;
+    const travel=t*(target>this.lift?10:6.4),flap=t*(brake?17:10);
+    const k=Math.exp(-travel),m=Math.exp(-flap);
+    this.lift=target+((this.lift-target)+(this.valve-target)*travel)*k;
+    this.valve=target+(this.valve-target)*k;
+    this.angle=pitch+((this.angle-pitch)+(this.servo-pitch)*flap)*m;
+    this.servo=pitch+(this.servo-pitch)*m;
+  }
+}
+
 export function fitVela(body,wheels=[]){
   const trim=new Trim(), led=new Trim(), stop=new Trim(), kit=new T.Group();
   kit.name='Vela R • alpine package';
   kit.position.copy(body.group.position).multiplyScalar(-1);
   body.group.add(kit);
+  const foil=new Trim(),risers=new Trim(),aero=new ActiveAero();
   const carbon=0x262d39, alloy=0xb9c7db, shadow=0x10131d;
   // Swept two-surface ducktail, rolled edge and end caps.
   const blade=(x,t)=>[x,.862+.043*x*x+.034*t,-2.018-.183*t+.184*x*x];
-  trim.strip(-.867,.867,x=>[blade(x,0),blade(x,1)],carbon,36);
-  trim.strip(-.867,.867,x=>[blade(x,1),[x,blade(x,1)[1]-.024,blade(x,1)[2]+.004]],shadow,36);
-  trim.strip(-.867,.867,x=>[blade(x,.95),blade(x,1.01)],0x8994a3,36);
+  foil.strip(-.867,.867,x=>[blade(x,0),blade(x,1)],carbon,36);
+  foil.strip(-.867,.867,x=>[blade(x,1),[x,blade(x,1)[1]-.024,blade(x,1)[2]+.004]],shadow,36);
+  foil.strip(-.867,.867,x=>[blade(x,.95),blade(x,1.01)],0x8994a3,36);
   const zBack=x=>-2.298+.133*x*x+.058*x**4;
   const bar=(batch,a,b,y,h,z,col,steps)=>batch.strip(a,b,x=>[[x,y(x),z(x)],[x,y(x)+h,z(x)]],col,steps);
   // Rounded swept return on the underside. A thin, recessed centre brake
   // strip follows the wing curvature so lamp alignment survives body roll.
   const lower=(x,t)=>{const [u,y,z]=blade(x,t);return [u,y-.008-.016*t,z+.004*t];};
-  trim.strip(-.867,.867,x=>[lower(x,0),lower(x,1)],carbon,36);
-  trim.strip(-.867,.867,x=>[blade(x,0),lower(x,0)],shadow,36);
+  foil.strip(-.867,.867,x=>[lower(x,0),lower(x,1)],carbon,36);
+  foil.strip(-.867,.867,x=>[blade(x,0),lower(x,0)],shadow,36);
   bar(stop,-.281,.281,x=>blade(x,1)[1]-.019,.012,x=>blade(x,1)[2]-.002,0xff1912,16);
   for(const s of [-1,1]){
+    // Alternating satin and gloss bands, inset fasteners and a clean
+    // trailing edge remain attached to the moving wing.
     const end=.867*s;
-    trim.quad(blade(end,0),blade(end,1),lower(end,1),lower(end,0),carbon);
+    const mark=(x,t,h)=>{const p=blade(s*x,t);p[1]+=h;return p;};
+    for(const x of [.735,.767,.799]){
+      foil.quad(mark(x,0,.002),mark(x+.021,0,.002),mark(x-.026,.95,.002),mark(x-.047,.95,.002),0xe6a32d);
+    }
+    foil.strip(.30,.84,x=>[mark(x,1.027,-.006),mark(x,1.027,-.014)],0x8795a7,18);
+    for(const x of [.448,.502]){
+      const hub=(a,r)=>[s*x+r*Math.cos(a),.891+r*Math.sin(a),-2.13];
+      foil.strip(0,Math.PI*2,a=>[hub(a,.019),hub(a,.011)],alloy,12);
+      foil.strip(0,Math.PI*2,a=>[hub(a,.010),hub(a,0)],shadow,6);
+    }
+    foil.quad(blade(end,0),blade(end,1),lower(end,1),lower(end,0),carbon);
     const cap=(t,h)=>{const [x,y,z]=blade(end,t);return [x+t*.026*s,y+h,z];};
-    trim.quad(cap(0,-.016),cap(0,.004),cap(.97,.04),cap(1.08,-.045),carbon);
-    trim.quad(cap(0,.004),cap(.97,.040),cap(.97,.033),cap(0,-.003),alloy);
+    foil.quad(cap(0,-.016),cap(0,.004),cap(.97,.04),cap(1.08,-.045),carbon);
+    foil.quad(cap(0,.004),cap(.97,.040),cap(.97,.033),cap(0,-.003),alloy);
     // Dark carbon air outlets and a pair of retroreflectors in the outer
     // haunches wrap onto the rear quarter panels.
     const flank=(y,t,inset=0)=>{
@@ -262,11 +296,16 @@ export function fitVela(body,wheels=[]){
       trim.strip(.04,.96,t=>[flank(y,t,.008),flank(y+.021,t,.018)],carbon,6);
       trim.strip(.04,.96,t=>[flank(y+.021,t,.018),flank(y+.026,t,.018)],0x727d88,6);
     }
-    // Reinforced triangular uprights.
-    trim.quad([.46*s,.77,-2.05],[.49*s,.77,-2.05],blade(.49*s,.74),blade(.46*s,.74),carbon);
-    for(const x of [.46,.49]){
-      const [u,v,w]=blade(x*s,.74);
-      trim.quad([u,.763,-2.062],[u,.761,-1.95],[u,v-.009,w+.063],[u,v,w],carbon);
+    // Fixed guide, telescoping piston and two-tone sleeve under each
+    // hinge. Stroke remains inside the guide at full deployment.
+    const shaft=(a,r,y)=>[s*.475+r*Math.cos(a),y,-2.086+r*Math.sin(a)];
+    for(const [lo,hi,r,c] of [[.752,.844,.042,carbon],[.841,.852,.044,alloy],[.852,.857,.04,shadow]])
+      trim.strip(0,Math.PI*2,a=>[shaft(a,r,lo),shaft(a,r,hi)],c,14);
+    for(const [lo,hi,r,c] of [[.694,.878,.021,alloy],[.864,.882,.028,shadow],[.878,.895,.034,carbon]])
+      risers.strip(0,Math.PI*2,a=>[shaft(a,r,lo),shaft(a,r,hi)],c,14);
+    for(const x of [.444,.506]){
+      const u=x*s;
+      foil.quad([u,.865,-2.055],[u,.867,-2.127],[u,.892,-2.154],[u,.890,-2.024],alloy);
     }
     for(let j=0;j<6;j++){
       const z=-1.46-j*.093;
@@ -347,13 +386,23 @@ export function fitVela(body,wheels=[]){
   const hardware=rearHardware(body,wheels,metal);
   const stopMat=new T.MeshStandardMaterial({side:T.DoubleSide,color:0x6c1210,roughness:.24,emissive:0xff1309});
   const highStop=stop.mesh(stopMat,'Centre brake ribbon');
-  kit.add(highStop);
+  const wing=foil.mesh(metal,'Vela active rear wing');
+  const rods=risers.mesh(metal,'Hydraulic lift rods');
+  for(const part of [wing,highStop]){
+    part.geometry.translate(0,-.885,2.086);
+    part.position.set(0,.885,-2.086);
+  }
+  kit.add(wing,highStop,rods);
   const plate=registration(),mist=condensate();
   const fire=fitAfterfire(kit);
   kit.add(mist);
   kit.add(trim.mesh(metal,'Machined trim'),led.mesh(lamps,'Faceted LED optics'),plate);
   return {
-    update(brake,speed,dt,cold,afterfire){
+    update(brake,speed,dt,cold,afterfire,motion){
+      aero.step(speed,brake,dt,motion);
+      wing.position.y=highStop.position.y=.885+aero.lift;
+      wing.rotation.x=highStop.rotation.x=aero.angle;
+      rods.position.y=aero.lift;
       fire.update(afterfire,dt);
       lamps.emissiveIntensity=brake?6.5:1.55;
       stopMat.emissiveIntensity=brake?7.5:.022;
@@ -367,7 +416,9 @@ export function fitVela(body,wheels=[]){
       fire.dispose();
       plate.material.map.dispose();
       for(const m of hardware){m.removeFromParent();m.geometry.dispose();}
-      for(const m of kit.children){m.geometry.dispose();m.material.dispose();}
+      const materials=new Set();
+      for(const m of kit.children){m.geometry.dispose();materials.add(m.material);}
+      for(const m of materials)m.dispose();
     }
   };
 }
