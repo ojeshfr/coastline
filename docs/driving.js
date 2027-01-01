@@ -631,7 +631,18 @@ function brakeSlide(sim,h,brake,gas,steer,speed,enabled){
 }
 function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=false,hand=0){
  const physical=realSurface(surface),x=sim.x,z=sim.z,heading=sim.heading,off=x-roadX(z),grade=physical?roadGrade(z):0;
- sim.steer=mix(sim.steer,steer,ease(10-3*smooth((sim.speed-25)/30),h));
+ // Unwind faster than turn-in, especially when the driver is catching
+ // a sliding rear axle. Above centre the normal speed-sensitive gain takes
+ // over, so a held correction cannot instantly fling the car the other way.
+ const rackRate=10-3*smooth((sim.speed-25)/30);
+ const active=physical&&!sim.reversing?smooth((sim.speed-6)/10):0;
+ const correcting=sim.steer*steer<0;
+ const releasing=correcting||Math.abs(steer)<Math.abs(sim.steer);
+ const catchingRear=correcting?smooth(Math.abs(finite(sim.slipAngle))/.26):0;
+ const unwind=active*(correcting?7+6*catchingRear:releasing?4:0);
+ const precision=active*smooth((sim.speed-20)/32);
+ const rackInput=steer*(1-precision*.27*(1-steer*steer));
+ sim.steer=mix(sim.steer,rackInput,ease(rackRate+unwind,h));
  const speed=sim.speed;
  // Brake held at a standstill selects reverse; throttle selects forward.
  if(engineOff){sim.reverseHold=0;if(speed===0)sim.reversing=false;}
