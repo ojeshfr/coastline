@@ -1,4 +1,4 @@
-// Coastline V10 • optional desktop drift feedback, strictly presentation-only.
+// Coastline • desktop drift and scalable snow feedback, strictly presentation-only.
 // Two pooled instanced quads. Physics never reads this module; no per-tick
 // geometry/material allocation, no network assets, no score or grip changes.
 import * as THREE from './vendor/three.module.js';
@@ -10,7 +10,7 @@ export const DRIFT_EFFECT_LIMITS=Object.freeze({
   roadStation:6,asphaltHalfWidth:7.5,markLift:.013
 });
 const P=DRIFT_EFFECT_LIMITS.particles,M=DRIFT_EFFECT_LIMITS.marks;
-const SNOW_MAX_ACTIVE=28,SNOW_LIFE_MIN=.24,SNOW_LIFE_MAX=.40;
+const SNOW_MAX_ACTIVE=68,SNOW_LOW_ACTIVE=18,SNOW_LIFE_MIN=.24,SNOW_LIFE_MAX=.40;
 const OPTS=Object.freeze({}), WEATHER=Object.freeze({});
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),finite=(v,f=0)=>Number.isFinite(v)?v:f;
 const sat=x=>clamp(finite(x),0,1),mix=(a,b,t)=>a+(b-a)*t;
@@ -46,10 +46,10 @@ function effectMesh(g,m,name,order){
   o.renderOrder=order;o.matrixAutoUpdate=false;o.updateMatrix();o.castShadow=false;return o;
 }
 
-// Small original monochrome smoke density mask. Soft warped fBm silhouette,
+// Shared smoke and crushed snow mask. Soft warped fBm silhouette,
 // zero at every edge, no external sprites and no costly per-fragment fBm.
 function smokeTexture(){
-  const n=64,buf=new Uint8Array(n*n),hash=(x,y)=>{let v=Math.imul(x+13,374761393)^Math.imul(y+19,668265263);v=Math.imul(v^(v>>>13),1274126177);return ((v^(v>>>16))>>>0)/4294967295;};
+  const n=64,buf=new Uint8Array(n*n*2),hash=(x,y)=>{let v=Math.imul(x+13,374761393)^Math.imul(y+19,668265263);v=Math.imul(v^(v>>>13),1274126177);return ((v^(v>>>16))>>>0)/4294967295;};
   const noise=(x,y)=>{let X=Math.floor(x),Y=Math.floor(y),u=x-X,v=y-Y;u=u*u*(3-2*u);v=v*v*(3-2*v);return mix(mix(hash(X,Y),hash(X+1,Y),u),mix(hash(X,Y+1),hash(X+1,Y+1),u),v);};
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const x=(i+.5)/n*2-1,y=(j+.5)/n*2-1,r=Math.hypot(x,y);
@@ -57,9 +57,23 @@ function smokeTexture(){
     const f=noise(x*2.8+8,y*2.8+3)*.58+noise(x*6.2+24,y*6.2+18)*.29+noise(x*13-9,y*13+21)*.13;
     const edge=1-sm(.35,.97,r+(f-.5)*.19);
     const density=edge*(.48+.45*f)*(1-sm(.82,.99,r));
-    buf[j*n+i]=Math.round(255*density);
+    buf[2*(j*n+i)]=Math.round(255*density);
   }
-  const tex=new THREE.DataTexture(buf,n,n,THREE.RedFormat,THREE.UnsignedByteType);
+  // The green channel carries a seeded, irregular scattering of ice.
+  // Build once. Mipmaps blend subpixel flecks into the powder at distance.
+  for(let k=0;k<54;k++){
+    const angle=hash(k,123)*Math.PI*2,radius=26*Math.sqrt(hash(k,124));
+    const x=32+Math.cos(angle)*radius,y=32+Math.sin(angle)*radius;
+    const size=.62+1.36*Math.pow(hash(k,125),2);
+    for(let j=Math.floor(y)-2;j<=Math.ceil(y)+2;j++)for(let i=Math.floor(x)-3;i<=Math.ceil(x)+3;i++){
+      const u=(i-x)/size,v=(j-y)/size;
+      const edge=Math.hypot(u*.86,v*1.25)+.50*(hash(i,j)-.5);
+      const alpha=(1-sm(.28,1.18,edge))*(.5+.5*hash(k,126));
+      const index=2*(j*n+i)+1;
+      buf[index]=Math.max(buf[index],Math.round(255*alpha));
+    }
+  }
+  const tex=new THREE.DataTexture(buf,n,n,THREE.RGFormat,THREE.UnsignedByteType);
   tex.magFilter=THREE.LinearFilter;tex.minFilter=THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps=true;tex.unpackAlignment=1;tex.needsUpdate=true;return tex;
 }
@@ -118,14 +132,16 @@ void main(){
  vec3 p=originBirth.xyz;
  // Inherited tyre/vehicle momentum dissipates, then the coastal breeze and
  // buoyancy spread the plume. Spray and snow powder arc down close to road.
- float drag=vKind>2.5?2.65:1.65;
+ bool crystal=vKind>3.5;
+ float drag=crystal?1.55:vKind>2.5?2.65:1.65;
  float travel=(1.-exp(-drag*age))/drag;
  p.xz+=velocityLife.xz*travel;
- if(vKind>2.5)p.y+=max(0.,velocityLife.y*age-2.5*age*age);
+ if(crystal)p.y+=velocityLife.y*age-4.905*age*age;
+ else if(vKind>2.5)p.y+=max(0.,velocityLife.y*age-2.5*age*age);
  else if(vKind>1.5)p.y+=max(0.,velocityLife.y*age-1.9*age*age);
  else p.y+=velocityLife.y*age+age*age*.08;
- float size=particleData.x*mix(1.,vKind>2.5?1.70:vKind>1.5?2.25:3.40,pow(t,vKind>2.5?.65:.70));
- float angle=particleData.y+(vKind>2.5?.30:vKind>1.5?.22:.58)*age*(particleData.y>3.?-1.:1.);
+ float size=particleData.x*mix(1.,crystal?1.32:vKind>2.5?1.70:vKind>1.5?2.25:3.40,pow(t,vKind>2.5?.65:.70));
+ float angle=particleData.y+(crystal?5.2:vKind>2.5?.30:vKind>1.5?.22:.58)*age*(particleData.y>3.?-1.:1.);
  vec2 q=position.xy*size;
  q=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*q;
  vec4 mvPosition=modelViewMatrix*vec4(p,1.);
@@ -145,13 +161,14 @@ varying vec2 vUV;
 varying float vAlpha,vKind,vDay;
 #include <fog_pars_fragment>
 void main(){
- float tex=texture2D(densityMap,vUV).r;
- float a=(vKind>2.5?tex*mix(.50,1.10,tex):tex)*vAlpha*smoothstep(.01,.115,vRoadHeight);
+ vec2 density=texture2D(densityMap,vUV).rg;
+ float mist=vKind>2.5?density.r*mix(.50,1.10,density.r):density.r;
+ float a=min(1.,(vKind>3.5?density.g:mist)*vAlpha*smoothstep(.01,.115,vRoadHeight));
  if(a<.004)discard;
  // Neutral tyre vapor, pale water mist, warm road-shoulder dust, cool packed snow.
  // These are low-opacity light-scattering billboards, not illuminated solid spheres.
  vec3 rgb=vKind>2.5?vec3(.86,.90,.95):vKind>1.5?vec3(.57,.64,.66):vKind>.5?vec3(.49,.37,.23):vec3(.63,.65,.65);
- rgb*=mix(vKind>2.5?.36:.20,1.,vDay);
+ rgb*=mix(vKind>3.5?.66:vKind>2.5?.36:.20,1.,vDay);
  gl_FragColor=vec4(rgb,a);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -241,6 +258,7 @@ export class DriftEffects{
     this._enabled=on;this.reset();
   }
   setQuality(quality,reducedMotion=this._reducedMotion){
+    if(quality==='low'&&this._quality==='low'&&reducedMotion&&!this._reducedMotion)this.reset();
     this._quality=quality;this._reducedMotion=!!reducedMotion;this._setEnabled(quality==='high'&&!reducedMotion);
     this.snowTracks?.setQuality(quality,this._reducedMotion);
   }
@@ -328,10 +346,11 @@ export class DriftEffects{
     return n;
   }
   _allocSnowSlot(){
-    if(this._pNum<P){const i=this._pHead;this._pHead=(i+1)%P;this._pNum++;return i;}
-    for(let k=0;k<P;k++){
-      const i=(this._pHead+k)%P;
-      if(this._pEnd[i]<=this._clock){this._pHead=(i+1)%P;return i;}
+    const slots=this._quality==='low'?SNOW_LOW_ACTIVE:P;
+    if(this._pNum<slots){const i=this._pHead;this._pHead=(i+1)%slots;this._pNum++;return i;}
+    for(let k=0;k<slots;k++){
+      const i=(this._pHead+k)%slots;
+      if(this._pEnd[i]<=this._clock){this._pHead=(i+1)%slots;return i;}
     }
     return -1;
   }
@@ -345,23 +364,33 @@ export class DriftEffects{
     this._lastParticleEnd=maxEnd;
     if(this._clock>=this._lastParticleEnd){this._pNum=this._pHead=0;this._lastParticleEnd=-Infinity;}
   }
-  _snowParticle(x,z,strength,vx,vz,windX,windZ,heading,side){
+  _snowParticle(x,z,strength,vx,vz,windX,windZ,heading,side,crystal=false){
     const surface=driftRoadSurface(z);
     if(!Number.isFinite(surface))return false;
     const i=this._allocSnowSlot();
     if(i<0)return false;
     const r=this._snowRng(),r2=this._snowRng(),r3=this._snowRng();
-    const life=mix(SNOW_LIFE_MIN,SNOW_LIFE_MAX,r);
-    const speedFactor=.10,rightX=Math.cos(heading),rightZ=-Math.sin(heading);
-    const out=side*(.40+.60*r2+2.05*strength);
+    const rightX=Math.cos(heading),rightZ=-Math.sin(heading);
+    // Snow is pushed in the direction of lateral tire travel. Both
+    // wheels carry this component, even when crossing the car's centre.
+    const shear=clamp(vx*rightX+vz*rightZ,-11,11);
+    const compact=this._quality==='low';
+    const speedFactor=crystal?(compact?.28:.16):.10;
+    const split=side*(.45+.8*r2+strength*(crystal?1.2+2.6*r:2.05));
+    const out=split+shear*(crystal?.34:.17);
     const wx=vx*speedFactor+windX*.42+rightX*out+(r2-.5)*.46;
     const wz=vz*speedFactor+windZ*.42+rightZ*out+(r3-.5)*.46;
-    const vy=mix(.50,.98,r2)+2.05*strength,size=mix(.17,.34,r)+.43*strength;
-    const opacity=.56*(.30+.70*Math.sqrt(strength));
+    const vy=crystal?.78+r3*.72+strength*(.65+1.4*r2):mix(.50,.98,r2)+2.05*strength;
+    const life=crystal?Math.min(.52,vy/4.905):mix(SNOW_LIFE_MIN,SNOW_LIFE_MAX,r);
+    // Fewer contacts and a smaller render buffer at Low. Spread each
+    // emission over a wider fan to keep the grains visible after filtering.
+    const size=crystal?(.18+.16*r+.15*strength)*(compact?1.65:1):
+      (mix(.17,.34,r)+.43*strength)*(compact?1.46:1);
+    const opacity=crystal?(.66+.32*r2)*(compact?1.85:1):(compact?.81:.56)*(.30+.70*Math.sqrt(strength));
     const off=Math.abs(x-deckCentre(z)),y=surface+(off>7.5?-.025:.025);
     this._partAttrs[0].setXYZW(i,x,y+.03,z,this._clock);
     this._partAttrs[1].setXYZW(i,wx,vy,wz,life);
-    this._partAttrs[2].setXYZW(i,size,this._snowRng()*Math.PI*2,opacity,3);
+    this._partAttrs[2].setXYZW(i,size,this._snowRng()*Math.PI*2,opacity,crystal?4:3);
     this._pKind[i]=3;this._pEnd[i]=this._clock+life;this._pZ[i]=z;
     this._lastParticleEnd=Math.max(this._lastParticleEnd,this._pEnd[i]);
     this._pDirty=true;this._particleTotal++;this._countByKind[3]++;
@@ -371,7 +400,9 @@ export class DriftEffects{
    * vehicle transform, or any car/score/traffic state. impact breaks emission
    * only; use reset() for explicit game reset/vehicle/steering mode cuts. */
   step(sim,vehicle,dt,weather=WEATHER,impact=false){
-    if(this._disposed||!this._enabled)return;
+    const light=this._quality==='low'&&!this._reducedMotion;
+    if(this._disposed||(!this._enabled&&!light))return;
+    if(light&&!this._pNum&&snowIntensity(weather)<=.02)return;
     const h=clamp(finite(dt),0,.1);
     if(h<=0||!Number.isFinite(sim?.x)||!Number.isFinite(sim?.z)||!Number.isFinite(sim?.heading)){
       this._breakTrails();this._breakSnowTrails();
@@ -403,7 +434,7 @@ export class DriftEffects{
             rear=1-sat(sim.rearGrip),power=sat(sim.powerSlip);
       driftStrength=clamp(slip*(.34+.51*rear+.15*power)*sm(6,13,v),0,1);
     }
-    const doDrift=driftStrength>=.055&&snow<.25;
+    const doDrift=!light&&driftStrength>=.055&&snow<.25;
     if(!doDrift)this._breakTrails();
     const travel=finite(sim.velocityHeading,heading);
     const forwardTravel=!Number.isFinite(sim.velocityHeading)||Math.cos(wrap(travel-heading))>.2;
@@ -451,26 +482,34 @@ export class DriftEffects{
           clamp(sim.snowSpray+.24*snowScale*shoulder,0,1):
           clamp(snowScale*(.42+.32*shoulder+.68*tireSlip),0,1);
         if(snowStrength<.025){t.snowValid=false;t.snowCredit=0;continue;}
-        const snowRate=mix(7,34,snowStrength);
+        const snowRate=light?mix(6,14,snowStrength):mix(9,31,snowStrength);
         if(!t.snowValid){t.snowX=cx;t.snowZ=cz;t.snowCredit=.5;t.snowValid=true;}
         const added=snowRate*h;t.snowCredit+=added;
         while(t.snowCredit>=1){
-          if(activeSnow>=SNOW_MAX_ACTIVE){t.snowCredit=Math.min(t.snowCredit,.99);break;}
+          const budget=light?SNOW_LOW_ACTIVE:SNOW_MAX_ACTIVE;
+          if(activeSnow>=budget){t.snowCredit=Math.min(t.snowCredit,.99);break;}
           t.snowCredit-=1;const f=clamp(1-t.snowCredit/Math.max(added,.0001),0,1);
-          if(this._snowParticle(mix(t.snowX,cx,f),mix(t.snowZ,cz,f),snowStrength,vx,vz,windX,windZ,heading,Math.sign(localX)))activeSnow++;
+          const px=mix(t.snowX,cx,f),pz=mix(t.snowZ,cz,f);
+          // Reuse the powder pool. Keep all fragments at the swept
+          // contact point and let momentum separate them in flight.
+          const grains=light?1:snowStrength>.58?3:2;
+          for(let j=0;j<=grains&&activeSnow<budget;j++){
+            if(!this._snowParticle(px,pz,snowStrength,vx,vz,windX,windZ,heading,Math.sign(localX),j>0))break;
+            activeSnow++;
+          }
         }
         t.snowX=cx;t.snowZ=cz;
       }
     }
   }
-  /** Render once per frame (after all fixed steps). Low/reduced motion clear
-   * and disable both pools. Pause/garage may hide without advancing time.
+  /** Render once per frame (after all fixed steps). Low draws only snow.
+   * Reduced motion disables both pools. Pause/garage may hide without advancing time.
    * Cockpit never receives rear-tire billboards in the forward windshield. */
   present(options=OPTS){
     if(this._disposed)return;
     const quality=options.quality??this._quality,reduced=options.reducedMotion??this._reducedMotion;
     this.setQuality(quality,reduced);
-    const weather=options.weather??WEATHER,show=this._enabled&&options.enabled!==false&&!options.garage;
+    const weather=options.weather??WEATHER,show=(this._enabled||quality==='low'&&!reduced)&&options.enabled!==false&&!options.garage;
     const wet=sat(weather.wetness),day=sat(finite(weather.day,1));
     this._markUniforms.fxClock.value=this._partUniforms.fxClock.value=this._clock;
     this._markUniforms.carZ.value=this._partUniforms.carZ.value=this._prevZ;
