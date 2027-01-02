@@ -1,4 +1,4 @@
-// Coastline — deterministic arcade-sim dynamics, SI units throughout. The
+// Coastline — deterministic vehicle dynamics, SI units throughout. The
 // renderer cannot alter steering, speed, road limits or the simulation clock.
 import {roadX,roadSlope,roadY,roadGrade,roadPitch,roadRoll} from './road.js';
 import {
@@ -508,7 +508,7 @@ function stepSport(sim,car,input,dt,surface){
 }
 
 // ---- Free roam: unrestricted yaw on the existing two-way highway. ----
-// Bicycle steering with tyre-limited path curvature and bounded sideslip.
+// Free roam uses a dynamic bicycle model with a low-speed kinematic blend.
 // Speed is non-negative. Position follows velocity, including in reverse.
 const FREE_LOCK=.54,RAIL_HALF=7.43,REVERSE_MAX=6,REVERSE_ACCEL=2.4,REVERSE_HOLD=.35;
 /** Travel sense along the route: +1 = original direction (z falls), -1 = back.
@@ -610,29 +610,73 @@ function pullRear(sim,hand,h,steer,gas,speed,grip,allowed){
  return sim._pullSide*sim._pullPower*fade*authority*Math.min(1.10,1+.23*(1-grip));
 }
 function resetSlide(sim){
+ sim._rearSkid=0;sim._lever=0;sim._surfaceFrontForce=0;sim._surfaceRearForce=0;delete sim._freeYaw;
  resetHandbrake(sim);
  sim.slipAngle=0;sim.drifting=false;sim.rearSlip=0;sim.rearGrip=1;sim.powerSlip=0;
  sim._brakeTime=0;sim._slide=0;sim._slideSide=0;
 }
-// One entry per brake press. A short overlap with steering is enough even
-// if the two keys arrive on adjacent ticks. Holding the brake returns to
-// normal braking. Throttle can sustain a slide only in the original turn.
-function brakeSlide(sim,h,brake,gas,steer,speed,enabled){
- if(!enabled||speed<8){
-  sim._brakeTime=brake>.25?1:0;sim._slide=0;sim._slideSide=0;return 0;
- }
- const held=brake>.25;
- sim._brakeTime=held?sim._brakeTime+h:0;
- if(held&&sim._brakeTime<.20&&Math.abs(steer)>.32&&Math.abs(sim.steer)>.17&&steer*sim.steer>0){
-  sim._slideSide=Math.sign(steer);
-  sim._slide=1;
- }else{
-  const turn=steer*sim._slideSide;
-  const decay=turn<-.12?7:held?3.6:turn>.20?.46+1.65*(1-gas):1.95;
-  sim._slide=Math.max(0,sim._slide-h*decay);
- }
- return sim._slide*sim._slideSide*smooth((speed-8)/6)*(1-.50*smooth((speed-38)/32));
+// Dynamic single-track model for forward free roam. Rightward yaw is
+// positive. slip is the angle of the velocity to the right of the body.
+// Forces are per unit mass (m/s²), profile.inertia is Iz / mass (m²).
+// The velocity turns from net force. The body turns from axle moments.
+// At parking speed the kinematic solution avoids dividing by near-zero v.
+function freeAxles(sim,p,h,speed,rack,slip,grip,loaded,frontBite,rearBite,brake,lock,torque,snow,wetness,blend,kinematic,limit){
+ const r=finite(sim._freeYaw),v=Math.max(3,speed);
+ const u=v*Math.cos(slip),side=v*Math.sin(slip);
+ // Allow more rack travel when the driver actively applies opposite lock.
+ const counter=sim.steer*slip>0?smooth(Math.abs(slip)/.09):0;
+ const extraLock=.16*lock+counter*(1.3*Math.abs(slip)+.17);
+ // Kinematic lock falls with 1/v², but tyre deflection at a given
+ // lateral load does not. Leave usable steering travel at highway speed.
+ const staticF=p.b/(p.a+p.b),compliance=grip*staticF/p.cf;
+ const tyreTravel=.31*compliance*smooth((speed-22)/27)*(1-.17*smooth((speed-45)/20));
+ const delta=clamp(rack+sim.steer*(extraLock+tyreTravel),-FREE_LOCK,FREE_LOCK);
+ sim.wheelSteer=delta;
+ const af=delta-Math.atan2(side+p.a*r,u),ar=-Math.atan2(side-p.b*r,u);
+ // Keep the rear contact patch sliding while its wheel speed recovers.
+ // Rear drive can sustain that slip. Coasting lets the tyres hook up.
+ const spin=torque*p.rearDrive;
+ const rearUse=smooth((Math.abs(ar)-.038)/.14);
+ const corner=smooth((Math.abs(af)-.012)/.039);
+ const power=spin*smooth((spin-.48)/.32)*smooth((Math.abs(delta)-.032)/.046);
+ const trail=brake*corner*smooth((loaded-staticF)/.092);
+ const skid=Math.max(lock,trail,spin*rearUse*(.40+.14*snow+.05*wetness),
+  power*(.19+.31*snow+.09*wetness));
+ const old=finite(sim._rearSkid);
+ const release=3.1-1.5*spin+counter*7+2*(1-torque)+10*(1-rearUse)*(1-old*old);
+ sim._rearSkid=mix(old,skid,ease(skid>old?40:release,h));
+ const frontCap=grip*loaded*frontBite;
+ const rearCap=grip*(1-loaded)*rearBite*(1-.94*sim._rearSkid);
+ // Each axle builds force over its own relaxation length. Clamp the
+ // stored forces when a surface change or a pedal reduces available grip.
+ const front=slipForce(af,frontCap,1.93*p.cf*loaded/staticF,.46);
+ const rear=slipForce(ar,rearCap,2.25*p.cr*(1-loaded)/(1-staticF),.11);
+ const ff=clamp(mix(finite(sim._surfaceFrontForce),front,ease(v/p.relaxFront,h)),-frontCap,frontCap);
+ const fr=clamp(mix(finite(sim._surfaceRearForce),rear,ease(v/p.relaxRear,h)),-rearCap,rearCap);
+ sim._surfaceFrontForce=ff;sim._surfaceRearForce=fr;
+ sim.frontSlip=af;sim.rearSlip=ar;sim.frontGrip=frontBite;sim.rearGrip=rearBite*(1-.94*sim._rearSkid);
+ sim.powerSlip=spin*rearUse;
+ const fy=ff*Math.cos(delta)+fr;
+ const fx=G*finite(sim.tyreLongG)-ff*Math.sin(delta);
+ const path=clamp((fy*Math.cos(slip)-fx*Math.sin(slip))/v,-limit,limit);
+ const yaw=mix(kinematic,path,blend);
+ // Dampen the onset of a spin more than its recovery. Keep an outer
+ // stability envelope for keys and touch, with no road-heading target.
+ const excess=smooth((Math.abs(slip)-.135)/.35);
+ const returning=smooth(r*slip/.06);
+ const damping=.72+1.8*smooth((speed-27)/35)+3.8*smooth((speed-45)/22)+counter*mix(3.55,.42,returning)
+  +3.2*(1-smooth(Math.abs(sim.steer)/.45))*(1-lock)*smooth(Math.abs(slip)/.045)*(1-.75*returning);
+ const moment=(p.a*ff*Math.cos(delta)-p.b*fr)/p.inertia;
+ const accel=moment-damping*r+excess*(Math.sign(slip)*7-3.5*r);
+ const nextR=mix(kinematic,clamp(r+h*accel,-1.75,1.75),blend);
+ const ds=h*(yaw-(r+nextR)*.5);
+ const maxRate=1.55+.73*lock;
+ const nextSlip=clamp(slip+clamp(ds,-maxRate*h,maxRate*h),-.53,.53);
+ const angle=nextSlip*Math.exp(-h*14*(1-blend));
+ sim._freeYaw=nextR;
+ return {yaw,angle};
 }
+
 function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=false,hand=0){
  const physical=realSurface(surface),x=sim.x,z=sim.z,heading=sim.heading,off=x-roadX(z),grade=physical?roadGrade(z):0;
  // Unwind faster than turn-in, especially when the driver is catching
@@ -668,10 +712,17 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
  const dragScale=offroadSample?offroadSample.rollingDrag:1;
  const scale=normal*shoulder*packedGripScale(x,z,heading,profile,snow,unit(surface?.rain))*(surface?.snowBed?.grip??1);
  const slip=physical&&dir>0&&speed>=1?clamp(finite(sim.slipAngle),-.54,.54):0;
- const slideInput=brakeSlide(sim,h,brake,gas,steer,speed,physical&&dir>0&&!engineOff&&!offroadSample);
- const pull=pullRear(sim,hand,h,steer,gas,speed,weatherGrip,physical&&dir>0&&!engineOff&&!offroadSample);
+ // A digital tap travels through a full lever stroke. Only pressure is
+ // latched, never a turn direction. A centred car simply slows down.
+ if(hand>.5&&!sim._pullHeld&&physical&&dir>0&&speed>8)sim._lever=.175;
+ sim._pullHeld=hand>.5;
+ const request=sim._lever>1e-7?1:hand;
+ sim._lever=Math.max(0,finite(sim._lever)-h);
+ const pressure=unit(finite(sim.handbrake));
+ sim.handbrake=mix(pressure,request,ease(request>pressure?40:14,h));
+ if(sim.handbrake<.001)sim.handbrake=0;
  const lock=sim.handbrake;
- const drift=Math.min(1,Math.max(Math.abs(slideInput),Math.abs(pull)));
+ if(request>0)sim._rearSkid=Math.max(finite(sim._rearSkid),request);
  const travelHeading=heading-slip+(dir<0?Math.PI:0),gravityOn=physical&&surface.gradeGravity===true;
  const gravity=gravityOn?(ns?G*(ns.gx*Math.sin(travelHeading)+ns.gz*Math.cos(travelHeading))*ns.ny:gradeAlongAcceleration(localGrade,travelHeading)):0;
  const sideGravity=gravityOn?gradeSideAcceleration(localGrade,travelHeading):0;
@@ -712,38 +763,20 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
  const split=bed?.amount?bed.amount*(bed.front-bed.rear):0;
  const frontBite=fFactor*combinedFactor(.49*frontShare/loaded)*(1+.09*split);
  const rearBite=rFactor*combinedFactor(.54*rearShare/(1-loaded))*(1-.09*split);
- const balance=atSpeed*clamp(frontBite-rearBite,-.7,.7);
- const bite=mix(1,clamp(.63*frontBite+.37*rearBite,.70,1.025),atSpeed*.79);
- const yawCap=(.94-.09*drift-.14*lock)*grip*bite/Math.max(1,speed)*brakeYawScale(brake,speed,sim.reversing);
- const demand=speed*Math.tan(delta)/wheelbase;
- // Linear near centre, then roll into saturation with a continuous slope.
- // A quadratic joins the straight line at 60% to full force at 140%.
- const use=Math.abs(demand)/yawCap,knee=clamp((use-.60)/.8,0,1);
- const response=use<.60?use:1-.40*(1-knee)**2;
- const yawTarget=mix(clamp(demand,-yawCap,yawCap),Math.sign(demand)*yawCap*response,atSpeed);
- // First-order yaw lag, zero up to 6 m/s; inertia is relative class tuning.
- const counter=sim.steer*slip>.006;
- const powder=bed?.amount?bed.amount*(1-bed.front):0;
- const tau=(.047*profile.inertia+profile.relaxFront/Math.max(10,speed))*(1+.22*powder)*smooth((speed-6)/20)*(counter?.58:1),priorYaw=finite(sim._freeYaw,yawTarget);
- const yawRate=tau>1e-4?clamp(yawTarget+(priorYaw-yawTarget)*Math.exp(-h/tau),-yawCap,yawCap):yawTarget;
- // Free roam uses a bounded rear slip angle. The friction-limited yaw
- // above turns the velocity vector. The body can rotate farther under
- // power or trailing brake, then settle around that path on a lift.
+ const limit=.94*grip/Math.max(1,speed)*brakeYawScale(brake,speed,sim.reversing);
+ const kinematic=clamp(speed*Math.tan(delta)/wheelbase,-limit,limit);
+ const blend=physical&&dir>0?smooth((speed-7)/6):0;
+ let yawRate=kinematic,newSlip=0;
+ if(blend>0){
+  const motion=freeAxles(sim,profile,h,speed,delta,slip,grip,loaded,frontBite,rearBite,
+   brake,lock,torque,snow,wetness,blend,kinematic,limit);
+  yawRate=motion.yaw;newSlip=motion.angle;
+ }else{
+  sim._freeYaw=kinematic;sim._rearSkid=sim._surfaceFrontForce=sim._surfaceRearForce=0;
+  sim.frontSlip=sim.rearSlip=sim.powerSlip=0;sim.frontGrip=frontBite;sim.rearGrip=rearBite;
+  newSlip=slip*Math.exp(-14*h);
+ }
  const lateralUse=Math.min(.94,Math.abs(yawRate)*speed/Math.max(.01,grip));
- const rearDrive=profile.rearDrive*gas*(1-brake)*delivery;
- const loose=atSpeed*snow*smooth((lateralUse-.30)/.57)*(1-.62*smooth((speed-26)/24));
- const breakaway=smooth((lateralUse-.34)/.52)*atSpeed*Math.max(0,balance);
- const powerAngle=breakaway*(.066+.20*rearDrive+.11*wetness+.12*snow);
- const natural=-Math.sign(yawRate)*(loose*(.045+.17*rearDrive+.07*brake+.14*powder*(bed?.spin||0))+powerAngle);
- sim.frontSlip=delta-Math.atan2(profile.a*yawRate,Math.max(2,speed));
- sim.frontGrip=frontBite;
- const targetSlip=pull?clamp(-pull*(.46+.072*rearDrive+.052*lock),-.53,.53):
-  natural*(1-drift)-slideInput*(.34+.12*rearDrive+.045*snow);
- const catching=sim.steer*slip>0;
- const slipRate=catching?8:Math.abs(targetSlip)>Math.abs(slip)?3.6+3.2*drift:3.5+1.6*(1-gas);
- const slew=pull?2.28:1.55;
- const recovery=mix(1,clamp(.95+.14*weatherGrip-.22*lock,.74,1.08),atSpeed);
- const newSlip=slip+clamp((targetSlip-slip)*ease((slipRate+(pull?2.6:0))*recovery,h),-slew*h,slew*h);
  const bodyDelta=newSlip-slip;
  // Contact motion redirects this tick's own travel; it adds no distance or
  // speed, fades out at rest, and stays subject to every constraint below.
@@ -752,12 +785,7 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
  const settleMotion=(hit,endSpeed)=>{
   sim.slipAngle=hit||endSpeed<1||Math.abs(newSlip)<1e-6?0:newSlip;
   sim.drifting=Math.abs(sim.slipAngle)>.105&&endSpeed>6;
-  sim.rearSlip=sim.slipAngle;
-  sim.powerSlip=gas*smooth((Math.abs(sim.slipAngle)-.09)/.30);
-  sim.rearGrip=hit?1:(1-.68*smooth(Math.abs(sim.slipAngle)/.42))*(1-.78*lock);
-  if(hit)resetHandbrake(sim);
-  if(hit||endSpeed<8){sim._slide=0;sim._slideSide=0;sim._brakeTime=brake>.25?1:0;}
-  if(hit||endSpeed===0)delete sim._freeYaw;else sim._freeYaw=yawRate;
+  if(hit||endSpeed===0)resetSlide(sim);
   if(endSpeed===0){delete sim.impactYawRate;delete sim.impactSlip;return;}
   decayImpactMotion(sim,'impactYawRate',IMPACT_YAW_MAX,hit?.1:.35,h);
   decayImpactMotion(sim,'impactSlip',IMPACT_SLIP_MAX,hit?.1:.30,h);
@@ -772,12 +800,12 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
   nextSpeed=speed===0&&push===0?0:clamp(speed+(push-stop-(speed>0?.5*dragScale+.12*speed:0)+gravity)*h,0,REVERSE_MAX);
  }else{
   nextSpeed=speedCore(car,speed,gas*(1-Math.max(lock,hand)),Math.max(brake,lock*.66),h,wetness,scale*left,gravity,dragScale,snow,surface?.driveline);
-  // Tyre scrub dissipates energy in a loaded turn. Estimate slip from
-  // lateral force and axle stiffness. Reserve the remaining friction
-  // circle for braking and keep grade acceleration outside that budget.
-  if(atSpeed>0&&lateralUse>0){
-   const side=Math.abs(yawRate)*speed;
-   const scrub=atSpeed*side*(side/(profile.cf+profile.cr)+(.52-.32*gas)*Math.abs(slip));
+  // Dissipate work at both contact patches, even when opposite forces
+  // cancel in a slide. Project each relaxed force onto local slip and
+  // reserve the remaining friction circle for drive and braking.
+  if(blend>0){
+   const scrub=blend*(Math.max(0,sim._surfaceFrontForce*Math.sin(sim.frontSlip))+
+    Math.max(0,sim._surfaceRearForce*Math.sin(sim.rearSlip)));
    const spare=Math.max(0,grip*left+(nextSpeed-speed)/h-gravity);
    nextSpeed=Math.max(0,nextSpeed-h*Math.min(scrub,spare));
    // Apply the remaining longitudinal budget to rolling drag and braking
@@ -947,7 +975,7 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
   // A barrier can dissipate extra energy. Report only the force the tyres
   // could supply once cornering has consumed its share.
   const a=clamp((nextSpeed-speed)/h-gravity,-grip*left,grip*left),load=clamp(profile.b/wheelbase-dir*a/(G*normal)*profile.cg/wheelbase,.34,.72);
-  recordSurface(sim,wetness,wet,scale*weatherGrip,gravity,sideGravity,load,0,1,1,a,yawRate*speed,grip);
+  recordSurface(sim,wetness,wet,scale*weatherGrip,gravity,sideGravity,load,transfer,fFactor,rFactor,a,yawRate*speed,grip);
  }
 }
 export function stonegateModeResetRequired(sim){

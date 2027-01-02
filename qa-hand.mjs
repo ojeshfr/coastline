@@ -24,7 +24,10 @@ let cases=0;
 for(const car of cars)for(const env of [dry,snow,rain])for(const mode of ['freeroam','manual','assisted'])for(const sign of [-1,0,1]){
  for(const tap of [true,false]){
  const a=test(car,env,60,mode,sign,tap);
- assert.ok(a.peak>.105&&a.peak<.54,JSON.stringify({car:car.id,env,mode,sign,tap,a}));
+ // A centred free-roam car has no yaw moment from symmetric rear lock.
+ if(mode==='freeroam'&&!sign){
+  assert.equal(a.peak,0);assert.ok(a.atRelease<21);
+ }else assert.ok(a.peak>.105&&a.peak<.54,JSON.stringify({car:car.id,env,mode,sign,tap,a}));
  if(sign)assert.ok(sign*a.signed<0);
  assert.ok(Math.abs(a.end)<.04);
  if(!tap&&mode==='freeroam'){
