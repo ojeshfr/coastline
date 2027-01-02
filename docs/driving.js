@@ -101,18 +101,22 @@ export function axleLoadGripFactor(load,staticLoad,transfer){
 }
 
 
-function acceleration(profile,limit,v,gas,brake,gripScale=1,dragScale=1){
+function acceleration(profile,limit,v,gas,brake,gripScale=1,dragScale=1,driveline){
  const {traction,power,rolling,brakeG}=profile;
  // F = P/v in the power band; torque/traction limits dominate low speeds.
  // A gentle 0–18 km/h launch ramp avoids delivering peak force from rest.
  const launch=.92+.08*Math.min(v/5,1),
-       wheelForce=Math.min(traction*gripScale*launch,power/Math.max(1,v));
+       gearForce=driveline?power*driveline.drivePerPower:Infinity,
+       wheelForce=Math.min(traction*gripScale*launch,power/Math.max(1,v),gearForce);
  const pedal=gas*(1-brake), // Brake overrides opposing throttle at full input.
        drive=wheelForce*pedal;
  const k=Math.max(0,(power/limit-rolling)/(limit*limit));
  const drag=rolling*dragScale+k*v*v;
- // Closed-throttle engine braking is modest; no speed hold or hidden boost.
- const engine=(.16+.004*v)*(1-pedal);
+ // Close the throttle to reflect engine drag through the selected ratio.
+ // The service brakes take over progressively. Full braking keeps its
+ // existing tire-limited stop, regardless of the selected gear.
+ const overrun=driveline?driveline.overrun*(1-smooth(gas/.25))*(1-brake):0;
+ const engine=(.16+.004*v)*(1-pedal)+overrun;
  const tireBrake=G*brakeG*gripScale;
  return clamp(drive-drag-engine-tireBrake*brake,-tireBrake,traction*gripScale);
 }
@@ -120,15 +124,15 @@ function acceleration(profile,limit,v,gas,brake,gripScale=1,dragScale=1){
 /** v and return value are m/s, dt in seconds, pedals in [0,1].
  * Midpoint integration keeps response consistent at the simulation's 60 Hz
  * and alternate 30/120 Hz test rates. A single tick is bounded to 100 ms. */
-function speedCore(car,v,gas,brake,dt,wet=0,scale=1,gravity=0,dragScale=1,snow=0){
+function speedCore(car,v,gas,brake,dt,wet=0,scale=1,gravity=0,dragScale=1,snow=0,driveline){
  const limit=maxFor(car),profile=profileFor(car),seconds=clamp(finite(dt),0,MAX_STEP);
  v=clamp(finite(v),0,limit);gas=unit(gas);brake=unit(brake);
  // Explicit automatic hill hold at standstill; no reverse or creeping
  // away after Reset. Once rolling, grade can accelerate a coast downhill.
  if(v===0&&gas===0&&gravity!==0)return 0;
- const a=acceleration(profile,limit,v,gas,brake,scale*surfaceGripMultiplier(v,wet,snow),dragScale)+gravity;
+ const a=acceleration(profile,limit,v,gas,brake,scale*surfaceGripMultiplier(v,wet,snow),dragScale,driveline)+gravity;
  const mid=clamp(v+a*seconds*.5,0,limit);
- return clamp(v+(acceleration(profile,limit,mid,gas,brake,scale*surfaceGripMultiplier(mid,wet,snow),dragScale)+gravity)*seconds,0,limit);
+ return clamp(v+(acceleration(profile,limit,mid,gas,brake,scale*surfaceGripMultiplier(mid,wet,snow),dragScale,driveline)+gravity)*seconds,0,limit);
 }
 /** Optional surface test/telemetry conditions in the longitudinal-only API:
  * {wetness, snow, grade: dy/dz, heading, gradeGravity:true, shoulderGrip}. Existing
@@ -137,7 +141,7 @@ export function stepSpeed(car,v,gas,brake,dt,surface){
  if(!realSurface(surface))return speedCore(car,v,gas,brake,dt);
  const grade=clamp(finite(surface.grade),-.15,.15),scale=clamp(finite(surface.shoulderGrip,1),.55,1)/Math.hypot(1,grade);
  const gravity=surface.gradeGravity===true?gradeAlongAcceleration(grade,surface.heading):0;
- return speedCore(car,v,gas,brake,dt,unit(surface.wetness),scale,gravity,1,unit(surface.snow));
+ return speedCore(car,v,gas,brake,dt,unit(surface.wetness),scale,gravity,1,unit(surface.snow),surface.driveline);
 }
 
 // Nominal automatic gear ranges for HUD use; these do not control the physics
@@ -297,8 +301,8 @@ function sportSubstep(sim,car,profile,gas,brake,steer,hand,h,surface){
  // Preserve the calibrated power band and use only available friction on
  // launch/braking. Grade is an external force, not extra motor torque.
  const adjustedGas=gas*(1-.78*hb);
- const raw=physical?speedCore(car,speed,adjustedGas,brake,h,wetness,roadGrip*normal,gravity,1,snow):stepSpeed(car,speed,adjustedGas,brake,h);
- const tireRaw=physical&&gravity!==0?speedCore(car,speed,adjustedGas,brake,h,wetness,roadGrip*normal,0,1,snow):raw;
+ const raw=physical?speedCore(car,speed,adjustedGas,brake,h,wetness,roadGrip*normal,gravity,1,snow,surface.driveline):stepSpeed(car,speed,adjustedGas,brake,h);
+ const tireRaw=physical&&gravity!==0?speedCore(car,speed,adjustedGas,brake,h,wetness,roadGrip*normal,0,1,snow,surface.driveline):raw;
  const baseA=(tireRaw-speed)/h,handDrag=hb*(2.35+1.05*smooth01(speed/12))*(physical?Math.sqrt(surfaceScale):1);
  let requested=clamp(baseA-handDrag,-grip,grip);
  let lateralBudget=Math.sqrt(Math.max(0,grip*grip-requested*requested));
@@ -425,7 +429,7 @@ function sportSubstep(sim,car,profile,gas,brake,steer,hand,h,surface){
   nextSpeed=raw;
   if(physical){
    telemetryTire=clamp((nextSpeed-speed)/h-gravity,-longitudinalBudget,longitudinalBudget);
-   if(speed>0&&nextSpeed===0)stopAccel=acceleration(profileFor(car),maxFor(car),speed,adjustedGas,brake,surfaceScale)+gravity;
+   if(speed>0&&nextSpeed===0)stopAccel=acceleration(profileFor(car),maxFor(car),speed,adjustedGas,brake,surfaceScale,1,surface?.driveline)+gravity;
   }
  }
  if(physical&&speed===0&&gas===0){nextSpeed=0;telemetryTire=clamp(-gravity,-longitudinalBudget,longitudinalBudget);}
@@ -693,7 +697,13 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
  const fFactor=axleLoadGripFactor(loaded,staticF,transfer*profile.rollFront);
  const rFactor=axleLoadGripFactor(1-loaded,1-staticF,transfer*(1-profile.rollFront));
  const drive=gas*(1-brake)*(1-lock);
- const torque=drive*Math.min(1,27/Math.max(1,speed));
+ // Share the same gear ceiling with the combined-slip model. A tall
+ // gear can leave grip for steering, even at full pedal. When traction
+ // or P/v is the limit the existing axle balance stays intact.
+ const motor=profileFor(car);
+ const capacity=Math.min(motor.traction*scale*weatherGrip,motor.power/Math.max(1,speed));
+ const delivery=surface?.driveline?Math.min(1,motor.power*surface.driveline.drivePerPower/Math.max(.001,capacity)):1;
+ const torque=drive*delivery*Math.min(1,27/Math.max(1,speed));
  const frontShare=torque*(1-profile.rearDrive)+brake*profile.brakeFront;
  const rearShare=torque*profile.rearDrive+brake*(1-profile.brakeFront)+lock;
  // A front tyre entering loose powder while the rear is still in a rut
@@ -720,7 +730,7 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
  // above turns the velocity vector. The body can rotate farther under
  // power or trailing brake, then settle around that path on a lift.
  const lateralUse=Math.min(.94,Math.abs(yawRate)*speed/Math.max(.01,grip));
- const rearDrive=profile.rearDrive*gas*(1-brake);
+ const rearDrive=profile.rearDrive*gas*(1-brake)*delivery;
  const loose=atSpeed*snow*smooth((lateralUse-.30)/.57)*(1-.62*smooth((speed-26)/24));
  const breakaway=smooth((lateralUse-.34)/.52)*atSpeed*Math.max(0,balance);
  const powerAngle=breakaway*(.066+.20*rearDrive+.11*wetness+.12*snow);
@@ -761,7 +771,7 @@ function freeRoamSubstep(sim,car,profile,gas,brake,steer,h,surface,engineOff=fal
   const push=engineOff?0:brake*(1-gas)*(1-lock)*REVERSE_ACCEL*unit((REVERSE_MAX-speed)*2),stop=Math.min(G*profileFor(car).brakeG,grip*left)*Math.max(lock,engineOff?brake:gas);
   nextSpeed=speed===0&&push===0?0:clamp(speed+(push-stop-(speed>0?.5*dragScale+.12*speed:0)+gravity)*h,0,REVERSE_MAX);
  }else{
-  nextSpeed=speedCore(car,speed,gas*(1-Math.max(lock,hand)),Math.max(brake,lock*.66),h,wetness,scale*left,gravity,dragScale,snow);
+  nextSpeed=speedCore(car,speed,gas*(1-Math.max(lock,hand)),Math.max(brake,lock*.66),h,wetness,scale*left,gravity,dragScale,snow,surface?.driveline);
   // Tyre scrub dissipates energy in a loaded turn. Estimate slip from
   // lateral force and axle stiffness. Reserve the remaining friction
   // circle for braking and keep grade acceleration outside that budget.
@@ -1017,12 +1027,12 @@ function integrateSteering(sim,car,input,dt,mode,surface){
  const hand=unit(input?.handbrake);
  const pull=pullRear(sim,hand,dt,finite(input?.steer),gas,oldSpeed,weatherGrip,physical&&!input?.engineOff);
  const throttle=gas*(1-Math.max(hand,sim.handbrake)),stop=Math.max(brake,.66*sim.handbrake);
- sim.speed=physical?speedCore(car,oldSpeed,throttle,stop,dt,wetness,scale,gravity,1,snow):stepSpeed(car,oldSpeed,gas,brake,dt);
+ sim.speed=physical?speedCore(car,oldSpeed,throttle,stop,dt,wetness,scale,gravity,1,snow,surface.driveline):stepSpeed(car,oldSpeed,gas,brake,dt);
  // Trapezoidal travel integrates the speed through an accelerating/decelerating
  // step. If braking finishes within this tick, use only its moving fraction.
  let moving=dt;
  if(oldSpeed>0&&sim.speed===0){
-  const decel=-(acceleration(profile,limit,oldSpeed,throttle,stop,scale*weatherGrip)+gravity);
+  const decel=-(acceleration(profile,limit,oldSpeed,throttle,stop,scale*weatherGrip,1,surface?.driveline)+gravity);
   if(decel>1e-9)moving=Math.min(dt,oldSpeed/decel);
  }
  const travel=(oldSpeed+sim.speed)*.5*moving;

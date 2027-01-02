@@ -388,7 +388,9 @@ function tick(dt){
  const rearBody=steeringMode==='assisted'&&!flowRun.enabled?vehicle.userData:null;
  const oldX=sim.x,oldZ=sim.z;
  const tickWeather=weatherTransition.sample(sim.simSeconds+dt,dt);driveSurface.wetness=tickWeather.wetness;driveSurface.snow=tickWeather.snow;driveSurface.rain=tickWeather.rain;
- const car=CAR_TYPES.find(c=>c.id===selected)||DEFAULT_PLAYER_CAR,oldSpeed=sim.speed,oldHeading=sim.heading;const input=vehicleSwitches.driveInput(controls.sample(true)),shift=controls.takeShift(),gas=input.engineOff?0:(manualTransmission&&sim.reversing)?input.gas:powertrain.beginStep(car,sim.speed,input.gas,input.brake,dt,(steeringMode==='drift'||steeringMode==='freeroam'),manualTransmission,shift);stepSteering(sim,car,{...input,gas},dt,steeringMode,driveSurface);
+ const car=CAR_TYPES.find(c=>c.id===selected)||DEFAULT_PLAYER_CAR,oldSpeed=sim.speed,oldHeading=sim.heading;const input=vehicleSwitches.driveInput(controls.sample(true)),shift=controls.takeShift(),gas=input.engineOff?0:(manualTransmission&&sim.reversing)?input.gas:powertrain.beginStep(car,sim.speed,input.gas,input.brake,dt,(steeringMode==='drift'||steeringMode==='freeroam'),manualTransmission,shift);
+ driveSurface.driveline=input.engineOff||sim.reversing?null:powertrain.driveline;
+ stepSteering(sim,car,{...input,gas},dt,steeringMode,driveSurface);
  const bang=exhaust.step(powertrain.telemetry(sim.speed),input.gas,sim.speed,dt,!input.engineOff&&!sim.reversing);
  if(bang)drivingAudio.pop(bang,cameraMode==='cockpit');
  const turn=Math.atan2(Math.sin(sim.heading-oldHeading),Math.cos(sim.heading-oldHeading));
