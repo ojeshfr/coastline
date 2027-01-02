@@ -1,13 +1,10 @@
 /**
- * Coastline V12 candidate: original, lightweight automatic powertrain state.
- * This is NOT a complete engine/gearbox simulation and is not integrated by
- * itself. It gives mechanically related wheel/engine speed and automatic
- * ratio selection, with a small, time-integrated shift torque reduction to
- * the established traction/power envelope. No audio or rendering dependency.
+ * Coastline player gearbox. Each physics tick supplies a pedal value with
+ * one integrated shift cut, plus the gear's wheel-force and overrun limits.
  *
  * const transmission = new Powertrain(car, sim.speed);
  * const gas = transmission.beginStep(car,sim.speed,input.gas,input.brake,dt);
- * stepSteering(sim,car,{gas,brake:input.brake,steer:input.steer},dt,mode);
+ * stepSteering(sim,car,{gas,brake:input.brake,steer:input.steer},dt,mode,{driveline:transmission.driveline});
  * const telemetry = transmission.telemetry(sim.speed); // actual post-step speed
  *
  * reset(car,speed) on new vehicle/reset (not on every camera/render update).
@@ -42,6 +39,19 @@ export const POWERTRAIN_PROFILES=Object.freeze({
     idle:760,redline:5800,stall:2050,lockSpeed:6.0,upLow:2040,upHigh:5300,
     downLow:1160,downHigh:3050,shiftSeconds:.235,shiftDepth:.18,hold:.60})
 });
+// Torque shape for the fictional garage cars. Speeds are fractions of
+// redline. The last column is maximum closed-throttle resisting torque
+// per vehicle mass (N m / kg). These are game calibrations.
+function curve(rated,idleTorque,peakAt,peakTorque,overrun){
+  return Object.freeze({rated,idleTorque,peakAt,peakTorque,overrun});
+}
+const curves=Object.freeze({
+  gt:curve(.84,.63,.47,1.14,.042),
+  apex:curve(.86,.60,.57,1.17,.047),
+  porsche:curve(.83,.61,.51,1.15,.044),
+  sedan:curve(.83,.65,.46,1.14,.036),
+  suv:curve(.79,.71,.40,1.13,.032)
+});
 const idFor=(car)=>Object.hasOwn(POWERTRAIN_PROFILES,car?.id)?car.id:'sedan';
 const validSpeed=(speed)=>cap(finite(speed),0,150);
 export function wheelRpm(speed,radius){return validSpeed(speed)*60/(TAU*Math.max(.05,finite(radius,.325)));}
@@ -60,6 +70,7 @@ function shiftLossIntegral(t0,t1,duration){
 
 export class Powertrain {
   constructor(car={id:'gt'},speed=0,{shiftDynamics=true}={}){
+    this.driveline={drivePerPower:0,overrun:0};
     this._dynamics=!!shiftDynamics;this.reset(car,speed);
   }
   reset(car,speed=0){
@@ -67,7 +78,8 @@ export class Powertrain {
     this._demand=0;this._lastV=validSpeed(speed);this._gear=this._cruiseGear(this._lastV);
     this._from=this._to=this._gear;this._elapsed=this._duration=0;
     this._cooldown=0;this._shiftCount=0;this._completed=0;this._clock=0;
-    this._sport=false;this._liftAge=Infinity;this._lastPedal=0;this._torque=1;this._lastReason='reset';return this;
+    this._sport=false;this._liftAge=Infinity;this._lastPedal=0;this._torque=1;this._lastReason='reset';
+    this._sampleDrive(this._lastV);return this;
   }
   // Rejoin a plausible cruise gear if an externally reset/repositioned car
   // starts already moving. No artificial clutch flare or missed history.
@@ -177,7 +189,40 @@ export class Powertrain {
         this._cooldown=Math.max(0,this._profile.hold-(dt-(t1-t0)));
       }
     }
-    this._torque=cap(multiplier,0,1);return gas*this._torque;
+    this._torque=cap(multiplier,0,1);
+    this._sampleDrive(v);
+    return gas*this._torque;
+  }
+  _ratio(){
+    const r=this._profile.ratios;
+    if(!this._duration)return r[this._gear-1];
+    return mix(r[this._from-1],r[this._to-1],smooth(this._elapsed/this._duration));
+  }
+  _rpmAt(v,coupled){
+    const p=this._profile;
+    // Torque-converter/clutch slip approximation below walking/launch speed.
+    // As speed rises, coupling becomes kinematically exact; throttle cannot
+    // freely rev a locked gearbox at steady road speed.
+    const slip=1-smooth(cap(v/p.lockSpeed,0,1));
+    const launch=p.idle+(p.stall-p.idle)*Math.pow(this._demand,.72);
+    return Math.max(p.idle,coupled+slip*Math.max(0,launch-coupled));
+  }
+  _sampleDrive(v){
+    const p=this._profile,c=curves[this._id];
+    const reduction=this._ratio()*p.finalDrive;
+    const locked=wheelRpm(v,p.radius)*reduction;
+    const rpm=this._rpmAt(v,locked);
+    const band=smooth(cap((rpm-p.idle)/(p.redline*c.peakAt-p.idle),0,1));
+    const torque=mix(c.idleTorque,c.peakTorque,band);
+    // Torque = rated power / rated angular speed. Reflect it through the
+    // gear and tire radius. The driving model still limits power and grip.
+    const leverage=reduction/p.radius;
+    this.driveline.drivePerPower=torque*leverage/(p.redline*c.rated*TAU/60);
+    // Open the automatic clutch near idle even with manual gear selection.
+    // Use wheel-coupled RPM here so launch flare cannot drag a car to a stop.
+    const engaged=smooth(cap((locked/p.idle-1)/.8,0,1));
+    const rev=cap(locked/p.redline,0,1);
+    this.driveline.overrun=c.overrun*leverage*(.25+.75*rev)*engaged*this._torque;
   }
   /** Read-only snapshot computed from ACTUAL speed after the physics tick.
    * RPM in a locked gear comes directly from tyre circumference, selected
@@ -186,14 +231,9 @@ export class Powertrain {
   telemetry(speed=this._lastV){
     const p=this._profile,v=validSpeed(speed),shifting=this._duration>0;
     const progress=shifting?cap(this._elapsed/this._duration,0,1):1;
-    const ratio=shifting?mix(p.ratios[this._from-1],p.ratios[this._to-1],smooth(progress)):p.ratios[this._gear-1];
+    const ratio=this._ratio();
     const wheel=wheelRpm(v,p.radius),coupled=wheel*ratio*p.finalDrive;
-    // Torque-converter/clutch slip approximation below walking/launch speed.
-    // As speed rises, coupling becomes kinematically exact; throttle cannot
-    // freely rev a locked gearbox at steady road speed.
-    const slip=1-smooth(cap(v/p.lockSpeed,0,1));
-    const launch=p.idle+(p.stall-p.idle)*Math.pow(this._demand,.72);
-    const rpm=Math.max(p.idle,coupled+slip*Math.max(0,launch-coupled));
+    const rpm=this._rpmAt(v,coupled);
     return Object.freeze({gear:this._gear,targetGear:this._to,gearCount:p.ratios.length,
       ratio,totalRatio:ratio*p.finalDrive,wheelRpm:wheel,lockedRpm:coupled,rpm,
       idleRpm:p.idle,redline:p.redline,slipRpm:Math.max(0,rpm-coupled),
