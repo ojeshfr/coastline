@@ -99,6 +99,34 @@ export function engineWeights(anchors,rpm){
   if(b){voice(a,Math.cos(t*Math.PI*.5));voice(b,Math.sin(t*Math.PI*.5));}else voice(a,1);
   return out;
 }
+// Original tire scrub. A rough contact patch excites two broad rubber
+// resonances, with a quieter granular layer for asphalt and loose grit.
+// No oscillator or pitched squeal. Render once on audio unlock.
+export function buildTyreScrub(context){
+  const rate=24000,n=rate*3,overlap=1440;
+  const buffer=context.createBuffer(1,n,rate),out=buffer.getChannelData(0);
+  let seed=0x54fa95a;
+  const noise=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2147483648-1;};
+  let low=0,mid=0,high=0,body=0,bodyPrev=0,rub=0,rubPrev=0,load=0,grains=0;
+  for(let i=0;i<n+overlap;i++){
+    const x=noise();
+    low+=.036*(x-low);mid+=.21*(x-mid);high+=.54*(x-high);
+    load+=.003*(noise()-load);
+    grains=grains*.958+Math.max(0,noise()-.95);
+    const b=1.903*body-.919*bodyPrev+.018*(mid-low);
+    const r=1.777*rub-.825*rubPrev+.034*(high-mid);
+    bodyPrev=body;body=b;rubPrev=rub;rub=r;
+    const sample=.78*Math.tanh((b+1.28*r+.26*(mid-low)+(.19+grains)*(high-mid))*
+      (1.07+cap(load*3.6,-.30,.30)));
+    if(i<n)out[i]=sample;
+    else{
+      const j=i-n,t=j/overlap;
+      out[j]=out[j]*Math.sqrt(t)+sample*Math.sqrt(1-t);
+    }
+  }
+  return {buffer,start:0,end:buffer.duration};
+}
+
 /** Read actual state only; never mutate physics or fabricate RPM from speed. */
 export function effectTargets({sim={},transmission={},input={},weather={},cameraMode='chase',carId='default',driving=false}={}){
   if(!driving)return Object.freeze({rpm:0,engine:0,tyre:0,wind:0,rain:0,tyreRate:1,windRate:1,rainRate:1});
@@ -118,10 +146,15 @@ export function effectTargets({sim={},transmission={},input={},weather={},camera
   // Handbrake alone, pedal pressure or ordinary steering never makes tyres
   // squeal. Require moving contact and actual body/axle slide telemetry.
   const slide=physicalSlip?Math.max(smooth(.10,.39,slip),smooth(.18,.5,rear)*(.56+.44*(1-grip)),smooth(.21,.48,front)*.65):0;
-  const tyre=TYRE_GAIN*smooth(2.5,11,speed)*slide*(cabin?.67:1);
+  // The scrape follows lateral travel. Packed snow muffles the rough
+  // upper band and leaves room for the existing rolling crunch.
+  const snow=smooth(.04,.86,unit(weather.snow)),wet=unit(weather.rain);
+  const scrub=smooth(.4,8,speed*Math.sin(Math.min(1,Math.max(slip,rear,front*.55))));
+  const tyre=TYRE_GAIN*smooth(2.5,11,speed)*Math.sqrt(slide*scrub)*(cabin?.59:1)*(1-.38*snow-.12*wet);
+  const tyreRate=(.81+.16*smooth(4,48,speed)+.16*scrub)*(1-.29*snow-.08*wet)*(cabin?.91:1);
   const wind=WIND_GAIN*smooth(6,72,speed)*(cabin?.52:1);
   const rain=RAIN_GAIN*smooth(.05,1,unit(weather.rain))*(cabin?.84:1);
-  return Object.freeze({rpm,engine,tyre,wind,rain,tyreRate:.86+.22*smooth(4,42,speed),windRate:.83+.26*smooth(6,62,speed),rainRate:1});
+  return Object.freeze({rpm,engine,tyre,wind,rain,tyreRate,windRate:.83+.26*smooth(6,62,speed),rainRate:1});
 }
 const digestHex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const disconnect=n=>{try{n?.disconnect?.();}catch{}};
@@ -179,7 +212,7 @@ export class CarAudio {
     this.bank=validateAudioBank(bank);this.fetcher=fetcher;this.Context=Context;this.subtle=subtle;this.baseURL=baseURL;this.onChange=onChange;
     this.allowApproxSynth=allowApproxSynth===true;
     this.tone=null;this.popVolume=1;this.popBuffers=Object.create(null);this.pops=new Set();this.popCount=0;
-    this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.synthBuffers=new Map();this.synthVoices=new Map();this.snowBuffer=null;this.snowVoices=new Map();
+    this.context=null;this.master=null;this.buffers=new Map();this.voices=new Map();this.synthBuffers=new Map();this.synthVoices=new Map();this.scrubBuffer=null;this.snowBuffer=null;this.snowVoices=new Map();
     this.failed=new Set();this.pendingClips=new Set();this.volume=.56;this.approxSynthActive=false;this.genericEngineActive=false;this.genericEngineVoiceCount=0;
     this.enabled=false;this.driving=false;this.hidden=false;this.loading=false;this.disposed=false;this.epoch=0;this.carId='default';this.frame=0;
     this.reason=this._idleReason();
@@ -220,7 +253,10 @@ export class CarAudio {
           if(this.disposed||token!==this.epoch)return false;
           const clips=new Map();
           for(const list of Object.values(this.bank.engines))for(const c of list)clips.set(c.path,c);
-          for(const c of [this.bank.tyre,this.bank.wind,this.bank.rain])if(c)clips.set(c.path,c);
+          if(this.allowApproxSynth&&this.bank.tyre&&!this.scrubBuffer&&typeof this.context.createBuffer==='function'){
+            this.scrubBuffer=buildTyreScrub(this.context);
+          }
+          for(const c of [this.scrubBuffer?null:this.bank.tyre,this.bank.wind,this.bank.rain])if(c)clips.set(c.path,c);
           // Small serial groups avoid unbounded parallel decode/memory pressure.
           const pile=this.fetcher&&this.subtle?.digest?Array.from(clips.values()).filter(c=>!this.buffers.has(c.path)):[];
           this.pendingClips=new Set(pile.map(c=>c.path));
@@ -358,7 +394,9 @@ export class CarAudio {
       const voice={source,gain,silentSince:null};map.set(key,voice);return voice;
     }catch{stop(source);disconnect(source);disconnect(gain);return null;}
   }
-  _voice(c){return c?this._startLoopVoice(this.voices,c.path,this.buffers.get(c.path),validRPM(c.rpm)):null;}
+  _voice(c){
+    if(this.scrubBuffer&&c===this.bank.tyre)return this._startLoopVoice(this.voices,c.path,this.scrubBuffer);
+    return c?this._startLoopVoice(this.voices,c.path,this.buffers.get(c.path),validRPM(c.rpm)):null;}
   _synthVoice(id){return this._startLoopVoice(this.synthVoices,id,this.synthBuffers.get(id),true);}
   _releaseVoiceMap(map,key,v,level,rate,now,tc=.045){
     if(!v)return;
@@ -419,7 +457,7 @@ export class CarAudio {
     }
   }
   dispose(){
-    if(this.disposed)return;this.disable();this.disposed=true;this.epoch++;this.buffers.clear();this.synthBuffers.clear();this.snowBuffer=null;this.failed.clear();disconnect(this.tone?.body);disconnect(this.tone?.air);this.tone=null;disconnect(this.master);
+    if(this.disposed)return;this.disable();this.disposed=true;this.epoch++;this.buffers.clear();this.synthBuffers.clear();this.snowBuffer=null;this.scrubBuffer=null;this.failed.clear();disconnect(this.tone?.body);disconnect(this.tone?.air);this.tone=null;disconnect(this.master);
     try{Promise.resolve(this.context?.close?.()).catch(()=>{});}catch{}this.master=null;this.context=null;
   }
 }
