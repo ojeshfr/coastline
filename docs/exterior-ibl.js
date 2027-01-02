@@ -124,44 +124,44 @@ export function adaptExteriorShader(shader,uniforms,role){
   shader.fragmentShader='varying vec3 vPane;uniform mat4 uBodyFromWorld;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    #ifdef ENVMAP_TYPE_CUBE_UV
    vec3 nWorld=inverseTransformDirection(normal,viewMatrix);
+   vec3 viewDir=normalize(vViewPosition);
+   vec3 eye=inverseTransformDirection(viewDir,viewMatrix);
    vec3 back=normalize(vec3(viewMatrix[0][2],0.,viewMatrix[2][2]));
-   float rear=smoothstep(.12,.46,dot(back,nWorld))*smoothstep(.34,.72,vPane.y);
-   vec3 reflected=reflect(-normalize(vViewPosition),normal);
-   vec3 ray=inverseTransformDirection(reflected,viewMatrix);
    vec3 side=vec3(back.z,0.,-back.x);
-   vec3 broad=normalize(back+side*vPane.x*1.25+vec3(0.,.04+.85*(vPane.y-.81),0.));
-   // A slight crown on the rear pane keeps reflected shapes coherent
-   // across the broad, nearly planar glazing in the small source mesh.
-   broad.y+=.16*vPane.x*vPane.x;
-   vec3 curved=normalize(mix(ray,broad,.975*rear*smoothstep(.02,.42,vPane.z)));
-   float paneMask=rear*smoothstep(.10,.48,vPane.z);
-   float live=uVela*smoothstep(.0,.8,uRearWeight);
-   if(live>.0){
-    // Vela V10 rear glazing spans y=.79..1.07 and z=.75..1.35.
-    // Fit a crowned virtual pane in body space. Its reflected ray moves
-    // against the observer on an orbit, keeping the road behind the car.
-    vec3 eye=mat3(uBodyFromWorld)*inverseTransformDirection(normalize(vViewPosition),viewMatrix);
-    vec3 bodyN=mat3(uBodyFromWorld)*nWorld;
-    float pane=smoothstep(.62,.72,vPane.z)*smoothstep(.72,.78,vPane.y)
-              *smoothstep(.65,.84,bodyN.y)*smoothstep(.22,.36,bodyN.z);
-    float horizontal=1.44*vPane.x-.59*eye.x;
-    float vertical=2.24*(vPane.y-.858)+.23*vPane.x*vPane.x-.55*(eye.y-.19);
-    vec3 crown=normalize(vec3(horizontal,vertical,1.)*mat3(uBodyFromWorld));
-    curved=normalize(mix(curved,crown,pane));
-    paneMask=pane;
-   }
+   vec3 bodyN=normalize(mat3(uBodyFromWorld)*nWorld);
+   // Restrict tint to rear-facing glazing in car space. The actual
+   // rearview camera and the side windows keep their own materials.
+   float rear=smoothstep(.12,.46,dot(back,nWorld))*smoothstep(.34,.72,vPane.y);
+   float paneMask=smoothstep(.12,.37,bodyN.z)*smoothstep(.22,.62,vPane.z)
+                 *smoothstep(.40,.73,vPane.y)*(1.-smoothstep(.59,.86,abs(bodyN.x)));
+   // Follow the pane slope and a shallow crown. A raked screen sees
+   // mostly sky. Only the upper surroundings enter the live reflection.
+   vec3 crown=normalize(bodyN+vec3(.14*vPane.x,.10*(vPane.y-.91),0.));
+   vec3 paneN=normalize(crown*mat3(uBodyFromWorld));
+   vec3 ray=reflect(-eye,nWorld);
+   vec3 curved=normalize(mix(ray,reflect(-eye,paneN),paneMask));
    vec3 glassSky=mix(uCoastHorizon,uCoastZenith,smoothstep(.05,.8,curved.y));
-   vec3 skyImage=coastSpecular(glassSky,curved,.069);
-   float fresnel=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
-   vec3 horizonGlow=vec3(.067,.108,.174)*exp(-abs(curved.y-.21)*5.)*(.38+.62*uCoastNight);
-   // Dark smoked laminate under a clear reflective layer. Keep the
-   // highlight rolloff in linear light before the scene tone mapper.
-   vec3 laminate=outgoingLight*.21+vec3(.002,.005,.009);
-   vec3 tintGlass=vec3(.79,.94,1.);
-   float coatF=.123+.166*fresnel+.039*smoothstep(.38,.7,abs(vPane.x));
-   vec3 sheen=skyImage*tintGlass*coatF;
-   outgoingLight+=skyImage*(.052+.155*fresnel)*(.46+.54*rear)+horizonGlow*paneMask*.62;
-   outgoingLight=mix(outgoingLight,laminate+sheen/(1.+.38*sheen),live*paneMask);
+   // The rear probe covers a limited arc. Use a broad, upward lobe
+   // for local light in the laminate while the outer surface sees sky.
+   vec3 localRay=mat3(uBodyFromWorld)*curved;
+   vec3 upper=normalize(vec3(.65*localRay.x+1.03*vPane.x,
+    .18+1.55*max(0.,vPane.y-.78)+.16*localRay.y,1.)*mat3(uBodyFromWorld));
+   vec3 skyImage=coastSpecular(glassSky,mix(curved,upper,paneMask),mix(.069,.318,paneMask));
+   float incidence=clamp(dot(paneN,eye),0.,1.);
+   float fresnel=pow(1.-incidence,5.);
+   vec3 tint=vec3(.68,.86,.94);
+   // Smoked inner laminate and a broad air/glass highlight. Dissolve
+   // detail before tone mapping so bright road lights cannot print
+   // a second sharp view on the glass.
+   vec3 ambient=coastSkyRadiance(glassSky,curved,.31);
+   vec3 light=mix(ambient,skyImage,.52);
+   float edge=smoothstep(.40,.69,abs(vPane.x));
+   float shade=mix(.72,1.,smoothstep(.77,1.06,vPane.y))*(1.-.38*edge);
+   vec3 base=vec3(.004,.008,.012)+.17*outgoingLight/(1.+outgoingLight*2.);
+   vec3 sheen=tint*light*(.043+.37*fresnel);
+   vec3 laminate=shade*(base+sheen/(1.+1.8*sheen));
+   outgoingLight+=skyImage*(.052+.155*pow(1.-clamp(dot(normal,viewDir),0.,1.),3.))*(.46+.54*rear);
+   outgoingLight=mix(outgoingLight,laminate,paneMask);
    // Drops stay registered to the glass when the camera orbits.
    vec2 drops=vec2(vPane.x,vPane.y*2.1)*93.;
    vec2 id=floor(drops);
@@ -187,7 +187,7 @@ export function adaptExteriorShader(shader,uniforms,role){
    float line=vPane.y*29.;
    float pixel=max(.001,fwidth(line));
    float wire=(1.-smoothstep(.0,pixel*.64,abs(fract(line)-.5)))*(1.-smoothstep(.23,.55,pixel));
-   outgoingLight=mix(outgoingLight,vec3(.16,.092,.045),wire*paneMask*.32);
+   outgoingLight=mix(outgoingLight,vec3(.16,.092,.045),wire*paneMask*.15);
    #endif
    #include <opaque_fragment>
   `);
@@ -404,7 +404,7 @@ export class ExteriorReflections {
     const key=source.uuid+role;let own=variants.get(key);
     if(!own){
      const material=source.clone();material.onBeforeCompile=s=>adaptExteriorShader(s,this.uniforms,role);
-     material.customProgramCacheKey=()=> 'coastline-player-exterior-ibl-r180-v7-'+role;
+     material.customProgramCacheKey=()=> 'coastline-player-exterior-ibl-r180-v8-'+role;
      own={material,role,base:{rough:source.roughness,coat:source.isMeshPhysicalMaterial&&source.clearcoat>0?source.clearcoatRoughness:null}};
      variants.set(key,own);this.materials.push(own);
     }
